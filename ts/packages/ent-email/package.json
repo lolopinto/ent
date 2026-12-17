@@ -33,7 +33,7 @@
     "libphonenumber-js": "1.10.37"
   },
   "devDependencies": {
-    "@snowtop/ent": "0.2.16",
+    "@snowtop/ent": "0.2.17",
     "@types/jest": "30.0.0",
     "jest": "30.5.2",
     "ts-jest": "29.4.11",
