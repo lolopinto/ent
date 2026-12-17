@@ -45,6 +45,18 @@ test("ViewerResolver", () => {
   });
 });
 
+test("discovery respects absolute ignore patterns and keeps other files", () => {
+  const root = path.join(__dirname, "dataz/example1");
+  const result = parseCustomImports(root, [
+    { root, opts: { ignore: path.join(root, "_auth.ts") } },
+  ]);
+
+  expect(result.m.has("AuthResolver")).toBe(false);
+  expect(result.getInfoForClass("ViewerResolver").file.path).toBe(
+    path.join(root, "_viewer.ts"),
+  );
+});
+
 test("non-existent class", () => {
   const result = parse();
   try {

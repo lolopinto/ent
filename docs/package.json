@@ -26,10 +26,12 @@
     "url-loader": "4.1.1"
   },
   "overrides": {
-    "serialize-javascript": "7.0.5",
-    "uuid": "11.1.1",
+    "css-what": "8.1.0",
+    "postcss-selector-parser": "7.1.7",
+    "serialize-javascript": "7.1.5",
     "tinypool": "2.2.0",
-    "postcss-selector-parser": "7.1.6"
+    "uuid": "11.1.1",
+    "websocket-driver": "0.8.3"
   },
   "browserslist": {
     "production": [
@@ -44,6 +46,6 @@
     ]
   },
   "engines": {
-    "node": ">=22.23.4"
+    "node": "^22.24.0 || >=24.24.0"
   }
 }
