@@ -53,6 +53,10 @@
     "anymatch": {
       "picomatch": "2.3.2"
     },
-    "diff": "4.0.4"
+    "diff": "4.0.4",
+    "glob": "14.0.9",
+    "test-exclude": {
+      "minimatch": "11.0.13"
+    }
   }
 }

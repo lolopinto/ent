@@ -39,5 +39,11 @@
   "peerDependencies": {
     "@snowtop/ent": ">=0.2.8",
     "pg": "8.20.0"
+  },
+  "overrides": {
+    "glob": "14.0.9",
+    "test-exclude": {
+      "minimatch": "11.0.13"
+    }
   }
 }
