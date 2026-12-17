@@ -5,8 +5,8 @@ set -eu
 major="${1:?expected Node major}"
 minimum="${2:-}"
 case "$major" in
-  22) minimum="${minimum:-22.23.4}" ;;
-  24) minimum="${minimum:-24.22.1}" ;;
+  22) minimum="${minimum:-22.24.0}" ;;
+  24) minimum="${minimum:-24.24.0}" ;;
   *) echo "unsupported Node.js major version: $major" >&2; exit 1 ;;
 esac
 

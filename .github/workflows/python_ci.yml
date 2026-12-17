@@ -14,6 +14,9 @@ defaults:
   run:
     working-directory: ./python/auto_schema
 
+permissions:
+  contents: read
+
 jobs:
   build:
 
@@ -46,6 +49,8 @@ jobs:
         image: nouchka/sqlite3
     steps:
     - uses: actions/checkout@v6
+      with:
+        persist-credentials: false
 
     - name: Set up Python
       uses: actions/setup-python@v6

@@ -13,7 +13,7 @@ require (
 	github.com/spf13/pflag v1.0.5 // indirect
 	github.com/stretchr/objx v0.5.0 // indirect
 	github.com/stretchr/testify v1.8.1
-	golang.org/x/sys v0.1.0 // indirect
+	golang.org/x/sys v0.44.0 // indirect
 	gopkg.in/yaml.v3 v3.0.1
 )
 
@@ -31,4 +31,4 @@ require (
 
 go 1.26.0
 
-toolchain go1.26.10
+toolchain go1.26.12
