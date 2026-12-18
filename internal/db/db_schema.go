@@ -771,9 +771,13 @@ func compareDbFilesInfo(processor *codegen.Processor, before, after *dbFileInfo)
 		// format. Keep rejecting same-format drift, unknown versions and downgrades.
 		const prefix = "-- ent schema snapshot format: "
 		oldSQL, newSQL := string(before.schemaSql.contents), string(after.schemaSql.contents)
+		hasFormat := func(sql, version string) bool {
+			line, _, ok := strings.Cut(sql, "\n")
+			return ok && strings.TrimSuffix(line, "\r") == prefix+version
+		}
 		legacy := !strings.HasPrefix(oldSQL, prefix)
-		if (legacy && strings.HasPrefix(newSQL, prefix+"1\n")) ||
-			((legacy || strings.HasPrefix(oldSQL, prefix+"1\n")) && strings.HasPrefix(newSQL, prefix+"2\n")) {
+		if (legacy && hasFormat(newSQL, "1")) ||
+			((legacy || hasFormat(oldSQL, "1")) && hasFormat(newSQL, "2")) {
 			return nil
 		}
 		return fmt.Errorf("schema.sql changed when no version files changed. there's an ent db error. you should file a bug report about what you were trying to do. it's probably unsupported")

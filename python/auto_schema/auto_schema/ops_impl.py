@@ -354,7 +354,8 @@ BEGIN
                 coalesce(' SCHEMA ' || pg_catalog.quote_ident(req.dest), '');
             progress := true;
         END LOOP;
-        EXIT WHEN blocked IS NULL;
+        -- Recheck newly installed extensions against the declared constraints.
+        EXIT WHEN blocked IS NULL AND NOT progress;
         IF NOT progress THEN
             RAISE EXCEPTION USING MESSAGE = 'Missing or cyclic extension prerequisite: ' || blocked;
         END IF;

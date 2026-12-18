@@ -3072,6 +3072,28 @@ class TestPostgresRunner(BaseTestRunner):
         """).one() == (version, schema)
         assert "ALTER EXTENSION" not in path.read_text()
 
+    def test_schema_sql_checks_fresh_extension_install_schema(self, new_test_runner, tmp_path):
+        metadata = _db_extension_metadata(name="hstore")
+        r = new_test_runner(metadata)
+        # PostgreSQL silently truncates the SCHEMA identifier in CREATE EXTENSION.
+        # With no other extensions, nothing forces a dependency retry.
+        limit = int(r.connection.exec_driver_sql("SHOW max_identifier_length").scalar_one())
+        schema = "a" * limit
+        r.connection.execute(sa.schema.CreateSchema(schema))
+        r.connection.commit()
+        path = tmp_path / "schema.sql"
+        extension = metadata.info["db_extensions"]["public"][0]
+        extension["install_schema"] = schema + "x"
+        r.all_sql(file=path)
+        with pytest.raises(sa.exc.DBAPIError, match='schema.sql requires db extension "hstore"'):
+            r.connection.exec_driver_sql(path.read_text())
+        r.connection.rollback()
+
+        extension["install_schema"] = schema
+        r.all_sql(file=path)
+        r.connection.exec_driver_sql(path.read_text())
+        assert r.compute_changes() == []
+
     def test_schema_sql_preserves_unpinned_preinstalled_version(self, new_test_runner, tmp_path):
         r = new_test_runner(_db_extension_metadata(name="hstore", install_schema="public"))
         path = tmp_path / "schema.sql"

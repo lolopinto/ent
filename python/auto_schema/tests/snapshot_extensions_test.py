@@ -16,7 +16,7 @@ def extension_runner(new_test_runner):
     packages = set(r.connection.execute(sa.text(
         "SELECT name FROM pg_available_extensions"
     )).scalars())
-    required = {"ent_first", "ent_snapshot_path", "ent_snapshot_dependent", "Ent_Snapshot_Identity", "ent_snapshot_identity"}
+    required = {"Ent_First", "ent_snapshot_path", "ent_snapshot_dependent", "Ent_Snapshot_Identity", "ent_snapshot_identity"}
     if not required <= packages:
         message = "Install tests/fixtures extension packages as described in README.MD"
         if os.getenv("AUTO_SCHEMA_EXTENSION_FIXTURES") == "1":
@@ -29,12 +29,13 @@ class TestPostgresSnapshotExtensions:
     def test_default_and_dependencies_are_resolved_together_on_replay(self, extension_runner, tmp_path):
         r = extension_runner
         # The generation host knows only v1, with no prerequisites. On this
-        # server v2 needs earthdistance, which itself requires cube.
-        names = ("ent_first", "earthdistance", "cube")
+        # server v2 needs earthdistance, which itself requires cube. Uppercase
+        # Ent_First sorts before both in C collation, forcing a second pass.
+        names = ("Ent_First", "earthdistance", "cube")
         extensions = [compare._normalize_db_extension({"name": name}) for name in names]
         comparison = Mock()
         comparison.execute.side_effect = [[
-            ("ent_first", "1", "1", None),
+            ("Ent_First", "1", "1", None),
             ("earthdistance", "1", "1", ["cube"]),
             ("cube", "1", "1", None),
         ], [], [], []]
@@ -51,12 +52,12 @@ class TestPostgresSnapshotExtensions:
         installed = r.connection.exec_driver_sql("""
             SELECT extname, extversion FROM pg_extension WHERE extname <> 'plpgsql' ORDER BY oid
         """).all()
-        assert [row.extname for row in installed] == ["cube", "earthdistance", "ent_first"]
+        assert [row.extname for row in installed] == ["cube", "earthdistance", "Ent_First"]
         assert installed[-1].extversion == "2"
 
     @pytest.mark.parametrize("package,error", [
         ("ent_missing_extension", "Missing extension package ent_missing_extension"),
-        ("ent_first", "requires earthdistance"),
+        ("Ent_First", "requires earthdistance"),
         ("ent_snapshot_path", "cannot verify installation prerequisites"),
     ])
     def test_replay_rejects_unmet_requirements(self, extension_runner, package, error):
