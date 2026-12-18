@@ -969,13 +969,12 @@ class Runner(object):
         buffer = io.StringIO()
         if mc.opts.get("ent_schema_sql"):
             # Keep in sync with the one-time refresh in internal/db/db_schema.go.
-            buffer.write("-- ent schema snapshot format: 1\n")
+            buffer.write("-- ent schema snapshot format: 2\n")
 
         # use different migrations context with as_sql so that we don't have issues
         opts = Runner.get_opts()
         opts['as_sql'] = True
         opts['output_buffer'] = buffer
-        opts['ent_schema_sql'] = mc.opts.get('ent_schema_sql', False)
         mc2 = MigrationContext.configure(
             connection=connection,
             opts=opts
@@ -1002,7 +1001,20 @@ class Runner(object):
             # create alembic table to start
             mc2._version.create(bind=mc2.connection)
 
+            # A snapshot needs the whole set to resolve dependencies on the
+            # replay server. Bootstrap the block's language if explicitly managed.
+            extensions = []
+            remaining = []
             for op in migrations.upgrade_ops.ops:
+                if isinstance(op, ops.CreateExtensionOp):
+                    if op.extension["name"] == "plpgsql":
+                        invoke(op)
+                    extensions.append(op.extension)
+                else:
+                    remaining.append(op)
+            if extensions:
+                mc2.impl.static_output(ops_impl.snapshot_extension_sql(extensions))
+            for op in remaining:
                 invoke(op)
 
             custom_sql_buffer = self._get_custom_sql(connection, dialect, as_buffer=True)

@@ -30,17 +30,25 @@ Partial indexes are supported via `postgresql_where=sa.text(...)` and `sqlite_wh
 
 ## Replaying PostgreSQL extension snapshots
 
-`auto_schema --all_sql` builds a snapshot for a fresh application schema. It includes Ent-managed extensions even when the comparison database already has them, and orders them using PostgreSQL's dependency metadata. Managed extension setup uses the exact resolved package name and version. If no version is declared, the snapshot pins the comparison server's default version that was validated during generation; it does not choose a new default during replay.
+`auto_schema --all_sql` builds a snapshot for a fresh application schema. It includes every Ent-managed extension even when the comparison database already has it. The snapshot records each exact package name and any `version` and `installSchema` declared in `dbExtensions`.
 
-PostgreSQL snapshots start with `-- ent schema snapshot format: 1`. When regenerating SQL, updated Ent codegen accepts the transition from an unmarked snapshot without requiring a new migration. Incremental consistency checks still reject later SQL changes without a migration and unexplained changes to `schema.py`. When using an older `tsent` binary with updated `auto_schema`, run `tsent codegen --write-all` once to refresh the snapshot.
+| Declaration | Missing on the replay server | Already installed |
+| --- | --- | --- |
+| No `version` | Install the replay server's default | Keep the installed version |
+| Explicit `version` | Install that version | Require an exact match |
+| Explicit `installSchema` | Install into that schema | Require an exact match |
+
+For example, `{ name: "postgis", installSchema: "public" }` permits different PostGIS versions across environments and requires the same install schema. Pin a version when the application needs a specific release.
+
+PostgreSQL snapshots start with `-- ent schema snapshot format: 2`. When regenerating SQL, updated Ent codegen accepts the transition from an unmarked or format 1 snapshot without requiring a new migration. Incremental consistency checks still reject later SQL changes without a migration and unexplained changes to `schema.py`. When using an older `tsent` binary with updated `auto_schema`, run `tsent codegen --write-all` once to refresh the snapshot.
 
 Without `--file`, the complete stdout from `--all_sql` or `--run_and_all_sql` is the replayable snapshot. Migration progress from `--run_and_all_sql` goes to stderr in this mode. File output retains the existing progress stream.
 
-The replay target may already contain matching extensions. A different installed version or declared `installSchema` produces a clear replay error. Generated extension setup does not upgrade, downgrade, or relocate installed extensions; apply those changes through normal migrations before replay. Extension checks use PL/pgSQL, so the target needs `plpgsql` and the replay role needs `USAGE` on that language.
+A single PL/pgSQL block resolves each missing extension's version and prerequisites on the replay server. It installs ready extensions first and retries deferred ones until all are installed or no further progress is possible. A missing package, unavailable version, unmet dependency, cycle or declared mismatch fails replay. The block never upgrades, downgrades or moves installed extensions. Use normal migrations for those changes. The target needs `plpgsql` and the replay role needs `USAGE` on that language.
 
 The PostgreSQL instance hosting the comparison database must have the package files and dependency metadata for each Ent-managed extension's requested version, or its default version when none is specified. The extensions do not need to be enabled with `CREATE EXTENSION` in the comparison database. Generation fails if a package or version's metadata is unavailable; install the matching extension package on that PostgreSQL instance before generating the snapshot. An empty comparison database on the same instance shares its available extension packages.
 
-PostgreSQL can install a target version by installing an earlier version and running update scripts. Snapshot generation verifies that the target's prerequisites cover those of every installable version with an update path to the target. Versions with no path to the target do not affect ordering. PostgreSQL's public catalogs do not identify the starting install script, so this conservative check can reject a package even when the target has a direct install script. If the check fails, use `--progressive_sql` with a verified migration installation order, or a package/version whose target prerequisites cover its installation paths. Generation does not guess the path or add dependencies from unrelated versions.
+PostgreSQL can install a target version by installing an earlier version and running update scripts. Generation and replay each verify that the selected version's prerequisites cover those of every installable version with an update path to the target. Versions with no path to the target do not affect ordering. PostgreSQL's public catalogs do not identify the starting install script, so this conservative check can reject a package even when the target has a direct install script. If the check fails, use `--progressive_sql` with a verified migration installation order, or a package/version whose target prerequisites cover its installation paths. Generation does not guess the path or add dependencies from unrelated versions.
 
 An extension installed in the comparison database retains its exact catalog identity. A differently cased package cannot substitute for it; missing metadata for that exact package still fails generation. Ambiguous case-insensitive names require an exact declaration. If a declaration resolves to a different spelling than a prerequisite requires, generation fails; declare the exact prerequisite and provide a matching comparison baseline. Extension identity and prerequisite validation errors leave an existing snapshot file untouched, emit no snapshot SQL, and return a nonzero CLI exit status, including with `--run_and_all_sql`.
 
@@ -50,7 +58,7 @@ Application tables created by the snapshot start with their declared seed rows. 
 
 Seed statements use unqualified table names. Generate and replay with the same `search_path` and required schemas already present. When table names repeat across schemas, seeds follow the first matching relation on that path, including tables created by the snapshot.
 
-This baseline requirement also applies to tables supplied by Ent-managed extensions. To override extension-supplied rows, use `--empty_database` to select a comparison database with the matching extension version and install schema already provisioned, including representative initial data. A fully empty comparison database cannot derive updates or deletions to those rows.
+To override rows supplied by an Ent-managed extension, declare its exact `version` in `dbExtensions`. When seed reconciliation uses a physical table owned by that extension, generation requires the pin to match the installed baseline version. Use `--empty_database` to select a comparison database with the matching extension version and install schema already provisioned, including representative initial data. A fully empty comparison database cannot derive updates or deletions to those rows.
 
 Declare any required `version` or `installSchema` in `dbExtensions`. Generated extension statements run before retained custom SQL, so a later `CREATE EXTENSION IF NOT EXISTS` skips its install options. Create any custom install schema before replay. If retained revisions also create the schema or extension, use `CREATE SCHEMA IF NOT EXISTS` and `CREATE EXTENSION IF NOT EXISTS` in those revisions. Use `auto_schema --progressive_sql` when installation depends on the original migration order.
 
@@ -58,9 +66,9 @@ Declare any required `version` or `installSchema` in `dbExtensions`. Generated e
 
 | Outside the snapshot contract | Required handling |
 | --- | --- |
-| Automatically upgrading, downgrading, or relocating preinstalled extensions, including their historical update paths | Use normal migrations. Generated extension setup rejects a version or declared-schema mismatch. |
+| Automatically upgrading, downgrading, or relocating preinstalled extensions, including their historical update paths | Use normal migrations. Generated extension setup rejects mismatches with a declared version or schema. |
 | Installing server packages or automatically provisioning undeclared/external prerequisites | Install matching packages and provision external prerequisites on the replay target. Generated extension setup does not use `CREATE EXTENSION ... CASCADE`. |
-| Fresh-install paths whose prerequisite coverage cannot be established from public metadata | Generation rejects them conservatively, even if a direct install script might work. Use a compatible package/version or verified progressive migration SQL. |
+| Fresh-install paths whose prerequisite coverage cannot be established from public metadata | Generation and replay reject them conservatively, even if a direct install script might work. Use a compatible package/version or verified progressive migration SQL. |
 | Reconstructing historical custom-SQL or backfill ordering | Snapshots append retained custom SQL after generated schema operations. Use `--progressive_sql` when original migration order is required, and test its replay. |
 | Creating custom install schemas or translating seed statements between search paths | Precreate schemas and use matching generation/replay search paths. |
 | Deriving updates/deletions to extension-supplied seed rows from a fully empty baseline | Provide representative initial data in the comparison database. |

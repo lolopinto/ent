@@ -3037,8 +3037,8 @@ class TestPostgresRunner(BaseTestRunner):
         baseline = r.engine.url.database
         r.all_sql(file=path, database=baseline)
         assert path.read_text() == clean_sql
-        assert 'CREATE EXTENSION IF NOT EXISTS "hstore"' in clean_sql
-        assert 'CREATE EXTENSION IF NOT EXISTS "plpgsql"' not in clean_sql
+        assert "('hstore', '1.8', 'addons')" in clean_sql
+        assert "plpgsql" not in clean_sql
         assert "extension_catalog" not in clean_sql
 
         # Removing membership makes the same table fail the application-table guard.
@@ -3072,6 +3072,70 @@ class TestPostgresRunner(BaseTestRunner):
         """).one() == (version, schema)
         assert "ALTER EXTENSION" not in path.read_text()
 
+    def test_schema_sql_checks_fresh_extension_install_schema(self, new_test_runner, tmp_path):
+        metadata = _db_extension_metadata(name="hstore")
+        r = new_test_runner(metadata)
+        # PostgreSQL silently truncates the SCHEMA identifier in CREATE EXTENSION.
+        # With no other extensions, nothing forces a dependency retry.
+        limit = int(r.connection.exec_driver_sql("SHOW max_identifier_length").scalar_one())
+        schema = "a" * limit
+        r.connection.execute(sa.schema.CreateSchema(schema))
+        r.connection.commit()
+        path = tmp_path / "schema.sql"
+        extension = metadata.info["db_extensions"]["public"][0]
+        extension["install_schema"] = schema + "x"
+        r.all_sql(file=path)
+        with pytest.raises(sa.exc.DBAPIError, match='schema.sql requires db extension "hstore"'):
+            r.connection.exec_driver_sql(path.read_text())
+        r.connection.rollback()
+
+        extension["install_schema"] = schema
+        r.all_sql(file=path)
+        r.connection.exec_driver_sql(path.read_text())
+        assert r.compute_changes() == []
+
+    def test_schema_sql_preserves_unpinned_preinstalled_version(self, new_test_runner, tmp_path):
+        r = new_test_runner(_db_extension_metadata(name="hstore", install_schema="public"))
+        path = tmp_path / "schema.sql"
+        r.all_sql(file=path)
+        r.connection.exec_driver_sql("CREATE EXTENSION hstore VERSION '1.4'")
+        r.connection.exec_driver_sql(path.read_text())
+        assert r.connection.exec_driver_sql(
+            "SELECT extversion FROM pg_extension WHERE extname = 'hstore'"
+        ).scalar_one() == "1.4"
+        assert r.compute_changes() == []
+
+    def test_schema_sql_quotes_extension_schema_inside_block(self, new_test_runner, tmp_path):
+        schema = """addon'$ent$"schema"""
+        r = new_test_runner(_db_extension_metadata(name="hstore", install_schema=schema))
+        path = tmp_path / "schema.sql"
+        r.all_sql(file=path)
+        r.connection.execute(sa.schema.CreateSchema(schema))
+        r.connection.exec_driver_sql(path.read_text())
+        assert r.connection.exec_driver_sql("""
+            SELECT nspname FROM pg_extension JOIN pg_namespace ON extnamespace = pg_namespace.oid
+            WHERE extname = 'hstore'
+        """).scalar_one() == schema
+
+    def test_schema_sql_requires_matching_pin_for_managed_seed_baseline(self, new_test_runner, tmp_path):
+        metadata = _db_extension_metadata(name="hstore")
+        metadata.info["data"] = {"public": {"lookup": {"pkeys": ["id"], "rows": []}}}
+        r = new_test_runner(metadata)
+        r.connection.exec_driver_sql("CREATE EXTENSION hstore VERSION '1.4'")
+        r.connection.exec_driver_sql("CREATE TABLE lookup (id int PRIMARY KEY)")
+        r.connection.exec_driver_sql("ALTER EXTENSION hstore ADD TABLE lookup")
+        r.connection.exec_driver_sql("INSERT INTO lookup VALUES (1)")
+        r.connection.commit()
+        path = tmp_path / "schema.sql"
+        for version in (None, "1.8"):
+            metadata.info["db_extensions"]["public"][0]["version"] = version
+            with pytest.raises(ValueError, match='lookup.*hstore.*1.4'):
+                r.all_sql(file=path, database=r.engine.url.database)
+            assert not path.exists()
+        metadata.info["db_extensions"]["public"][0]["version"] = "1.4"
+        r.all_sql(file=path, database=r.engine.url.database)
+        assert "DELETE FROM lookup" in path.read_text()
+
     def test_schema_sql_installs_extension_prerequisites_first(self, new_test_runner, tmp_path):
         # Both extensions ship with PostgreSQL. Declare the dependent first.
         metadata = _db_extension_metadata(name="EarthDistance")
@@ -3081,6 +3145,8 @@ class TestPostgresRunner(BaseTestRunner):
         r = new_test_runner(metadata)
         path = tmp_path / "schema.sql"
         r.all_sql(file=path)
+        # A managed plpgsql must bootstrap the anonymous block itself.
+        r.connection.exec_driver_sql("DROP EXTENSION plpgsql")
         r.connection.exec_driver_sql(path.read_text())
         assert r.compute_changes() == []
 
@@ -3162,7 +3228,7 @@ class TestPostgresRunner(BaseTestRunner):
                     conn.exec_driver_sql("CREATE EXTENSION citext")
                 r.all_sql(file=path, database=database)
                 assert path.read_text() == clean
-                assert 'CREATE EXTENSION IF NOT EXISTS "citext"' in clean
+                assert "('citext', NULL, NULL)" in clean
                 r.connection.exec_driver_sql(clean)
                 assert r.compute_changes() == []
             finally:

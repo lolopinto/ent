@@ -767,12 +767,17 @@ func compareDbFilesInfo(processor *codegen.Processor, before, after *dbFileInfo)
 	}
 
 	if after.schemaSql.exists && before.schemaSql.exists && string(before.schemaSql.contents) != string(after.schemaSql.contents) {
-		// auto_schema's PostgreSQL snapshots now pin and validate extensions.
-		// Refresh the legacy format once without inventing a database migration.
-		// Equal formats, unknown formats and downgrades retain the drift check.
-		const formatPrefix = "-- ent schema snapshot format: "
-		if !strings.HasPrefix(string(before.schemaSql.contents), formatPrefix) &&
-			strings.HasPrefix(string(after.schemaSql.contents), formatPrefix+"1\n") {
+		// Allow a one-time refresh from a known older PostgreSQL snapshot
+		// format. Keep rejecting same-format drift, unknown versions and downgrades.
+		const prefix = "-- ent schema snapshot format: "
+		oldSQL, newSQL := string(before.schemaSql.contents), string(after.schemaSql.contents)
+		hasFormat := func(sql, version string) bool {
+			line, _, ok := strings.Cut(sql, "\n")
+			return ok && strings.TrimSuffix(line, "\r") == prefix+version
+		}
+		legacy := !strings.HasPrefix(oldSQL, prefix)
+		if (legacy && hasFormat(newSQL, "1")) ||
+			((legacy || hasFormat(oldSQL, "1")) && hasFormat(newSQL, "2")) {
 			return nil
 		}
 		return fmt.Errorf("schema.sql changed when no version files changed. there's an ent db error. you should file a bug report about what you were trying to do. it's probably unsupported")
