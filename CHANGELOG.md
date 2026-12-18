@@ -11,6 +11,7 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 
 ### Changed
 
+- PostgreSQL `schema.sql` now preserves installed versions unless explicitly pinned and uses the replay server's defaults and dependencies for unpinned installs. Pin the version when generating seed changes from an Ent-managed extension's tables (#2062).
 - Release `@snowtop/ent` 0.2.17 with custom-query privacy fixes, safer JSON member handling, redacted diagnostics and patched file discovery dependencies (#2061).
 - Release `tsent` v0.3.11 and `auto_schema` 0.0.43 together for PostgreSQL extension snapshots and migration TLS settings (#2061).
 - `CustomClauseQuery` no longer extends `BaseEdgeQuery`; consumers relying on that inheritance or its protected state must migrate. Custom-clause subclasses now override `loadRawData(options)` instead of `loadRawData(infos, options)` (#2049).
@@ -23,7 +24,7 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 ### Fixed
 
 - Update file discovery to use patched versions of `glob` and `minimatch`, and refresh the RSVP frontend and documentation dependencies to address security advisories (#2060).
-- Preserve Ent-managed PostgreSQL extensions and external seed baselines in `schema.sql`. Pin validated extension versions, reject unverifiable dependencies and incompatible preinstalled extensions, and support the snapshot-format transition during incremental codegen. Keep CLI snapshot stdout replayable and return a nonzero status on failure (#2057).
+- Preserve Ent-managed PostgreSQL extensions and external seed baselines in `schema.sql`. Reject unverifiable dependencies and incompatible preinstalled extensions, and support the snapshot-format transition during incremental codegen. Keep CLI snapshot stdout replayable and return a nonzero status on failure (#2057).
 - update example CSV parsers, the RSVP frontend, and documentation dependencies to patched releases; preserve CSV uploads with quoted fields and empty records (#2048).
 - enforce custom-query privacy for rows and counts (#2049).
 - update the YAML parser and compatible transitive dependencies to address security advisories (#2047).
