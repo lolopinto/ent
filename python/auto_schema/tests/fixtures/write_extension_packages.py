@@ -18,6 +18,11 @@ def write_packages(archive):
         # An unrelated installable version must not add dependencies to 3 or 4.
         "ent_snapshot_path--9.sql": "SELECT hstore('key', 'value');\n",
         "ent_snapshot_path--9.control": "requires = 'hstore'\n",
+        # The replay server defaults to 2, which adds a prerequisite absent at 1.
+        "ent_first.control": "default_version = '2'\nrelocatable = true\n",
+        "ent_first--1.sql": "SELECT 1;\n",
+        "ent_first--2.sql": "SELECT earth();\n",
+        "ent_first--2.control": "requires = 'earthdistance'\n",
         "ent_snapshot_dependent.control": "default_version = '1'\nrequires = 'ent_snapshot_identity'\nrelocatable = true\n",
         "ent_snapshot_dependent--1.sql": "SELECT 1;\n",
     }

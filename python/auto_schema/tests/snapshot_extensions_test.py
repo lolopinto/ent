@@ -1,16 +1,13 @@
-import io
 import os
 from pathlib import Path
 import subprocess
 import sys
 from unittest.mock import Mock
 
-from alembic.migration import MigrationContext
-from alembic.operations import Operations
 import pytest
 import sqlalchemy as sa
 
-from auto_schema import compare
+from auto_schema import compare, ops_impl
 
 
 @pytest.fixture
@@ -19,7 +16,7 @@ def extension_runner(new_test_runner):
     packages = set(r.connection.execute(sa.text(
         "SELECT name FROM pg_available_extensions"
     )).scalars())
-    required = {"ent_snapshot_path", "ent_snapshot_dependent", "Ent_Snapshot_Identity", "ent_snapshot_identity"}
+    required = {"ent_first", "ent_snapshot_path", "ent_snapshot_dependent", "Ent_Snapshot_Identity", "ent_snapshot_identity"}
     if not required <= packages:
         message = "Install tests/fixtures extension packages as described in README.MD"
         if os.getenv("AUTO_SCHEMA_EXTENSION_FIXTURES") == "1":
@@ -29,29 +26,48 @@ def extension_runner(new_test_runner):
 
 
 class TestPostgresSnapshotExtensions:
-    def test_snapshot_uses_validated_default_on_another_server(self, extension_runner):
+    def test_default_and_dependencies_are_resolved_together_on_replay(self, extension_runner, tmp_path):
         r = extension_runner
-        # Model a comparison server with default 2 while this replay server has
-        # default 1. Only comparison metadata is mocked; render and replay are real.
+        # The generation host knows only v1, with no prerequisites. On this
+        # server v2 needs earthdistance, which itself requires cube.
+        names = ("ent_first", "earthdistance", "cube")
+        extensions = [compare._normalize_db_extension({"name": name}) for name in names]
         comparison = Mock()
-        comparison.execute.side_effect = [[("ent_snapshot_identity", "2", "2", None)], []]
-        planned = compare._plan_snapshot_extension_ops(comparison, [
-            compare._normalize_db_extension({"name": "ent_snapshot_identity"}),
-        ], {})
-        output = io.StringIO()
-        operations = Operations(MigrationContext.configure(connection=r.connection, opts={
-            "as_sql": True, "ent_schema_sql": True, "output_buffer": output,
-        }))
-        for op in planned:
-            operations.invoke(op)
-        sql = output.getvalue()
-        assert r.connection.exec_driver_sql("""
-            SELECT default_version FROM pg_available_extensions WHERE name = 'ent_snapshot_identity'
-        """).scalar_one() == "1"
-        r.connection.exec_driver_sql(sql)
-        assert r.connection.exec_driver_sql("""
-            SELECT extversion FROM pg_extension WHERE extname = 'ent_snapshot_identity'
-        """).scalar_one() == "2"
+        comparison.execute.side_effect = [[
+            ("ent_first", "1", "1", None),
+            ("earthdistance", "1", "1", ["cube"]),
+            ("cube", "1", "1", None),
+        ], [], [], []]
+        planned = compare._plan_snapshot_extension_ops(comparison, extensions, {})
+        sql = ops_impl.snapshot_extension_sql([op.extension for op in planned])
+        # The real generation host has a different default AND dependency order.
+        r.metadata.info["db_extensions"] = {"public": extensions}
+        path = tmp_path / "schema.sql"
+        r.all_sql(file=path)
+        snapshot = path.read_text()
+        assert sql in snapshot
+        assert snapshot.count("DO $ent$") == 1
+        r.connection.exec_driver_sql(snapshot)
+        installed = r.connection.exec_driver_sql("""
+            SELECT extname, extversion FROM pg_extension WHERE extname <> 'plpgsql' ORDER BY oid
+        """).all()
+        assert [row.extname for row in installed] == ["cube", "earthdistance", "ent_first"]
+        assert installed[-1].extversion == "2"
+
+    @pytest.mark.parametrize("package,error", [
+        ("ent_missing_extension", "Missing extension package ent_missing_extension"),
+        ("ent_first", "requires earthdistance"),
+        ("ent_snapshot_path", "cannot verify installation prerequisites"),
+    ])
+    def test_replay_rejects_unmet_requirements(self, extension_runner, package, error):
+        r = extension_runner
+        sql = ops_impl.snapshot_extension_sql([compare._normalize_db_extension({"name": package})])
+        with pytest.raises(sa.exc.DBAPIError, match=error):
+            r.connection.exec_driver_sql(sql)
+        r.connection.rollback()
+        assert not r.connection.exec_driver_sql(
+            "SELECT extname FROM pg_extension WHERE extname <> 'plpgsql'"
+        ).all()
 
     @pytest.mark.parametrize("external", [False, True])
     def test_rejects_installed_identity_conflicting_with_exact_prerequisite(self, extension_runner, tmp_path, external):
@@ -105,7 +121,6 @@ class TestPostgresSnapshotExtensions:
         path = tmp_path / "schema.sql"
         r.all_sql(file=path)
         sql = path.read_text()
-        assert sql.index('CREATE EXTENSION IF NOT EXISTS "cube"') < sql.index('CREATE EXTENSION IF NOT EXISTS "ent_snapshot_path"')
         assert "hstore" not in sql
         r.connection.exec_driver_sql(sql)
         assert r.connection.execute(sa.text(
@@ -127,8 +142,6 @@ class TestPostgresSnapshotExtensions:
         path = tmp_path / "schema.sql"
         r.all_sql(file=path, database=r.engine.url.database)
         sql = path.read_text()
-        assert 'CREATE EXTENSION IF NOT EXISTS "Ent_Snapshot_Identity"' in sql
-        assert 'CREATE EXTENSION IF NOT EXISTS "ent_snapshot_identity"' not in sql
         target = new_test_runner(sa.MetaData(), new_database=True)
         target.connection.exec_driver_sql(sql)
         assert set(target.connection.execute(sa.text(
@@ -168,12 +181,11 @@ def get_metadata():
         result = subprocess.run(command, capture_output=True, text=True, cwd=Path(__file__).parents[1])
         assert result.returncode == 0, result.stderr
         sql = output.read_text() if to_file else result.stdout
-        assert 'CREATE EXTENSION IF NOT EXISTS "ent_snapshot_path" WITH VERSION \'4\'' in sql
         target = new_test_runner(sa.MetaData(), new_database=True)
         # Replay the complete CLI output, including anything emitted by the
         # migration phase, rather than extracting the SQL-looking portion.
         target.connection.exec_driver_sql(sql)
-        assert sql.startswith("-- ent schema snapshot format: 1\n")
+        assert sql.startswith("-- ent schema snapshot format: 2\n")
         assert target.connection.exec_driver_sql(
             "SELECT extversion FROM pg_extension WHERE extname = 'ent_snapshot_path'"
         ).scalar_one() == "4"

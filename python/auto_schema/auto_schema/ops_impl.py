@@ -284,36 +284,86 @@ def create_db_extension(
         with_clauses.append(f"VERSION {_quote_literal(version)}")
     if with_clauses:
         stmt = f"{stmt} WITH {' '.join(with_clauses)}"
-    context = operations.get_context()
-    if not context.opts.get("ent_schema_sql"):
-        operations.get_bind().execute(sa.text(stmt))
-        return
-    # Snapshot planning always pins a version. IF NOT EXISTS must verify the
-    # existing installation instead of upgrading or relocating it.
-    assert version is not None
-    mismatch = f"installed.extversion <> {_quote_literal(version)}"
-    expected = f'version "{version}"'
-    if install_schema is not None:
-        mismatch += f" OR installed.nspname <> {_quote_literal(install_schema)}"
-        expected += f' in schema "{install_schema}"'
-    message = _quote_literal(
-        f'schema.sql requires db extension "{extension["name"]}" {expected}; '
-        'use normal migrations to prepare a matching extension before replay'
-    )
-    body = (
-        "DECLARE installed record;\nBEGIN\n"
-        "    SELECT e.extversion, n.nspname INTO STRICT installed\n"
-        "    FROM pg_catalog.pg_extension e JOIN pg_catalog.pg_namespace n ON n.oid = e.extnamespace\n"
-        f"    WHERE e.extname = {_quote_literal(extension['name'])};\n"
-        f"    IF {mismatch} THEN\n"
-        f"        RAISE EXCEPTION USING MESSAGE = {message},\n"
-        "            DETAIL = 'Installed version: ' || installed.extversion || ', schema: ' || installed.nspname;\n"
-        "    END IF;\nEND"
-    )
+    operations.get_bind().execute(sa.text(stmt))
+
+
+def snapshot_extension_sql(extensions: list[dict[str, Any]]) -> str:
+    """Resolve and install managed extensions together on the replay server."""
+    # Keep both defaults and dependency order out of the generated file.
+    def row(ext):
+        values = (ext["name"], ext["version"], ext["install_schema"])
+        return "(" + ", ".join("NULL" if v is None else _quote_literal(v) for v in values) + ")"
+
+    rows = ",\n            ".join(row(ext) for ext in sorted(extensions, key=lambda e: e["name"]))
+    body = f"""DECLARE
+    req record;
+    installed record;
+    install_version text;
+    deps name[];
+    missing text;
+    blocked text;
+    progress boolean;
+BEGIN
+    LOOP
+        progress := false;
+        blocked := NULL;
+        FOR req IN SELECT * FROM (VALUES
+            {rows}
+        ) AS requested(pkg, pin, dest) ORDER BY pkg COLLATE "C"
+        LOOP
+            SELECT e.extversion, n.nspname INTO installed
+            FROM pg_catalog.pg_extension e JOIN pg_catalog.pg_namespace n ON n.oid = e.extnamespace
+            WHERE e.extname = req.pkg;
+            IF FOUND THEN
+                IF (req.pin IS NOT NULL AND installed.extversion <> req.pin)
+                    OR (req.dest IS NOT NULL AND installed.nspname <> req.dest) THEN
+                    RAISE EXCEPTION USING MESSAGE = 'schema.sql requires db extension "' || req.pkg ||
+                        '" version ' || coalesce(req.pin, 'any') || ' in schema ' || coalesce(req.dest, 'any'),
+                        DETAIL = 'Installed version: ' || installed.extversion || ', schema: ' || installed.nspname;
+                END IF;
+                CONTINUE;
+            END IF;
+
+            SELECT v.version, v.requires INTO install_version, deps
+            FROM pg_catalog.pg_available_extensions a JOIN pg_catalog.pg_available_extension_versions v
+                ON v.name = a.name AND v.version = coalesce(req.pin, a.default_version)
+            WHERE a.name = req.pkg;
+            IF NOT FOUND THEN
+                RAISE EXCEPTION USING MESSAGE = 'Missing extension package ' || req.pkg ||
+                    ' version ' || coalesce(req.pin, 'default');
+            END IF;
+            -- Earlier install scripts can have requirements absent from the final version.
+            IF EXISTS (
+                SELECT FROM pg_catalog.pg_extension_update_paths(req.pkg) p
+                JOIN pg_catalog.pg_available_extension_versions v ON v.name = req.pkg AND v.version = p.source
+                WHERE p.target = install_version AND p.path IS NOT NULL
+                    AND NOT (v.requires <@ coalesce(deps, '{{}}'::name[]))
+            ) THEN
+                RAISE EXCEPTION USING MESSAGE = 'cannot verify installation prerequisites for ' ||
+                    req.pkg || ' version ' || install_version;
+            END IF;
+            SELECT dep INTO missing FROM pg_catalog.unnest(deps) dep
+            WHERE NOT EXISTS (SELECT FROM pg_catalog.pg_extension e WHERE e.extname = dep)
+            ORDER BY dep LIMIT 1;
+            IF FOUND THEN
+                blocked := pg_catalog.concat_ws(', ', blocked, req.pkg || ' requires ' || missing);
+                CONTINUE;
+            END IF;
+            EXECUTE 'CREATE EXTENSION ' || pg_catalog.quote_ident(req.pkg) ||
+                ' WITH VERSION ' || pg_catalog.quote_literal(install_version) ||
+                coalesce(' SCHEMA ' || pg_catalog.quote_ident(req.dest), '');
+            progress := true;
+        END LOOP;
+        EXIT WHEN blocked IS NULL;
+        IF NOT progress THEN
+            RAISE EXCEPTION USING MESSAGE = 'Missing or cyclic extension prerequisite: ' || blocked;
+        END IF;
+    END LOOP;
+END"""
     tag = "ent"
     while f"${tag}$" in body:
         tag += "_"
-    context.impl.static_output(f"{stmt};\n\nDO ${tag}$\n{body}\n${tag}$;")
+    return f"DO ${tag}$\n{body}\n${tag}$;"
 
 
 @Operations.implementation_for(ops.DropExtensionOp)

@@ -278,16 +278,17 @@ def _plan_snapshot_extension_ops(connection, extensions, installed):
                 f'{version_label} is not available on the comparison PostgreSQL instance; '
                 'install an extension package providing that version on that instance'
             )
-        # Replay must install the version whose prerequisites we validated, even
-        # if the target server has a different default when the SQL is applied.
-        resolved[name] = {**ext, "name": name, "version": version}
+        # A comparison default is useful for preflight, but only declarations
+        # constrain the version on a different server.
+        resolved[name] = {**ext, "name": name}
     provided.update(resolved)
 
     # Register all nodes before their edges to keep ordering deterministic.
     dependencies = TopologicalSorter({name: () for name in resolved})
     for name, ext in resolved.items():
-        requires = version_requires[name, ext["version"]]
-        _check_snapshot_installation_prerequisites(connection, name, ext["version"], requires)
+        version = ext["version"] or catalog[name]
+        requires = version_requires[name, version]
+        _check_snapshot_installation_prerequisites(connection, name, version, requires)
         for dep in requires:
             if dep not in provided:
                 conflicts = sorted(candidate for candidate in provided if candidate.lower() == dep.lower())
@@ -298,9 +299,6 @@ def _plan_snapshot_extension_ops(connection, extensions, installed):
                         'declare the exact prerequisite and use a matching comparison baseline'
                     )
         dependencies.add(name, *(dep for dep in requires if dep in resolved))
-        # Every managed extension now has a pinned version and a replay check.
-        if "plpgsql" in resolved and name != "plpgsql":
-            dependencies.add(name, "plpgsql")
     return [ops.CreateExtensionOp(resolved[name]) for name in dependencies.static_order()]
 
 
@@ -474,7 +472,10 @@ def _snapshot_seed_tables(autogen_context, upgrade_ops):
     connection = autogen_context.connection
     # Reflection owns eligibility: in particular, system catalogs and temporary
     # tables must not become reconciliation targets merely because they resolve.
-    table_names = autogen_context.inspector.get_table_names()
+    seeded = {name for data in autogen_context.metadata.info["data"].values() for name in data}
+    if not seeded:
+        return set()
+    table_names = [name for name in autogen_context.inspector.get_table_names() if name in seeded]
     if not table_names:
         return set()
     # Use the active path, not dialect.default_schema_name, which can be cached
@@ -489,20 +490,34 @@ def _snapshot_seed_tables(autogen_context, upgrade_ops):
     # Resolve only eligible real tables. Visibility also excludes physical tables
     # hidden by views, which retain insert-only seeding.
     baseline_tables = connection.execute(sa.text("""
-        SELECT n.nspname, c.relname
+        SELECT n.nspname, c.relname, e.extname, e.extversion
         FROM pg_catalog.pg_class c
         JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+        LEFT JOIN pg_catalog.pg_depend d ON d.classid = 'pg_catalog.pg_class'::regclass
+          AND d.objid = c.oid AND d.refclassid = 'pg_catalog.pg_extension'::regclass AND d.deptype = 'e'
+        LEFT JOIN pg_catalog.pg_extension e ON e.oid = d.refobjid
         WHERE c.relname = ANY(CAST(:table_names AS text[]))
           AND pg_catalog.pg_table_is_visible(c.oid)
     """), {"table_names": table_names})
+    managed = {
+        op.extension["name"]: op.extension["version"]
+        for op in _get_pending_extension_ops(autogen_context) if isinstance(op, ops.CreateExtensionOp)
+    }
     tables = set()
-    for table_schema, table_name in baseline_tables:
+    for table_schema, table_name, owner, version in baseline_tables:
         for schema in search_path:
             # A planned table at or before the baseline relation receives fresh
             # inserts. Same-named creations later in the path are unrelated.
             if (schema, table_name) in created_tables:
                 break
             if schema == table_schema:
+                # A diff against packaged rows is only meaningful for the
+                # package version that supplied those rows.
+                if owner in managed and managed[owner] != version:
+                    raise ValueError(
+                        f'cannot reconcile snapshot seeds for "{table_name}": pin db extension '
+                        f'"{owner}" to baseline version "{version}" or use a matching baseline'
+                    )
                 tables.add(table_name)
                 break
     return tables
