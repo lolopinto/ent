@@ -27,7 +27,7 @@
     "tsconfig-paths": "4.2.0"
   },
   "dependencies": {
-    "@snowtop/ent": "0.2.16",
+    "@snowtop/ent": "0.2.17",
     "@snowtop/ent-postgis": "file:../../ts/packages/ent-postgis",
     "express": "4.22.3",
     "graphql": "16.12.0",
