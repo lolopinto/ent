@@ -13,6 +13,7 @@ Changelog for the npm version are [here](/CHANGELOG.md).
 
 ### Changed
 
+- Release Docker v0.3.16 with `tsent` v0.3.12 and `auto_schema` 0.0.44. PostgreSQL snapshots resolve unpinned extension versions on the server where they are replayed (#2063).
 - Release Docker v0.3.15 with `tsent` v0.3.11, `auto_schema` 0.0.43 and Go 1.26.12. The Node 22 and 24 images require at least 22.24.0 and 24.24.0 respectively (#2061).
 - release Docker v0.3.14 with auto_schema 0.0.42 and Mako 1.4.3; retain tsent v0.3.10 and the patched Node 22 / 24 runtimes (#2048).
 - prepare Docker v0.3.13 with the latest available Node 22 / 24 releases (minimum
