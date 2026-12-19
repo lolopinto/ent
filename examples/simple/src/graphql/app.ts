@@ -31,7 +31,11 @@ export function createApp(auth = getAuthConfig()) {
   app.use(
     session({
       secret: auth.sessionSecret,
-      cookie: auth.cookie,
+      cookie: {
+        secure: auth.production ? true : "auto",
+        httpOnly: true,
+        sameSite: "lax",
+      },
       saveUninitialized: false,
       resave: false,
     }),

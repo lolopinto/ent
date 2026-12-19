@@ -13,6 +13,8 @@ import {
 import GraphQLUpload from "graphql-upload/GraphQLUpload.js";
 import graphqlUploadExpress from "graphql-upload/graphqlUploadExpress.js";
 import * as fs from "fs";
+import { text } from "node:stream/consumers";
+import { finished } from "node:stream/promises";
 import supertest from "supertest";
 
 import {
@@ -1288,17 +1290,10 @@ describe("inline fragments", () => {
 
 describe("file upload", () => {
   async function readStream(file): Promise<string> {
-    return new Promise((resolve) => {
-      const stream = file.createReadStream();
-      let data: string[] = [];
-      stream.on("data", function (chunk) {
-        data.push(chunk.toString());
-      });
-
-      stream.on("close", function () {
-        return resolve(data.join(""));
-      });
-    });
+    // graphql-upload resolves the file when buffering starts. This fixture
+    // compares the complete contents, so wait for the backing write to finish.
+    await finished(file.capacitor, { cleanup: true });
+    return text(file.createReadStream());
   }
 
   const fileContents = ["col1,col2", "data1,data2"].join("\n");

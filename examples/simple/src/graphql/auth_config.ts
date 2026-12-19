@@ -26,7 +26,7 @@ export function loadAuthConfig(env: NodeJS.ProcessEnv) {
       env.TRUSTED_PROXIES?.split(",")
         .map((address) => address.trim())
         .filter(Boolean) ?? [],
-    cookie: { secure: production, httpOnly: true, sameSite: "lax" as const },
+    production,
   };
 }
 

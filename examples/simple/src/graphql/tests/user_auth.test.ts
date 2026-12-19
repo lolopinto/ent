@@ -124,6 +124,32 @@ test("right credentials", async () => {
   );
 });
 
+function loginRequest(app: Express, emailAddress: string, password: string) {
+  return supertest(app)
+    .post("/graphql")
+    .send({
+      query: `mutation Login($input: UserAuthInput!) {
+        userAuth(input: $input) { viewerID }
+      }`,
+      variables: { input: { emailAddress, password } },
+    });
+}
+
+test("local login still issues a cookie over HTTP", async () => {
+  const password = random();
+  const user = await createUser({ password });
+  const app = createApp(loadAuthConfig({}));
+  const login = await loginRequest(app, user.emailAddress, password).expect(
+    200,
+  );
+  expect(login.body).toEqual({
+    data: { userAuth: { viewerID: encodeGQLID(user) } },
+  });
+  const [cookie] = login.get("Set-Cookie")!;
+  expect(cookie).toMatch(/; HttpOnly/i);
+  expect(cookie).not.toMatch(/; Secure/i);
+});
+
 test("production session persists through a trusted HTTPS proxy", async () => {
   const password = random();
   const user = await createUser({ password });
@@ -135,15 +161,8 @@ test("production session persists through a trusted HTTPS proxy", async () => {
       TRUSTED_PROXIES: "127.0.0.1, ::1",
     }),
   );
-  const login = await supertest(app)
-    .post("/graphql")
+  const login = await loginRequest(app, user.emailAddress, password)
     .set("X-Forwarded-Proto", "https")
-    .send({
-      query: `mutation Login($input: UserAuthInput!) {
-        userAuth(input: $input) { viewerID }
-      }`,
-      variables: { input: { emailAddress: user.emailAddress, password } },
-    })
     .expect(200);
   expect(login.body).toEqual({
     data: { userAuth: { viewerID: encodeGQLID(user) } },
@@ -178,15 +197,10 @@ test("production ignores forwarded HTTPS from an untrusted peer", async () => {
       JWT_SECRET: randomBytes(32).toString("hex"),
     }),
   );
-  const response = await supertest(app)
-    .post("/graphql")
-    .set("X-Forwarded-Proto", "https")
-    .send({
-      query: `mutation Login($input: UserAuthInput!) {
-        userAuth(input: $input) { viewerID }
-      }`,
-      variables: { input: { emailAddress: randomEmail(), password: random() } },
-    });
+  const response = await loginRequest(app, randomEmail(), random()).set(
+    "X-Forwarded-Proto",
+    "https",
+  );
   expect(response.get("Set-Cookie")).toBeUndefined();
   expect(response.body.errors[0].message).toBe("Session login requires HTTPS");
 });

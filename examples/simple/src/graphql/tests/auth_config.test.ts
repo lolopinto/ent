@@ -18,13 +18,13 @@ test("production requires separate session and JWT signing keys", () => {
     sessionSecret: session,
     trustedProxies: [],
     jwtSecret: jwt,
-    cookie: { secure: true, httpOnly: true, sameSite: "lax" },
+    production: true,
   });
 });
 
-test("local sessions use ephemeral keys and support loopback HTTP", () => {
+test("local sessions use ephemeral keys", () => {
   const config = loadAuthConfig({});
   expect(config.sessionSecret).not.toBe(config.jwtSecret);
   expect(config.jwtSecret).not.toBe(loadAuthConfig({}).jwtSecret);
-  expect(config.cookie.secure).toBe(false);
+  expect(config.production).toBe(false);
 });
