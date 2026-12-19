@@ -11,6 +11,7 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 
 ### Changed
 
+- The Passport test session initializer now rejects production use. The Simple example requires separate production JWT and session secrets, and the RSVP and Todo images run migrations as a separate release step (#2064).
 - Release `tsent` v0.3.12 and `auto_schema` 0.0.44 for format 2 PostgreSQL snapshots. Existing snapshots can refresh without an application migration (#2063).
 - PostgreSQL `schema.sql` now preserves installed versions unless explicitly pinned and uses the replay server's defaults and dependencies for unpinned installs. Pin the version when generating seed changes from an Ent-managed extension's tables (#2062).
 - Release `@snowtop/ent` 0.2.17 with custom-query privacy fixes, safer JSON member handling, redacted diagnostics and patched file discovery dependencies (#2061).
@@ -24,6 +25,8 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 
 ### Fixed
 
+- Keep PostgreSQL dev schemas isolated when extensions are registered. Set `includePublic: true` explicitly to use extension types from `public` in development (#2064).
+- Preserve GraphQL test selections whose field names overlap with JavaScript object properties (#2064).
 - Update file discovery to use patched versions of `glob` and `minimatch`, and refresh the RSVP frontend and documentation dependencies to address security advisories (#2060).
 - Preserve Ent-managed PostgreSQL extensions and external seed baselines in `schema.sql`. Reject unverifiable dependencies and incompatible preinstalled extensions, and support the snapshot-format transition during incremental codegen. Keep CLI snapshot stdout replayable and return a nonzero status on failure (#2057).
 - update example CSV parsers, the RSVP frontend, and documentation dependencies to patched releases; preserve CSV uploads with quoted fields and empty records (#2048).
