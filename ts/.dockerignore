@@ -3,3 +3,4 @@
 !Dockerfile
 !Dockerfile.tmpl
 !check-node-version.sh
+!install-bun.sh

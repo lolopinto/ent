@@ -36,3 +36,14 @@ docker build -t ent .
 ```
 
 Then `npm run start` will build the example image on top of that shared base and boot the app with Bun.
+
+## Authentication
+
+Set `SESSION_SECRET` and `JWT_SECRET` to separate, cryptographically random values
+of at least 32 bytes each in production. Supply them through the runtime environment.
+Local development and tests generate missing keys at startup, so restarting the
+server invalidates those sessions and tokens.
+
+Production session cookies require HTTPS. When terminating TLS at a proxy, configure
+Express to trust only the known proxy and use a persistent session store before
+deploying the example. The in-memory store is for demonstration only.

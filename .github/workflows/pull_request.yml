@@ -1,0 +1,147 @@
+name: Pull request
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      go: ${{ steps.paths.outputs.go }}
+      node: ${{ steps.paths.outputs.node }}
+      python: ${{ steps.paths.outputs.python }}
+      docs: ${{ steps.paths.outputs.docs }}
+      docker: ${{ steps.paths.outputs.docker }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Select checks for the full pull request diff
+        id: paths
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          check_paths() {
+            local job="$1"
+            shift
+            if git diff --no-renames --quiet "$BASE...$HEAD" -- .github/workflows/pull_request.yml "$@"; then
+              echo "$job=false" >> "$GITHUB_OUTPUT"
+            else
+              local result=$?
+              if [[ $result != 1 ]]; then exit "$result"; fi
+              echo "$job=true" >> "$GITHUB_OUTPUT"
+            fi
+          }
+          check_paths go ent internal tsent go.mod go.sum testdata/codegen_matrix ts/src ts/package.json ts/package-lock.json .github/workflows/go_ci.yml
+          check_paths node ts examples .github/workflows/node.js.yml
+          check_paths python python .github/workflows/python_ci.yml
+          check_paths docs docs .github/workflows/docs_build.yml
+          check_paths docker release_image ts/Dockerfile ts/Dockerfile.tmpl ts/check-node-version.sh ts/install-bun.sh ts/.dockerignore .github/workflows/new_docker_image.yml
+
+  go:
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    uses: ./.github/workflows/go_ci.yml
+
+  node:
+    needs: changes
+    if: needs.changes.outputs.node == 'true'
+    uses: ./.github/workflows/node.js.yml
+
+  python:
+    needs: changes
+    if: needs.changes.outputs.python == 'true'
+    uses: ./.github/workflows/python_ci.yml
+
+  docs:
+    needs: changes
+    if: needs.changes.outputs.docs == 'true'
+    uses: ./.github/workflows/docs_build.yml
+
+  codeql:
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+    uses: ./.github/workflows/codeql-analysis.yml
+
+  docker:
+    name: Validate Docker release
+    needs: changes
+    if: needs.changes.outputs.docker == 'true'
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: '1.26.12'
+          cache: true
+          cache-dependency-path: go.sum
+
+      - name: Validate release version files
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          changed="$(git diff --no-renames --name-only "$BASE...$HEAD" -- release_image)"
+          if grep -Eq '^release_image/(auto_schema_version|tsent_version)\.txt$' <<< "$changed" &&
+            ! grep -qx 'release_image/docker_version.txt' <<< "$changed"; then
+            echo "release_image/docker_version.txt must change with auto_schema_version.txt or tsent_version.txt"
+            exit 1
+          fi
+
+      - name: Verify referenced release versions
+        run: |
+          set -euo pipefail
+          auto_schema_version="$(cat release_image/auto_schema_version.txt)"
+          tsent_version="$(cat release_image/tsent_version.txt)"
+
+          python3 -m pip download --no-deps --dest /tmp/auto-schema-check "auto_schema==${auto_schema_version}"
+          go list -m "github.com/lolopinto/ent@${tsent_version}"
+
+      - name: Test release image tooling
+        env:
+          # hack to avoid hitting the db
+          DB_CONNECTION_STRING: sqlite:///
+        run: go test ./release_image
+
+      - name: Render release image files
+        env:
+          # hack to avoid hitting the db
+          DB_CONNECTION_STRING: sqlite:///
+        run: cd release_image && go run .
+
+  required:
+    name: Ent PR checks
+    if: always()
+    needs: [changes, go, node, python, docs, docker, codeql]
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Require each selected check to succeed
+        env:
+          JOBS: ${{ toJSON(needs) }}
+        run: |
+          jq -e '
+            . as $jobs |
+            .changes.result == "success" and .codeql.result == "success" and
+            all("go", "node", "python", "docs", "docker";
+              . as $job |
+              ($jobs.changes.outputs[$job] == "true" and $jobs[$job].result == "success") or
+              ($jobs.changes.outputs[$job] == "false" and $jobs[$job].result == "skipped")
+            )
+          ' <<< "$JOBS"

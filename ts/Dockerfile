@@ -7,7 +7,7 @@ ARG BUN_VERSION=1.4.4
 ARG DOCKER_TAG=v0.3.16
 
 # get and install tsent
-FROM --platform=$BUILDPLATFORM golang:1.26.12-trixie AS golang-image
+FROM --platform=$BUILDPLATFORM golang:1.26.12-trixie@sha256:b2c8c53becd3d01a624909c470eb30447fd04bbdd6785b24dfc6ec9842f73045 AS golang-image
 ARG GOLANG_VERSION
 ARG DOCKER_TAG
 ENV GOPATH=/root/go
@@ -31,7 +31,7 @@ RUN case "$TARGETARCH" in \
   if [ -f "/root/go/bin/${TARGETOS}_${TARGETARCH}/tsent" ]; then mv "/root/go/bin/${TARGETOS}_${TARGETARCH}/tsent" /root/go/bin/tsent; fi
 
 # get and install auto_schema
-FROM python:3.12.15-trixie AS python-image
+FROM python:3.12.15-trixie@sha256:0d0db5b17f11b1b7d1aafa74ceadaa64ba0944b267ff6fc22008a197acd6b9ad AS python-image
 ARG AUTO_SCHEMA_VERSION
 RUN python -m venv /opt/venv
 # Make sure we use the virtualenv
@@ -42,11 +42,12 @@ RUN python3 -m pip install --no-cache-dir --upgrade pip==26.2.2 certifi==2026.10
 #RUN python3 -m pip install --index-url https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple/ auto_schema_test==$AUTO_SCHEMA_VERSION
 
 # final image needs to be python-based to have auto-schema work
-FROM python:3.12.15-trixie AS final-image
+FROM python:3.12.15-trixie@sha256:0d0db5b17f11b1b7d1aafa74ceadaa64ba0944b267ff6fc22008a197acd6b9ad AS final-image
 ARG GOLANG_VERSION
 ARG NODE_VERSION
 ARG NODE_MIN_VERSION
 ARG BUN_VERSION
+ARG TARGETARCH
 
 ENV GOPATH=/root/go
 ENV GOBIN=/root/go/bin
@@ -67,18 +68,22 @@ RUN \
   apt-get install -y --no-install-recommends \
   wget gnupg libpq-dev curl ca-certificates ripgrep unzip && \
   mkdir -p /etc/apt/keyrings && \
-  curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key | gpg --dearmor -o /etc/apt/keyrings/nodesource.gpg && \
+  curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key -o /tmp/nodesource.asc && \
+  echo "b42e0321dabdc24e892115da705cf061167eac12a317f23d329862d0aa0a271d  /tmp/nodesource.asc" | sha256sum -c - && \
+  gpg --dearmor -o /etc/apt/keyrings/nodesource.gpg /tmp/nodesource.asc && \
+  rm /tmp/nodesource.asc && \
   echo "deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_$NODE_VERSION.x nodistro main" | tee /etc/apt/sources.list.d/nodesource.list && \
   apt-get update && \
   apt-get install nodejs -yqq && \
   sh /usr/local/bin/check-node-version.sh "$NODE_VERSION" "$NODE_MIN_VERSION" && \
-  npm install -g yarn && \
+  # Node 22 ships npm 10. Match the newer toolchain without downgrading future releases.
+  if dpkg --compare-versions "$(npm --version)" lt 11.21.3; then npm install -g --ignore-scripts npm@11.21.3; fi && \
+  npm install -g yarn@1.22.22 && \
   apt-get autoremove wget -yqq && \
   rm -rf /var/lib/apt/lists/*
 
-RUN mkdir -p "$BUN_INSTALL" && \
-  curl -fsSL https://bun.com/install | bash -s -- "bun-v${BUN_VERSION}" && \
-  bun --version
+COPY install-bun.sh /usr/local/bin/install-bun.sh
+RUN sh /usr/local/bin/install-bun.sh "$BUN_VERSION" "$TARGETARCH"
 
 RUN python3 -m pip install --no-cache-dir --upgrade pip==26.2.2 certifi==2026.10.19
 
@@ -86,7 +91,7 @@ RUN python3 -m pip install --no-cache-dir --upgrade pip==26.2.2 certifi==2026.10
 
 RUN apt update && apt --assume-yes install zsh && \
   rm -rf /var/lib/apt/lists/*
-RUN npm install -g typescript@5.3.2 ts-node@11.0.0-beta.1 @swc/core@1.3.100 @swc/cli@0.1.63 @biomejs/biome@2.4.7 prettier@3.8.3
+RUN npm install -g typescript@5.3.2 ts-node@11.0.0-beta.1 @swc/core@1.15.8 @swc/cli@0.8.2 @biomejs/biome@2.4.7 prettier@3.8.3
 
 WORKDIR /app
 RUN npm install --save-dev tsconfig-paths@4.2.0 @swc-node/register@1.6.8

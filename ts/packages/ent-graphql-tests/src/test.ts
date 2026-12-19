@@ -51,6 +51,24 @@ async function withBunRuntime(fn: () => Promise<void>) {
   }
 }
 
+test("field paths and nested objects preserve names shared with Object", async () => {
+  const item = new GraphQLObjectType({
+    name: "Item",
+    fields: { toString: { type: GraphQLString } },
+  });
+  const schema = new GraphQLSchema({
+    query: new GraphQLObjectType({
+      name: "Query",
+      fields: {
+        item: { type: item, resolve: () => ({ toString: "value" }) },
+      },
+    }),
+  });
+  const config = { schema, args: {}, root: "item" };
+  await expectQueryFromRoot(config, ["toString", "value"]);
+  await expectQueryFromRoot(config, ["", { toString: "value" }]);
+});
+
 test("simplest query", async () => {
   const schema = new GraphQLSchema({
     query: new GraphQLObjectType({

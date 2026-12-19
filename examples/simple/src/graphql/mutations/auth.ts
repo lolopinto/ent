@@ -1,3 +1,4 @@
+import { getAuthConfig } from "../auth_config";
 import {
   gqlMutation,
   gqlContextType,
@@ -101,7 +102,7 @@ export class AuthResolver {
         return data?.id;
       },
       {
-        secretOrKey: "secret",
+        secretOrKey: getAuthConfig().jwtSecret,
         signInOptions: {
           algorithm: "HS256",
           audience: "https://foo.com/website",
@@ -156,7 +157,7 @@ export class AuthResolver {
         return data?.id;
       },
       {
-        secretOrKey: "secret",
+        secretOrKey: getAuthConfig().jwtSecret,
         signInOptions: {
           algorithm: "HS256",
           audience: "https://foo.com/website",

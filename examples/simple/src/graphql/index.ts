@@ -19,12 +19,17 @@ import {
 import { graphqlUploadExpress } from "@snowtop/ent/graphql/upload";
 import { User } from "../ent";
 import { ExampleViewer } from "../viewer/viewer";
+import { getAuthConfig } from "./auth_config";
 
-let app = express();
+const auth = getAuthConfig();
+const app = express();
 app.use(express.json());
 app.use(
   session({
-    secret: "ss",
+    secret: auth.sessionSecret,
+    cookie: auth.cookie,
+    saveUninitialized: false,
+    resave: false,
   }),
 );
 app.use(passport.initialize());
@@ -35,7 +40,7 @@ registerAuthHandler("passportViewer", new PassportAuthHandler());
 registerAuthHandler(
   "jwtViewer",
   PassportStrategyHandler.jwtHandler({
-    secretOrKey: "secret",
+    secretOrKey: auth.jwtSecret,
     authOptions: {
       session: false,
     },

@@ -4,13 +4,7 @@
 name: Node.js CI
 
 on:
-  pull_request:
-    branches: [ main ]
-    paths-ignore:
-      - python/**
-      - /examples/**
-      - .github/**
-      - docs/**
+  workflow_call:
 
 defaults: 
   run: 
@@ -50,11 +44,11 @@ jobs:
         # See supported Node.js release schedule at https://nodejs.org/en/about/releases/
 
     steps:
-    - uses: actions/checkout@v6
+    - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       with:
         persist-credentials: false
     - name: Use Node.js ${{ matrix.node-version }}
-      uses: actions/setup-node@v6
+      uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
       with:
         node-version: ${{ matrix.node-version }}
         cache: 'npm'
@@ -66,4 +60,12 @@ jobs:
     - run: npm test -- --runInBand
       env:
         POSTGRES_PASSWORD: 'postgres'
-        POSTGRES_USER: 'postgres'    
+        POSTGRES_USER: 'postgres'
+    - name: Test GraphQL and Passport helpers
+      env:
+        POSTGRES_PASSWORD: postgres
+        POSTGRES_USER: postgres
+      run: |
+        for package in ent-graphql-tests ent-passport; do
+          (cd "packages/$package" && npm ci && npm test -- --runInBand) || exit 1
+        done

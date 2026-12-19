@@ -49,6 +49,9 @@ func TestGetCommandArgsPushesOnce(t *testing.T) {
 			pushCount++
 		}
 	}
+	if !slices.Contains(args, "--sbom=true") {
+		t.Fatalf("published images must include an SBOM: %v", args)
+	}
 	if pushCount != 1 {
 		t.Fatalf("expected one --push arg, got %d in %v", pushCount, args)
 	}
@@ -62,10 +65,6 @@ func TestGetCommandArgsPushesOnce(t *testing.T) {
 }
 
 func TestPrepareBuildContext(t *testing.T) {
-	script, err := os.ReadFile("../ts/check-node-version.sh")
-	if err != nil {
-		t.Fatal(err)
-	}
 	for _, version := range NODE_VERSIONS {
 		for _, suffix := range SUFFIXES {
 			t.Run(fmt.Sprintf("node%d/%s", version, suffix), func(t *testing.T) {
@@ -78,14 +77,19 @@ func TestPrepareBuildContext(t *testing.T) {
 				for _, want := range []string{
 					fmt.Sprintf("ARG NODE_VERSION=%d", version),
 					"COPY check-node-version.sh /usr/local/bin/check-node-version.sh",
+					"COPY install-bun.sh /usr/local/bin/install-bun.sh",
+					`sh /usr/local/bin/install-bun.sh "$BUN_VERSION" "$TARGETARCH"`,
+					"yarn@1.22.22",
 					`sh /usr/local/bin/check-node-version.sh "$NODE_VERSION" "$NODE_MIN_VERSION"`,
 				} {
 					if !strings.Contains(dockerfile, want) {
 						t.Errorf("generated Dockerfile missing %q", want)
 					}
 				}
-				if got := readTestFile(t, filepath.Join(dir, "check-node-version.sh")); got != string(script) {
-					t.Error("build context must contain the shared Node check script")
+				for _, name := range []string{"check-node-version.sh", "install-bun.sh"} {
+					if readTestFile(t, filepath.Join(dir, name)) != readTestFile(t, filepath.Join("../ts", name)) {
+						t.Errorf("build context must contain the shared %s", name)
+					}
 				}
 			})
 		}

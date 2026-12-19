@@ -131,9 +131,6 @@ def run_migrations_online():
                 connection,
                 config.schema_name,
                 config.include_public,
-                extension_schemas=runner.Runner.get_extension_search_path_schemas(
-                    target_metadata
-                ),
             )
 
         # Ensure the connection is not in an external transaction before

@@ -95,9 +95,19 @@ export class PassportAuthHandler implements AuthHandler {
     options?: PassportAuthOptions,
   ) {
     return (app: Express) => {
+      if (process.env.NODE_ENV === "production") {
+        throw new Error(
+          "The in-memory Passport test session is disabled in production",
+        );
+      }
       app.use(
         session({
-          secret: secret,
+          secret,
+          cookie: {
+            secure: process.env.NODE_ENV !== "test",
+            httpOnly: true,
+            sameSite: "lax",
+          },
           resave: false,
           saveUninitialized: false,
         }),

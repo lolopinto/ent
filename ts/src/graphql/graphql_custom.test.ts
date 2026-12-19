@@ -86,8 +86,6 @@ test("mutation with input type", async () => {
       ],
     })
     async userAuth(input: UserAuthInput): Promise<UserAuthResponse> {
-      console.log(input.emailAddress);
-      console.log(input.password);
       return new UserAuthResponse();
     }
   }
@@ -244,8 +242,6 @@ test("mutation with different types", async () => {
       emailAddress: string,
       password: string,
     ): Promise<UserAuthResponse> {
-      console.log(emailAddress);
-      console.log(password);
       return new UserAuthResponse();
     }
   }
@@ -706,8 +702,6 @@ test("custom interface", async () => {
       emailAddress: string,
       password: string,
     ): Promise<UserAuthResponse> {
-      console.log(emailAddress);
-      console.log(password);
       return new UserAuthResponse();
     }
 
@@ -731,8 +725,6 @@ test("custom interface", async () => {
       emailAddress: string,
       password: string,
     ): Promise<UserAuthResponse> {
-      console.log(emailAddress);
-      console.log(password);
       return new GuestAuthResponse();
     }
   }
@@ -964,8 +956,6 @@ test("custom interface with fields also defined in class", async () => {
       emailAddress: string,
       password: string,
     ): Promise<UserAuthResponse> {
-      console.log(emailAddress);
-      console.log(password);
       return new UserAuthResponse();
     }
   }
@@ -1131,8 +1121,6 @@ test("custom interface with fields also defined in class. different definition",
       emailAddress: string,
       password: string,
     ): Promise<UserAuthResponse> {
-      console.log(emailAddress);
-      console.log(password);
       return new UserAuthResponse();
     }
   }
@@ -1180,8 +1168,6 @@ test("referencing known interface e.g. Node", async () => {
       ],
     })
     async guestAuth(emailAddress: string, password: string): Promise<Guest> {
-      console.log(emailAddress);
-      console.log(password);
       return new Guest();
     }
   }
@@ -1276,8 +1262,6 @@ test("referencing unknown interface", async () => {
       ],
     })
     async guestAuth(emailAddress: string, password: string): Promise<Guest> {
-      console.log(emailAddress);
-      console.log(password);
       return new Guest();
     }
   }

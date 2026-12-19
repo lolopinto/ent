@@ -162,11 +162,16 @@ func prepareBuildContext(dir string, d dockerfileData) error {
 	if err := createDockerfile(path.Join(dir, "Dockerfile"), d); err != nil {
 		return err
 	}
-	script, err := os.ReadFile(util.GetAbsolutePath("../ts/check-node-version.sh"))
-	if err != nil {
-		return err
+	for _, name := range []string{"check-node-version.sh", "install-bun.sh"} {
+		script, err := os.ReadFile(util.GetAbsolutePath("../ts/" + name))
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(path.Join(dir, name), script, 0644); err != nil {
+			return err
+		}
 	}
-	return os.WriteFile(path.Join(dir, "check-node-version.sh"), script, 0644)
+	return nil
 }
 
 func getTags(d dockerfileData) []string {
@@ -194,6 +199,7 @@ func getCommandArgs(d dockerfileData, builder string, refreshRuntimes bool) []st
 		fmt.Sprintf("type=registry,ref=%s", cacheTag),
 		"--cache-to",
 		fmt.Sprintf("type=registry,mode=max,ref=%s", cacheTag),
+		"--sbom=true",
 		"--push",
 	}
 

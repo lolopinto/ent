@@ -376,6 +376,21 @@ describe("jwt", () => {
 });
 
 describe("session based", () => {
+  test("test sessions cannot be initialized in production", () => {
+    const previous = process.env.NODE_ENV;
+    try {
+      process.env.NODE_ENV = "production";
+      const init = PassportAuthHandler.testInitSessionBasedFunction("test");
+      expect(() => init({} as Express)).toThrow("disabled in production");
+    } finally {
+      if (previous === undefined) {
+        delete process.env.NODE_ENV;
+      } else {
+        process.env.NODE_ENV = previous;
+      }
+    }
+  });
+
   test("logged in", async () => {
     await createUser();
 

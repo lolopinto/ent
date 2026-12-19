@@ -5,8 +5,19 @@ or Go tags. Do not update `release_image/*.txt` unless intentionally cutting a
 new Docker image.
 
 Docker image PRs validate the requested image contents without registry
-credentials or image pushes. After the PR is merged, the `push` workflow on
-`main` builds and pushes the image.
+credentials or image pushes. Only a change to `release_image/docker_version.txt`
+on `main` triggers publication. Give this repository Actions write access to
+the `ent` package in GHCR so the job can publish using `GITHUB_TOKEN`.
+
+Each architecture is published with a software bill of materials (SBOM).
+For each new tag, inspect the immutable digest and both platform inventories
+with `docker buildx imagetools inspect "$image" --format '{{json .SBOM}}'`.
+Compare them with the previous release, including npm's bundled dependencies.
+
+When refreshing toolchains, update both `Dockerfile` and `Dockerfile.tmpl`.
+Verify the multi-platform index digests of the Go and Python base images, the
+NodeSource key checksum and the two official Bun zip checksums in
+`install-bun.sh`. Test both supported Node versions before publishing.
 
 To update the Docker image, the following steps are needed:
 

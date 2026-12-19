@@ -1,3 +1,4 @@
+import { getAuthConfig } from "../auth_config";
 import supertest from "supertest";
 import jwt, { JwtPayload } from "jsonwebtoken";
 import { Express } from "express";
@@ -94,7 +95,7 @@ test("right credentials", async () => {
         return supertest.agent(app);
       },
       init: PassportStrategyHandler.testInitJWTFunction({
-        secretOrKey: "secret",
+        secretOrKey: getAuthConfig().jwtSecret,
         loaderOptions: User.loaderOptions(),
         authOptions: {
           session: false,
