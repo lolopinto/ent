@@ -23,7 +23,7 @@ This example is Bun-first for codegen, runtime, and tests:
 - `runtime: bun`
 - `postgresDriver: bun`
 
-- `npm run codegen` runs the local Bun-backed codegen path against the code in this repo
+- `npm run codegen` uses the local Bun-backed generator. It applies pending migrations to the configured development database before reading edge IDs, so an empty database uses the same IDs as the SQL test fixture.
 - `npm test` runs the example test suite with `bun test`
 - `npm run runtime:smoke` runs a Bun runtime smoke test against a temporary database using Bun's native Postgres driver
 - `npm run start-fast` starts the GraphQL server locally through `bun`

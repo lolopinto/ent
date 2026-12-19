@@ -11,7 +11,7 @@
     "test": "npm run build:ent && bun test --preload ./src/testsetup/bun.ts --max-concurrency=1 --timeout 20000",
     "compile": "npm run build:ent && rm -rf dist && bunx ent-custom-compiler",
     "start": "docker compose -f docker-compose.dev.yml up --build",
-    "codegen": "npm run build:ent && ENT_RUNTIME=bun ENT_POSTGRES_DRIVER=bun go run ../../tsent/main.go codegen --disable_upgrade",
+    "codegen": "npm run build:ent && ENT_RUNTIME=bun ENT_POSTGRES_DRIVER=bun go run ../../tsent/main.go codegen",
     "upgrade": "docker compose -f docker-compose.dev.yml run --rm app tsent upgrade",
     "rebuild-image": "docker compose -f docker-compose.dev.yml build",
     "start-fast": "npm run build:ent && bun src/graphql/index.bun.ts",
