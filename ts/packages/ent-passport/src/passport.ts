@@ -104,7 +104,8 @@ export class PassportAuthHandler implements AuthHandler {
         session({
           secret,
           cookie: {
-            secure: process.env.NODE_ENV !== "test",
+            // Supertest uses HTTP even when the runner leaves NODE_ENV unset.
+            secure: "auto",
             httpOnly: true,
             sameSite: "lax",
           },

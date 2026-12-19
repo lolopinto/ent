@@ -22,6 +22,10 @@ export function loadAuthConfig(env: NodeJS.ProcessEnv) {
   return {
     sessionSecret,
     jwtSecret,
+    trustedProxies:
+      env.TRUSTED_PROXIES?.split(",")
+        .map((address) => address.trim())
+        .filter(Boolean) ?? [],
     cookie: { secure: production, httpOnly: true, sameSite: "lax" as const },
   };
 }

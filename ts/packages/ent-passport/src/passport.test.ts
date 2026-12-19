@@ -391,7 +391,28 @@ describe("session based", () => {
     }
   });
 
-  test("logged in", async () => {
+  test.each(["test", "development", undefined])(
+    "logged in over HTTP with NODE_ENV=%s",
+    async (env) => {
+      const previous = process.env.NODE_ENV;
+      try {
+        if (env === undefined) {
+          delete process.env.NODE_ENV;
+        } else {
+          process.env.NODE_ENV = env;
+        }
+        await checkSession();
+      } finally {
+        if (previous === undefined) {
+          delete process.env.NODE_ENV;
+        } else {
+          process.env.NODE_ENV = previous;
+        }
+      }
+    },
+  );
+
+  async function checkSession() {
     await createUser();
 
     const st = await expectMutation(
@@ -438,7 +459,7 @@ describe("session based", () => {
       },
       ["user.id", null],
     );
-  });
+  }
 
   test("invalid credentials", async () => {
     await expectMutation(

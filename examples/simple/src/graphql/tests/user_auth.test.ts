@@ -1,4 +1,7 @@
+import { randomBytes } from "node:crypto";
 import { Express } from "express";
+import { createApp } from "../app";
+import { loadAuthConfig } from "../auth_config";
 import supertest from "supertest";
 import { encodeGQLID } from "@snowtop/ent/graphql";
 import schema from "../generated/schema";
@@ -119,4 +122,71 @@ test("right credentials", async () => {
     }),
     ["id", null],
   );
+});
+
+test("production session persists through a trusted HTTPS proxy", async () => {
+  const password = random();
+  const user = await createUser({ password });
+  const app = createApp(
+    loadAuthConfig({
+      NODE_ENV: "production",
+      SESSION_SECRET: randomBytes(32).toString("hex"),
+      JWT_SECRET: randomBytes(32).toString("hex"),
+      TRUSTED_PROXIES: "127.0.0.1, ::1",
+    }),
+  );
+  const login = await supertest(app)
+    .post("/graphql")
+    .set("X-Forwarded-Proto", "https")
+    .send({
+      query: `mutation Login($input: UserAuthInput!) {
+        userAuth(input: $input) { viewerID }
+      }`,
+      variables: { input: { emailAddress: user.emailAddress, password } },
+    })
+    .expect(200);
+  expect(login.body).toEqual({
+    data: { userAuth: { viewerID: encodeGQLID(user) } },
+  });
+  const [cookie] = login.get("Set-Cookie")!;
+  expect(cookie).toMatch(/; Secure/i);
+  expect(cookie).toMatch(/; HttpOnly/i);
+  expect(cookie).toMatch(/; SameSite=Lax/i);
+
+  // Supertest uses HTTP on the internal hop. Replay the browser's HTTPS cookie.
+  const viewer = await supertest(app)
+    .post("/graphql")
+    .set("X-Forwarded-Proto", "https")
+    .set("Cookie", cookie.split(";")[0])
+    .send({
+      query: `query Viewer($id: ID!) {
+        node(id: $id) { ... on User { emailAddress } }
+      }`,
+      variables: { id: encodeGQLID(user) },
+    })
+    .expect(200);
+  expect(viewer.body).toEqual({
+    data: { node: { emailAddress: user.emailAddress } },
+  });
+});
+
+test("production ignores forwarded HTTPS from an untrusted peer", async () => {
+  const app = createApp(
+    loadAuthConfig({
+      NODE_ENV: "production",
+      SESSION_SECRET: randomBytes(32).toString("hex"),
+      JWT_SECRET: randomBytes(32).toString("hex"),
+    }),
+  );
+  const response = await supertest(app)
+    .post("/graphql")
+    .set("X-Forwarded-Proto", "https")
+    .send({
+      query: `mutation Login($input: UserAuthInput!) {
+        userAuth(input: $input) { viewerID }
+      }`,
+      variables: { input: { emailAddress: randomEmail(), password: random() } },
+    });
+  expect(response.get("Set-Cookie")).toBeUndefined();
+  expect(response.body.errors[0].message).toBe("Session login requires HTTPS");
 });

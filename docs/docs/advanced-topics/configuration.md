@@ -211,9 +211,10 @@ before using the generated state again.
 By default, the dev schema is isolated (`includePublic` defaults to false). Set `includePublic: true`
 to add `public` to the `search_path` for reads while still keeping reflection/compare limited to the
 dev schema. In dev-schema mode, extension registrations and `runtimeSchemas` do not add
-schemas to this path. If you rely on extension types in `public`, explicitly opt in only on
-a trusted database, or qualify the types with their schema. Check that the same setting
-is used for codegen and runtime before upgrading.
+schemas to this path. This includes explicitly configured schemas such as `extensions`.
+Use schema-qualified types and functions (for example, `extensions.vector`) for
+extensions outside the dev schema. Only `public` has a fallback switch. Enable it
+only on a trusted database, and keep codegen and runtime settings in sync.
 
 If you want to disable dev schemas on certain branches (e.g. `main`/`master`), set
 `devSchema.ignoreBranches`. This applies unless you force-enable via `ENT_DEV_SCHEMA_ENABLED=true`.

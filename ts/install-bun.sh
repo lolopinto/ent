@@ -4,6 +4,8 @@ set -eu
 version="${1:?expected Bun version}"
 case "${2:?expected target architecture}" in
   amd64)
+    # Bun 1.4.4 ships the same executable in its x64 and x64-baseline
+    # archives. It selects AVX2 at runtime. Recheck this when upgrading.
     arch=x64
     sha=bf8ccbfb2b0b80159e0f9a6d15c55317add8077534dbc6130a3edb52fccb395c
     ;;

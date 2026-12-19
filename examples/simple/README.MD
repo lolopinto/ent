@@ -44,6 +44,11 @@ of at least 32 bytes each in production. Supply them through the runtime environ
 Local development and tests generate missing keys at startup, so restarting the
 server invalidates those sessions and tokens.
 
-Production session cookies require HTTPS. When terminating TLS at a proxy, configure
-Express to trust only the known proxy and use a persistent session store before
-deploying the example. The in-memory store is for demonstration only.
+Production session login requires HTTPS. The example serves HTTP behind a TLS
+terminator. Set `TRUSTED_PROXIES` to a comma-separated list of the proxy IP
+addresses or CIDR ranges, for example `TRUSTED_PROXIES=10.0.1.15,10.0.1.16`.
+Only include addresses used by your proxies. Have them overwrite the forwarded
+headers, including `X-Forwarded-Proto`, and block direct access to the backend.
+By default Express trusts no proxy. Session login fails if Express cannot
+confirm HTTPS. Use a persistent session store before deployment. The in-memory
+store is for demonstration only.

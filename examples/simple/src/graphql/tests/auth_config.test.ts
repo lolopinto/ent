@@ -16,6 +16,7 @@ test("production requires separate session and JWT signing keys", () => {
   );
   expect(loadAuthConfig({ ...config, JWT_SECRET: jwt })).toEqual({
     sessionSecret: session,
+    trustedProxies: [],
     jwtSecret: jwt,
     cookie: { secure: true, httpOnly: true, sameSite: "lax" },
   });
