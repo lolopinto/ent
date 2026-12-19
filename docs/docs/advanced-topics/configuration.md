@@ -210,7 +210,11 @@ before using the generated state again.
 
 By default, the dev schema is isolated (`includePublic` defaults to false). Set `includePublic: true`
 to add `public` to the `search_path` for reads while still keeping reflection/compare limited to the
-dev schema.
+dev schema. In dev-schema mode, extension registrations and `runtimeSchemas` do not add
+schemas to this path. This includes explicitly configured schemas such as `extensions`.
+Use schema-qualified types and functions (for example, `extensions.vector`) for
+extensions outside the dev schema. Only `public` has a fallback switch. Enable it
+only on a trusted database, and keep codegen and runtime settings in sync.
 
 If you want to disable dev schemas on certain branches (e.g. `main`/`master`), set
 `devSchema.ignoreBranches`. This applies unless you force-enable via `ENT_DEV_SCHEMA_ENABLED=true`.
@@ -248,4 +252,4 @@ Runtime config is optional when the package defaults are enough. It is recommend
 
 * you want startup to fail if a required extension is missing or at the wrong version
 * the extension is installed outside `public`
-* dev-schema mode needs extra schemas added to `search_path`
+* you need extra schemas in `search_path` outside dev-schema mode

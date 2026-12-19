@@ -160,8 +160,9 @@ class TestPostgresDevSchema(object):
         connection.close()
 
     @pytest.mark.usefixtures("empty_metadata")
-    def test_dev_schema_includes_extension_runtime_schema_in_search_path(
-        self, new_test_runner, empty_metadata
+    @pytest.mark.parametrize("include_public", [False, True])
+    def test_extension_defaults_respect_dev_schema_isolation(
+        self, new_test_runner, empty_metadata, include_public
     ):
         empty_metadata.info["db_extensions"] = {
             "public": [
@@ -170,7 +171,7 @@ class TestPostgresDevSchema(object):
                     "provisioned_by": "ent",
                     "version": None,
                     "install_schema": "public",
-                    "runtime_schemas": ["public"],
+                    "runtime_schemas": ["public", "extensions"],
                     "drop_cascade": False,
                 }
             ]
@@ -180,13 +181,16 @@ class TestPostgresDevSchema(object):
             empty_metadata,
             args_override={
                 "db_schema": schema,
-                "db_schema_include_public": "false",
+                "db_schema_include_public": include_public,
             },
         )
 
-        row = r.get_connection().execute(sa.text("SHOW search_path")).first()
-        assert row is not None
-        assert row._asdict()["search_path"] == f"{schema}, public"
+        connection = r.get_connection()
+        expected = f"{schema}, public" if include_public else schema
+        assert connection.scalar(sa.text("SHOW search_path")) == expected
+        with r.dev_schema_compare_search_path(connection):
+            assert connection.scalar(sa.text("SHOW search_path")) == schema
+        assert connection.scalar(sa.text("SHOW search_path")) == expected
 
     @pytest.mark.usefixtures("empty_metadata")
     def test_migrations_against_empty_ignores_extension_tables(

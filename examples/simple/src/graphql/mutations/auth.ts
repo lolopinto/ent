@@ -1,3 +1,5 @@
+import type { Request } from "express";
+import { getAuthConfig } from "../auth_config";
 import {
   gqlMutation,
   gqlContextType,
@@ -51,6 +53,10 @@ export class AuthResolver {
     context: RequestContext,
     input: UserAuthInput,
   ): Promise<UserAuthPayload> {
+    const request = context.request as Request;
+    if (request.session?.cookie.secure === true && !request.secure) {
+      throw new Error("Session login requires HTTPS");
+    }
     const viewer = await useAndVerifyAuth(
       context,
       async () => {
@@ -101,7 +107,7 @@ export class AuthResolver {
         return data?.id;
       },
       {
-        secretOrKey: "secret",
+        secretOrKey: getAuthConfig().jwtSecret,
         signInOptions: {
           algorithm: "HS256",
           audience: "https://foo.com/website",
@@ -156,7 +162,7 @@ export class AuthResolver {
         return data?.id;
       },
       {
-        secretOrKey: "secret",
+        secretOrKey: getAuthConfig().jwtSecret,
         signInOptions: {
           algorithm: "HS256",
           audience: "https://foo.com/website",

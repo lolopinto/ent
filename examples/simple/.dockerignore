@@ -1,0 +1,15 @@
+dist
+# Exclude the development package sync script from the compiler's source root.
+/scripts
+node_modules
+.git
+.env
+.env.*
+.npmrc
+.docker_npmrc
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.pem
+*.key

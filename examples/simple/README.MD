@@ -23,7 +23,7 @@ This example is Bun-first for codegen, runtime, and tests:
 - `runtime: bun`
 - `postgresDriver: bun`
 
-- `npm run codegen` runs the local Bun-backed codegen path against the code in this repo
+- `npm run codegen` uses the local Bun-backed generator. It applies pending migrations to the configured development database before reading edge IDs, so an empty database uses the same IDs as the SQL test fixture.
 - `npm test` runs the example test suite with `bun test`
 - `npm run runtime:smoke` runs a Bun runtime smoke test against a temporary database using Bun's native Postgres driver
 - `npm run start-fast` starts the GraphQL server locally through `bun`
@@ -36,3 +36,19 @@ docker build -t ent .
 ```
 
 Then `npm run start` will build the example image on top of that shared base and boot the app with Bun.
+
+## Authentication
+
+Set `SESSION_SECRET` and `JWT_SECRET` to separate, cryptographically random values
+of at least 32 bytes each in production. Supply them through the runtime environment.
+Local development and tests generate missing keys at startup, so restarting the
+server invalidates those sessions and tokens.
+
+Production session login requires HTTPS. The example serves HTTP behind a TLS
+terminator. Set `TRUSTED_PROXIES` to a comma-separated list of the proxy IP
+addresses or CIDR ranges, for example `TRUSTED_PROXIES=10.0.1.15,10.0.1.16`.
+Only include addresses used by your proxies. Have them overwrite the forwarded
+headers, including `X-Forwarded-Proto`, and block direct access to the backend.
+By default Express trusts no proxy. Session login fails if Express cannot
+confirm HTTPS. Use a persistent session store before deployment. The in-memory
+store is for demonstration only.

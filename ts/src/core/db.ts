@@ -52,8 +52,7 @@ interface BunSQLConfig {
   password?: string;
   max?: number;
   tls?: boolean | Record<string, any>;
-  onconnect?: (client: BunSQLClientLike) => void | Promise<void>;
-  onclose?: (client: BunSQLClientLike, err?: Error) => void;
+  connection?: { search_path: string };
 }
 
 interface BunSQLResult extends Array<QueryResultRow> {
@@ -279,6 +278,32 @@ function getBunSQLConstructor(): BunSQLConstructor {
   return SQL;
 }
 
+function withPgSearchPath(config: PoolConfig, searchPath: string): PoolConfig {
+  const result = { ...config };
+  const options = [config.options];
+  const url = config.connectionString;
+  // pg parses the URL *after* the pool configuration. Extract its options
+  // first so they cannot replace our path. Leave credentials and host intact.
+  if (url && url.includes("?")) {
+    const start = url.indexOf("?");
+    const end = url.indexOf("#", start);
+    const params = new URLSearchParams(
+      url.slice(start + 1, end < 0 ? undefined : end),
+    );
+    if (params.has("options")) {
+      options.push(...params.getAll("options"));
+      params.delete("options");
+      result.connectionString =
+        url.slice(0, start) +
+        (params.size ? `?${params}` : "") +
+        (end < 0 ? "" : url.slice(end));
+    }
+  }
+  options.push(`-c search_path=${searchPath}`);
+  result.options = options.filter(Boolean).join(" ");
+  return result;
+}
+
 function createBunSQLConfig(
   config: PoolConfig,
   searchPath?: string,
@@ -288,6 +313,18 @@ function createBunSQLConfig(
 
   if (config.connectionString) {
     bunConfig.url = config.connectionString;
+    // Bun can prefer PGDATABASE to the database in a URL. Keep an explicit
+    // target authoritative for both validation and application queries.
+    if (process.env.PGDATABASE) {
+      try {
+        const database = new URL(config.connectionString).pathname.slice(1);
+        if (database) {
+          bunConfig.database = decodeURIComponent(database);
+        }
+      } catch {
+        throw new Error("Invalid PostgreSQL database URL");
+      }
+    }
   } else {
     if (cfg.host) {
       bunConfig.hostname = cfg.host;
@@ -317,11 +354,9 @@ function createBunSQLConfig(
   }
 
   if (searchPath) {
-    bunConfig.onconnect = async (client) => {
-      await client.unsafe("SELECT set_config('search_path', $1, false)", [
-        searchPath,
-      ]);
-    };
+    // Bun's onconnect receives an error, not a client. Apply the path during
+    // startup so even the first query on every pooled connection is isolated.
+    bunConfig.connection = { search_path: searchPath };
   }
 
   return bunConfig;
@@ -423,13 +458,7 @@ export default class DB {
       db.postgresDriver = postgresDriver;
 
       if (postgresDriver === "pg" && searchPath) {
-        const option = `-c search_path=${searchPath}`;
-        db.config = {
-          ...db.config,
-          options: db.config.options
-            ? `${db.config.options} ${option}`
-            : option,
-        };
+        db.config = withPgSearchPath(db.config, searchPath);
       }
       const schemaName = resolvedDevSchema.schemaName;
 
