@@ -17,7 +17,11 @@ Compare them with the previous release, including npm's bundled dependencies.
 When refreshing toolchains, update both `Dockerfile` and `Dockerfile.tmpl`.
 Verify the multi-platform index digests of the Go and Python base images, the
 NodeSource key checksum and the two official Bun zip checksums in
-`install-bun.sh`. Test both supported Node versions before publishing.
+`install-bun.sh`. The SWC CLI and core are installed from `ts/swc-tools`
+in development images and CI. Keep the `minimatch` override until the CLI
+accepts a patched release. Run `npm ci --ignore-scripts`, `npm test` and
+`npm audit` in that directory when refreshing its lockfile. Test both
+supported Node versions before publishing.
 
 To update the Docker image, the following steps are needed:
 

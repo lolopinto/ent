@@ -86,7 +86,16 @@ func TestPrepareBuildContext(t *testing.T) {
 						t.Errorf("generated Dockerfile missing %q", want)
 					}
 				}
-				for _, name := range []string{"check-node-version.sh", "install-bun.sh"} {
+				files := []string{"check-node-version.sh", "install-bun.sh"}
+				if strings.Contains(dockerfile, "npm ci --prefix /opt/ent-swc --ignore-scripts") != (suffix == "dev") {
+					t.Fatal("only development images should install the locked SWC tools")
+				}
+				if suffix == "dev" {
+					files = append(files, "swc-tools/package.json", "swc-tools/package-lock.json")
+				} else if _, err := os.Stat(filepath.Join(dir, "swc-tools")); !os.IsNotExist(err) {
+					t.Fatal("slim build contexts must exclude development tools")
+				}
+				for _, name := range files {
 					if readTestFile(t, filepath.Join(dir, name)) != readTestFile(t, filepath.Join("../ts", name)) {
 						t.Errorf("build context must contain the shared %s", name)
 					}

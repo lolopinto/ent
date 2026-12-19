@@ -61,6 +61,8 @@ jobs:
       env:
         POSTGRES_PASSWORD: 'postgres'
         POSTGRES_USER: 'postgres'
+    - name: Check SWC compilation and file selection
+      run: cd swc-tools && npm ci --ignore-scripts && npm test
     - name: Test GraphQL and Passport helpers
       env:
         POSTGRES_PASSWORD: postgres

@@ -95,7 +95,9 @@ RUN apt update && apt --assume-yes install zsh && \
 
 RUN npm install -g typescript@5.4.5 
 RUN npm install -g ts-node@11.0.0-beta.1 
-RUN npm install -g @swc/core@1.15.8 @swc/cli@0.8.2
+COPY swc-tools/package.json swc-tools/package-lock.json /opt/ent-swc/
+RUN npm ci --prefix /opt/ent-swc --ignore-scripts --no-audit --no-fund
+ENV PATH="$PATH:/opt/ent-swc/node_modules/.bin"
 RUN npm install -g @biomejs/biome@2.4.7
 RUN npm install -g prettier@3.8.3
 

@@ -39,11 +39,11 @@ jobs:
               echo "$job=true" >> "$GITHUB_OUTPUT"
             fi
           }
-          check_paths go ent internal tsent go.mod go.sum testdata/codegen_matrix ts/src ts/package.json ts/package-lock.json .github/workflows/go_ci.yml
+          check_paths go ent internal tsent go.mod go.sum testdata/codegen_matrix ts/src ts/swc-tools ts/package.json ts/package-lock.json .github/workflows/go_ci.yml
           check_paths node ts examples .github/workflows/node.js.yml
           check_paths python python .github/workflows/python_ci.yml
           check_paths docs docs .github/workflows/docs_build.yml
-          check_paths docker release_image ts/Dockerfile ts/Dockerfile.tmpl ts/check-node-version.sh ts/install-bun.sh ts/.dockerignore .github/workflows/new_docker_image.yml
+          check_paths docker release_image ts/Dockerfile ts/Dockerfile.tmpl ts/check-node-version.sh ts/install-bun.sh ts/swc-tools ts/.dockerignore .github/workflows/new_docker_image.yml
 
   go:
     needs: changes

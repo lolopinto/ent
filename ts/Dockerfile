@@ -91,7 +91,11 @@ RUN python3 -m pip install --no-cache-dir --upgrade pip==26.2.2 certifi==2026.10
 
 RUN apt update && apt --assume-yes install zsh && \
   rm -rf /var/lib/apt/lists/*
-RUN npm install -g typescript@5.3.2 ts-node@11.0.0-beta.1 @swc/core@1.15.8 @swc/cli@0.8.2 @biomejs/biome@2.4.7 prettier@3.8.3
+RUN npm install -g typescript@5.3.2 ts-node@11.0.0-beta.1 @biomejs/biome@2.4.7 prettier@3.8.3
+
+COPY swc-tools/package.json swc-tools/package-lock.json /opt/ent-swc/
+RUN npm ci --prefix /opt/ent-swc --ignore-scripts --no-audit --no-fund
+ENV PATH="$PATH:/opt/ent-swc/node_modules/.bin"
 
 WORKDIR /app
 RUN npm install --save-dev tsconfig-paths@4.2.0 @swc-node/register@1.6.8
