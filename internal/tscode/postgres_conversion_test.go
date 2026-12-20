@@ -35,6 +35,7 @@ func TestPostgresPartialEntityAndEnumConverters(t *testing.T) {
 				{Name: "tags", Type: &input.FieldType{DBType: input.List, ListElemType: &input.FieldType{DBType: input.String}}, ServerDefault: &tags},
 				{Name: "meta", Type: &input.FieldType{DBType: input.JSONB, Type: "ItemMeta", GraphQLType: "ItemMeta", SubFields: []*input.Field{
 					{Name: "label", Type: &input.FieldType{DBType: input.String}},
+					{Name: "recorded", Type: &input.FieldType{DBType: input.Timestamp}, Nullable: true},
 					{Name: "note", Type: &input.FieldType{DBType: input.String}, Nullable: true},
 					{Name: "child", Type: &input.FieldType{DBType: input.JSONB, Type: "Child", GraphQLType: "Child", SubFields: []*input.Field{
 						{Name: "fullName", Type: &input.FieldType{DBType: input.String}},
@@ -60,11 +61,11 @@ func TestPostgresPartialEntityAndEnumConverters(t *testing.T) {
 	}
 	for _, name := range []string{"scheduled", "labels", "day", "tags", "meta"} {
 		t.Run(name, func(t *testing.T) {
-			require.Regexp(t, "data[.]"+name+" == null [?] data[.]"+name+" : (entConvert|convert)", generated("item_base.ts"))
+			require.Contains(t, generated("item_base.ts"), "readField(data."+name+", \""+name+"\", mode, ")
 		})
 	}
 	t.Run("custom converter receives explicit null", func(t *testing.T) {
-		require.Contains(t, generated("item_base.ts"), "data.custom === undefined ? data.custom : customDate(data.custom == null ? data.custom : entConvertNullableDBDate(data.custom))")
+		require.Contains(t, generated("item_base.ts"), `data.custom === undefined ? data.custom : customDate(readField(data.custom, "custom", mode, {nullable: true}, value => entConvertNullableDBDate(value)))`)
 	})
 	t.Run("partial structs", func(t *testing.T) {
 		cmd := exec.Command("node", "-r", "ts-node/register/transpile-only", "-e", `
@@ -76,8 +77,12 @@ func TestPostgresPartialEntityAndEnumConverters(t *testing.T) {
 			assert.deepEqual(convertItemMeta(partial), {
 				label: "older", child: { fullName: "Ada", displayName: undefined },
 			});
-			assert.deepEqual(convertItemMeta('{"label":"old"}'), { label: "old" });
-			assert.deepEqual(convertItemMeta({ child: null, detail: null }), { child: null, detail: null });
+			assert.throws(() => convertItemMeta({label: "bad"}), /child/);
+			assert.throws(() => convertItemMeta({label: "bad", child: {}}), /full_name/);
+			const recorded = "2026-01-01T02:00:00Z";
+			assert.deepEqual(convertItemMeta({...partial, recorded}).recorded, new Date(recorded));
+			assert.deepEqual(convertItemMeta('{"label":"old"}', "createPrivacy"), { label: "old" });
+			assert.deepEqual(convertItemMeta({ child: null, detail: null }, "createPrivacy"), { child: null, detail: null });
 		`, filepath.Join(root, "src/ent/generated/types.ts"))
 		cmd.Dir = "../../ts"
 		out, err := cmd.CombinedOutput()

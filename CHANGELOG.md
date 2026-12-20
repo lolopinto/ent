@@ -11,11 +11,13 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 
 ### Added
 
+- Scalar lists can declare `nullableContents: true` independently of column nullability in TypeScript and GraphQL (#2068).
 - PostgreSQL runtimes now read extension locations from `src/schema/.ent/extensions.json`. Declare `installSchema` once in the global schema and ship the generated file with the app. Explicit runtime `extensions` override that file (#2066).
 - PostgreSQL projects can mark database-wide revisions in `database_revisions.json`. Branches verify the owner's history and optional shared tables and columns before skipping those revisions in both directions (#2066).
 
 ### Changed
 
+- Creation privacy exposes a partial preview. Regenerated entities reject missing required fields and nulls in required list elements on load. Backfill historical JSON or declare optional keys before running `tsent codegen --write-all` (#2068).
 - Environment settings override YAML runtime targets for generation and startup. PostgreSQL field conversions work with either driver, pg parsers are pool-local and unsupported native parser and query timeout settings now fail explicitly. `getSQLState` reads driver errors and transaction cleanup preserves the original failure (#2068).
 - **Breaking for PostgreSQL extensions** — remove `runtimeSchemas` and declare `installSchema` for generated extension types and operator classes. Upgrade runtime, companion packages and migration tools together. Regenerate with `tsent codegen --write-all` and review the diff. See the [upgrade guide](docs/docs/advanced-topics/configuration.md#upgrading-existing-postgresql-projects) (#2066).
 - **Breaking for dev schemas** — provision shared extensions at database scope. Branch migrations validate installations and ignore `includePublic`. Branch downgrades retain revision files. Reserve `public` for database setup and disable dev schemas for squash, revision editing and offline migration ranges (#2066).

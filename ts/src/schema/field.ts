@@ -1,5 +1,4 @@
 import { DateTime } from "luxon";
-import { isPromise } from "util/types";
 import { Builder } from "../action/action";
 import { Ent, WriteOperation } from "../core/base";
 import DB, { Dialect } from "../core/db";
@@ -881,6 +880,8 @@ export function IntegerEnumType(options: IntegerEnumOptions): IntegerEnumField {
 }
 
 interface ListOptions extends FieldOptions {
+  // Applies to individual elements, independently of the list column.
+  nullableContents?: boolean;
   disableJSONStringify?: boolean;
 }
 
@@ -899,6 +900,7 @@ export class ListField extends BaseField {
     this.type = {
       dbType: DBType.List,
       listElemType: field.type,
+      ...(options?.nullableContents && { nullableContents: true }),
     };
     Object.assign(this, options);
   }
@@ -921,20 +923,15 @@ export class ListField extends BaseField {
         return false;
       }
     }
-    const valid = this.field.valid;
-    if (!valid) {
-      return true;
-    }
-    const res = valid.apply(this.field, [val[0]]);
-    if (isPromise(res)) {
-      const ret = await Promise.all(
-        val.map(async (v) => await valid.apply(this.field, [v])),
-      );
-      return ret.every((v) => v);
-    }
-    const ret = val.map((v) => valid.apply(this.field, [v]));
-    const result = ret.every((v) => v);
-    return result;
+    const results = await Promise.all(
+      val.map((item) => {
+        if (item == null) {
+          return item === null && this.type.nullableContents === true;
+        }
+        return this.field.valid ? this.field.valid(item) : true;
+      }),
+    );
+    return results.every(Boolean);
   }
 
   private postgresVal(val: any, jsonType?: boolean) {
@@ -971,7 +968,7 @@ export class ListField extends BaseField {
     let postgresRet: string = "{";
     for (let i = 0; i < val.length; i++) {
       let formatted = val[i];
-      if (this.field.format) {
+      if (formatted != null && this.field.format) {
         formatted = this.field.format(val[i], nested);
       }
 
@@ -1022,19 +1019,19 @@ export class ListField extends BaseField {
   }
 }
 
-export function StringListType(options?: StringOptions) {
+export function StringListType(options?: StringOptions & ListOptions) {
   return new ListField(StringType(options), options);
 }
 
-export function IntListType(options?: FieldOptions) {
+export function IntListType(options?: ListOptions) {
   return new ListField(IntegerType(options), options);
 }
 
-export function IntegerListType(options?: FieldOptions) {
+export function IntegerListType(options?: ListOptions) {
   return new ListField(IntegerType(options), options);
 }
 
-export function FloatListType(options?: FieldOptions) {
+export function FloatListType(options?: ListOptions) {
   return new ListField(FloatType(options), options);
 }
 
@@ -1042,7 +1039,7 @@ export function BigIntegerListType(options: FieldOptions) {
   return new ListField(BigIntegerType(options), options);
 }
 
-export function BooleanListType(options?: FieldOptions) {
+export function BooleanListType(options?: ListOptions) {
   return new ListField(BooleanType(options), options);
 }
 
@@ -1062,7 +1059,7 @@ export function TimetzListType(options: TimeOptions) {
   return new ListField(TimetzType(options), options);
 }
 
-export function DateListType(options?: FieldOptions) {
+export function DateListType(options?: ListOptions) {
   return new ListField(DateType(options), options);
 }
 

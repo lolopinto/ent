@@ -1422,7 +1422,14 @@ func (t *ArrayListType) GetGraphQLType() string {
 }
 
 func (t *ArrayListType) GetTSType() string {
-	return fmt.Sprintf("%s[]", t.ElemType.GetTSType())
+	return listTSType(t.ElemType)
+}
+
+func listTSType(elem TSType) string {
+	if IsNullable(elem) {
+		return fmt.Sprintf("(%s)[]", elem.GetTSType())
+	}
+	return elem.GetTSType() + "[]"
 }
 
 func (t *ArrayListType) GetTsTypeImports() []*tsimport.ImportPath {
@@ -1529,7 +1536,7 @@ func (t *NullableArrayListType) GetGraphQLType() string {
 }
 
 func (t *NullableArrayListType) GetTSType() string {
-	return fmt.Sprintf("%s[] | null", t.ElemType.GetTSType())
+	return listTSType(t.ElemType) + " | null"
 }
 
 func (t *NullableArrayListType) GetTSGraphQLImports(input bool) []*tsimport.ImportPath {
@@ -2083,7 +2090,7 @@ func postgresListConvertImportPaths(elem TSType, nullable bool) []*tsimport.Impo
 
 	var imp string
 	switch elem.(type) {
-	case *DateType:
+	case *DateType, *NullableDateType:
 		if nullable {
 			imp = "convertNullableDBDateList"
 		} else {

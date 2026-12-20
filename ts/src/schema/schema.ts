@@ -425,6 +425,7 @@ export interface Type {
   // e.g. text[], integer[] in postgres
   // For SQLite, we'll just store as text and json encode/decode
   listElemType?: Type;
+  nullableContents?: boolean;
   // TODO make these required eventually once we get there
   type?: string; // typescript type
   graphQLType?: string; // graphql type
