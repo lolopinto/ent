@@ -2,6 +2,7 @@ package tscode
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -25,12 +26,22 @@ func TestPostgresPartialEntityAndEnumConverters(t *testing.T) {
 		Nodes: map[string]*input.Node{"Item": {
 			Fields: []*input.Field{
 				{Name: "id", Type: &input.FieldType{DBType: input.UUID}, PrimaryKey: true},
+				{Name: "custom", Type: &input.FieldType{DBType: input.Date}, Nullable: true, UserConvert: &input.UserConvertType{
+					Path: "src/util/convert", Function: "customDate",
+				}},
 				{Name: "scheduled", Type: &input.FieldType{DBType: input.Date}},
 				{Name: "labels", Type: &input.FieldType{DBType: input.List, ListElemType: &input.FieldType{DBType: input.String}}, DisableUserEditable: true},
 				{Name: "day", Type: &input.FieldType{DBType: input.Date}, ServerDefault: &date},
 				{Name: "tags", Type: &input.FieldType{DBType: input.List, ListElemType: &input.FieldType{DBType: input.String}}, ServerDefault: &tags},
 				{Name: "meta", Type: &input.FieldType{DBType: input.JSONB, Type: "ItemMeta", GraphQLType: "ItemMeta", SubFields: []*input.Field{
 					{Name: "label", Type: &input.FieldType{DBType: input.String}},
+					{Name: "note", Type: &input.FieldType{DBType: input.String}, Nullable: true},
+					{Name: "child", Type: &input.FieldType{DBType: input.JSONB, Type: "Child", GraphQLType: "Child", SubFields: []*input.Field{
+						{Name: "fullName", Type: &input.FieldType{DBType: input.String}},
+					}}},
+					{Name: "detail", Nullable: true, Type: &input.FieldType{DBType: input.JSONB, Type: "Detail", GraphQLType: "Detail", SubFields: []*input.Field{
+						{Name: "text", Type: &input.FieldType{DBType: input.String}},
+					}}},
 				}}, ServerDefault: &meta},
 				{Name: "list", Type: &input.FieldType{DBType: input.StringEnum, Type: "List", GraphQLType: "List", Values: []string{"INBOX", "DONE"}}},
 			},
@@ -48,9 +59,26 @@ func TestPostgresPartialEntityAndEnumConverters(t *testing.T) {
 	}
 	for _, name := range []string{"scheduled", "labels", "day", "tags", "meta"} {
 		t.Run(name, func(t *testing.T) {
-			require.Regexp(t, "data[.]"+name+" === undefined [?] data[.]"+name+" : (entConvert|convert)", generated("item_base.ts"))
+			require.Regexp(t, "data[.]"+name+" == null [?] data[.]"+name+" : (entConvert|convert)", generated("item_base.ts"))
 		})
 	}
+	t.Run("custom converter receives explicit null", func(t *testing.T) {
+		require.Contains(t, generated("item_base.ts"), "data.custom === undefined ? data.custom : customDate(data.custom == null ? data.custom : entConvertNullableDBDate(data.custom))")
+	})
+	t.Run("partial structs", func(t *testing.T) {
+		cmd := exec.Command("node", "-r", "ts-node/register/transpile-only", "-e", `
+			const assert = require("node:assert/strict");
+			require("tsconfig-paths").register({ baseUrl: process.cwd(), paths: { "@snowtop/ent/*": ["src/*"] } });
+			const { convertItemMeta } = require(process.argv[1]);
+			const partial = { label: "older", child: { full_name: "Ada" } };
+			assert.deepEqual(convertItemMeta(partial), { label: "older", child: { fullName: "Ada" } });
+			assert.deepEqual(convertItemMeta('{"label":"old"}'), { label: "old" });
+			assert.deepEqual(convertItemMeta({ child: null, detail: null }), { child: null, detail: null });
+		`, filepath.Join(root, "src/ent/generated/types.ts"))
+		cmd.Dir = "../../ts"
+		out, err := cmd.CombinedOutput()
+		require.NoError(t, err, "%s", out)
+	})
 	t.Run("List", func(t *testing.T) {
 		types := generated("types.ts")
 		require.Contains(t, types, "export function convertList(")

@@ -168,15 +168,10 @@ import {
   UserEditInputType,
   UserEditPayloadType,
 } from "./mutations/user/user_edit_type";
-import { UserAuthJWTLoginType } from "./mutations/user_auth_jwt2_type";
 import {
   UserAuthJWTInputType,
   UserAuthJWTPayloadType,
 } from "./mutations/user_auth_jwt_type";
-import {
-  UserAuthInputType,
-  UserAuthPayloadType,
-} from "./mutations/user_auth_type";
 import {
   UserStatisticsCreateInputType,
   UserStatisticsCreatePayloadType,
@@ -424,11 +419,8 @@ export default new GraphQLSchema({
     UserToMaybeEventsConnectionType(),
     ViewerType,
     PhoneAvailableArgType,
-    UserAuthInputType,
     UserAuthJWTInputType,
-    UserAuthJWTLoginType,
     UserAuthJWTPayloadType,
-    UserAuthPayloadType,
     AddressCreateInputType,
     AddressCreatePayloadType,
     AttachmentInputType,
