@@ -41,11 +41,12 @@ export function convertNullableDBDate(val: any): string | null {
 }
 
 export function convertDBDateList(val: any): string[] {
-  return convertList(val, convertDBDate);
+  // PostgreSQL arrays can contain NULL even when the column is NOT NULL.
+  return convertList(val, (item) => (item == null ? item : convertDBDate(item)));
 }
 
 export function convertNullableDBDateList(val: any): string[] | null {
-  return convertNullableList(val, convertDBDate);
+  return val == null ? null : convertDBDateList(val);
 }
 
 // these are needed to deal with SQLite having different types stored in the db vs the representation
