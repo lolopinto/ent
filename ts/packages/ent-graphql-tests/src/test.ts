@@ -1432,8 +1432,15 @@ describe("file upload", () => {
           file: "foo.csv",
         },
         disableInputWrapping: true,
+        // Without an upload parser, GraphQL can return 400 while Supertest is
+        // still writing the file. Drain the multipart body without parsing it.
+        customHandlers: [
+          (req, _res, next) => {
+            req.once("end", next);
+            req.resume();
+          },
+        ],
         expectedStatus: 400,
-        // TODO not sure where this error from is but it's failing as expected which is fine
         expectedError: /Must provide query string/,
       },
       [".", true],
