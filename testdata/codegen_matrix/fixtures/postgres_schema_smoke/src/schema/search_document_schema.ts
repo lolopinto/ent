@@ -1,6 +1,7 @@
 import {
   ActionOperation,
   DateType,
+  DateListType,
   IntegerListType,
   StructType,
   StructTypeAsList,
@@ -15,6 +16,7 @@ const SearchDocumentSchema = new EntSchema({
   fields: {
     title: StringType({ unique: true }),
     publishedOn: DateType({ serverDefault: new Date("2024-01-02T12:00:00Z") }),
+    reviewDates: DateListType({ nullable: true }),
     ranks: IntegerListType({ serverDefault: [] }),
     prefs: StructType({
       tsType: "DocumentPrefs",

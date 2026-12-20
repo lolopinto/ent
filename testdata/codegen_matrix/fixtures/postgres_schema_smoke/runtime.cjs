@@ -74,11 +74,14 @@ async function run() {
 
   // This row predates the required author field on revisions.
   await db.getPool().query(
-    `UPDATE matrix_pg_search_documents SET prefs =
+    `UPDATE matrix_pg_search_documents SET
+       review_dates = ARRAY[DATE '2026-02-13', NULL, DATE '2026-02-15'],
+       prefs =
        '{"theme":"light","history":[{"title":"original"}]}'::jsonb WHERE id = $1`,
     [defaulted.id],
   );
   const older = await SearchDocument.loadX(viewer, defaulted.id);
+  assert.deepEqual(older.reviewDates, ["2026-02-13", null, "2026-02-15"]);
   assert.deepEqual(older.prefs, {
     theme: "light",
     history: [{ title: "original" }],
