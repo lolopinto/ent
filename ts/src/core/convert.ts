@@ -1,6 +1,5 @@
 import pg from "pg";
 import { DateTime } from "luxon";
-
 import type { EntReadMode } from "./base";
 
 // The same contract applies at the root, in mixins and inside JSON documents.
@@ -11,12 +10,15 @@ export function readField(
   mode: EntReadMode,
   shape: { nullable?: boolean; nullableContents?: boolean },
   decode?: (value: any) => any,
+  transform?: (value: any) => any,
 ): any {
-  const value = raw == null || !decode ? raw : decode(raw);
+  const decoded = raw == null || !decode ? raw : decode(raw);
+  // User converters can handle explicit nulls. Never synthesize a missing key.
+  const value = transform && raw !== undefined ? transform(decoded) : decoded;
   if (mode === "createPrivacy") {
     return value;
   }
-  if (value == null) {
+  if (decoded == null || value == null) {
     if (!shape.nullable) {
       throw new Error(`missing required field ${key}`);
     }

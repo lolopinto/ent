@@ -17,7 +17,7 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 
 ### Changed
 
-- Creation privacy exposes a partial preview. Regenerated entities reject missing required fields and nulls in required list elements on load. Backfill historical JSON or declare optional keys before running `tsent codegen --write-all` (#2068).
+- Creation privacy exposes a partial preview. Regenerated entities hydrate nested timestamps as `Date` values and reject missing required fields and nulls in required list elements on load. Backfill historical JSON or declare optional keys before running `tsent codegen --write-all` (#2068).
 - Environment settings override YAML runtime targets for generation and startup. PostgreSQL field conversions work with either driver, pg parsers are pool-local and unsupported native parser and query timeout settings now fail explicitly. `getSQLState` reads driver errors and transaction cleanup preserves the original failure (#2068).
 - **Breaking for PostgreSQL extensions** — remove `runtimeSchemas` and declare `installSchema` for generated extension types and operator classes. Upgrade runtime, companion packages and migration tools together. Regenerate with `tsent codegen --write-all` and review the diff. See the [upgrade guide](docs/docs/advanced-topics/configuration.md#upgrading-existing-postgresql-projects) (#2066).
 - **Breaking for dev schemas** — provision shared extensions at database scope. Branch migrations validate installations and ignore `includePublic`. Branch downgrades retain revision files. Reserve `public` for database setup and disable dev schemas for squash, revision editing and offline migration ranges (#2066).

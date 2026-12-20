@@ -1210,15 +1210,8 @@ describe("super nested complex", () => {
       password: random(),
       superNestedObject: obj,
     }).saveX();
-    const formattedObj = {
-      ...obj,
-      union: {
-        ...obj.union,
-        birthday: obj.union?.birthday.toISOString(),
-      },
-    };
     // we return fields which were not set as undefined so can't use strictEqual
-    expect(await user.superNestedObject()).toMatchObject(formattedObj);
+    expect(await user.superNestedObject()).toMatchObject(obj);
   });
 
   test("union. dog", async () => {
@@ -1246,15 +1239,8 @@ describe("super nested complex", () => {
       password: random(),
       superNestedObject: obj,
     }).saveX();
-    const formattedObj = {
-      ...obj,
-      union: {
-        ...obj.union,
-        birthday: obj.union?.birthday.toISOString(),
-      },
-    };
     // we return fields which were not set as undefined so can't use strictEqual
-    expect(await user.superNestedObject()).toMatchObject(formattedObj);
+    expect(await user.superNestedObject()).toMatchObject(obj);
   });
 
   test("union. rabbit", async () => {
@@ -1280,15 +1266,8 @@ describe("super nested complex", () => {
       password: random(),
       superNestedObject: obj,
     }).saveX();
-    const formattedObj = {
-      ...obj,
-      union: {
-        ...obj.union,
-        birthday: obj.union?.birthday.toISOString(),
-      },
-    };
     // we return fields which were not set as undefined so can't use strictEqual
-    expect(await user.superNestedObject()).toMatchObject(formattedObj);
+    expect(await user.superNestedObject()).toMatchObject(obj);
   });
 
   test("nested list", async () => {
@@ -1348,15 +1327,8 @@ describe("super nested complex", () => {
       password: random(),
       superNestedObject: obj,
     }).saveX();
-    const formattedObj = {
-      ...obj,
-      union: {
-        ...obj.union,
-        birthday: obj.union?.birthday.toISOString(),
-      },
-    };
     // we return fields which were not set as undefined so can't use strictEqual
-    expect(await user.superNestedObject()).toMatchObject(formattedObj);
+    expect(await user.superNestedObject()).toMatchObject(obj);
 
     const editedObj: UserSuperNestedObject = {
       uuid: uuidv1(),
@@ -1376,15 +1348,8 @@ describe("super nested complex", () => {
     const edited = await EditUserAllFieldsAction.create(user.viewer, user, {
       superNestedObject: editedObj,
     }).saveX();
-    const formattedEditedObj = {
-      ...editedObj,
-      union: {
-        ...editedObj.union,
-        birthday: editedObj.union?.birthday.toISOString(),
-      },
-    };
     // we return fields which were not set as undefined so can't use strictEqual
-    expect(await edited.superNestedObject()).toMatchObject(formattedEditedObj);
+    expect(await edited.superNestedObject()).toMatchObject(editedObj);
 
     setLogLevels("query");
     const ml = new MockLogs();

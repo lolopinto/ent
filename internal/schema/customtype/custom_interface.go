@@ -1,7 +1,6 @@
 package customtype
 
 import (
-	entconfig "github.com/lolopinto/ent/ent/config"
 	"github.com/lolopinto/ent/internal/codegen/codegenapi"
 	"github.com/lolopinto/ent/internal/field"
 	"github.com/lolopinto/ent/internal/schema/change"
@@ -131,26 +130,9 @@ func (ci *CustomInterface) IsCustomUnion() bool {
 	return false
 }
 
-func (ci *CustomInterface) HasConvertFunction(cfg codegenapi.Config) bool {
-	// Normalize serialized and decoded JSON from either PostgreSQL driver.
-	if !entconfig.IsSQLiteDialect() {
-		return true
-	}
-
-	for _, c := range ci.Children {
-		if c.HasConvertFunction(cfg) {
-			return true
-		}
-	}
-
-	for _, f := range ci.Fields {
-		if f.TsFieldName(cfg) != f.GetDbColName() {
-			return true
-		}
-	}
-
-	// this is (currently) only used in actions and should not apply. but to be safe, if exists, have a convert function
-	return len(ci.NonEntFields) > 0
+func (ci *CustomInterface) HasConvertFunction(codegenapi.Config) bool {
+	// A stored document needs schema checks even without renamed keys.
+	return true
 }
 
 // note the logic for these 4 duplicated in Field.GetConvertMethod() in field_type.go

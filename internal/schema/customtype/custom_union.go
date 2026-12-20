@@ -5,7 +5,6 @@ import (
 	"sort"
 	"strings"
 
-	entconfig "github.com/lolopinto/ent/ent/config"
 	"github.com/lolopinto/ent/internal/codegen/codegenapi"
 	"github.com/lolopinto/ent/internal/schema/change"
 	"github.com/lolopinto/ent/internal/schema/enum"
@@ -63,18 +62,9 @@ type ConvertMethodInfo struct {
 	Default        string
 }
 
-func (cu *CustomUnion) HasConvertFunction(cfg codegenapi.Config) bool {
-	// Normalize serialized and decoded JSON from either PostgreSQL driver.
-	if !entconfig.IsSQLiteDialect() {
-		return true
-	}
-
-	for _, inter := range cu.Interfaces {
-		if inter.HasConvertFunction(cfg) {
-			return true
-		}
-	}
-	return false
+func (cu *CustomUnion) HasConvertFunction(codegenapi.Config) bool {
+	// A stored document needs schema checks even without renamed keys.
+	return true
 }
 
 func (cu *CustomUnion) GetConvertMethod() string {

@@ -1083,13 +1083,11 @@ function mutateRowSync(
 }
 
 function bindColumn(options: CreateRowOptions, key: string, values: any[], logValues: any[]) {
-  const param = new SQLParameter(
-    options.fields[key],
-    options.jsonColumns?.get(key),
-    options.fieldsToLog && { value: options.fieldsToLog[key] },
-  );
+  const param = SQLParameter.forColumn(options, key);
   values.push(param.value);
-  if (options.fieldsToLog) logValues.push(param.logValue);
+  if (options.fieldsToLog) {
+    logValues.push(param.logValue);
+  }
   return param;
 }
 
