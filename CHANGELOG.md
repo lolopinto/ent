@@ -33,6 +33,7 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 
 ### Fixed
 
+- Generated entities preserve omitted fields and explicit nulls during create privacy checks and nested JSON reads. Nullable nested structs and lists can be saved again (#2068).
 - PostgreSQL actions preserve JSON and struct values on Bun SQL, including JSONB upserts. Connections honor explicit URL targets, dev schema isolation and session timeouts (#2067).
 - Preserve Ent-managed extension provisioning in squashed PostgreSQL history. Reject partial or unknown canonical revision IDs before branch replay (#2066).
 - Compare extension types using PostgreSQL's type identity and modifiers, including alternate spellings and vector dimensions. Validate extension declarations for derived and extra edge fields before generating SQL (#2066).
