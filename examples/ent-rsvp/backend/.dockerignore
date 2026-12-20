@@ -1,0 +1,14 @@
+dist
+node_modules
+.git
+.env
+.env.*
+.npmrc
+.docker_npmrc
+/config/database.yml
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.pem
+*.key

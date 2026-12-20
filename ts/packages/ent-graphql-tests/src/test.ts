@@ -15,6 +15,8 @@ import {
 import GraphQLUpload from "graphql-upload/GraphQLUpload.js";
 import graphqlUploadExpress from "graphql-upload/graphqlUploadExpress.js";
 import * as fs from "fs";
+import { text } from "node:stream/consumers";
+import { finished } from "node:stream/promises";
 import supertest from "supertest";
 
 import {
@@ -52,6 +54,24 @@ async function withBunRuntime(fn: () => Promise<void>) {
     }
   }
 }
+
+test("field paths and nested objects preserve names shared with Object", async () => {
+  const item = new GraphQLObjectType({
+    name: "Item",
+    fields: { toString: { type: GraphQLString } },
+  });
+  const schema = new GraphQLSchema({
+    query: new GraphQLObjectType({
+      name: "Query",
+      fields: {
+        item: { type: item, resolve: () => ({ toString: "value" }) },
+      },
+    }),
+  });
+  const config = { schema, args: {}, root: "item" };
+  await expectQueryFromRoot(config, ["toString", "value"]);
+  await expectQueryFromRoot(config, ["", { toString: "value" }]);
+});
 
 test("simplest query", async () => {
   const schema = new GraphQLSchema({
@@ -1307,17 +1327,10 @@ describe("inline fragments", () => {
 
 describe("file upload", () => {
   async function readStream(file): Promise<string> {
-    return new Promise((resolve) => {
-      const stream = file.createReadStream();
-      let data: string[] = [];
-      stream.on("data", function (chunk) {
-        data.push(chunk.toString());
-      });
-
-      stream.on("close", function () {
-        return resolve(data.join(""));
-      });
-    });
+    // graphql-upload resolves the file when buffering starts. This fixture
+    // compares the complete contents, so wait for the backing write to finish.
+    await finished(file.capacitor, { cleanup: true });
+    return text(file.createReadStream());
   }
 
   const fileContents = ["col1,col2", "data1,data2"].join("\n");
