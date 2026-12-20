@@ -21,6 +21,7 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 - escape JSON member names in query helpers; interpret `$`-prefixed SQLite member names literally instead of as paths (#2053).
 - release `auto_schema` 0.0.42 with Mako 1.4.3 to address template path traversal; update example images to Docker v0.3.14 (#2048).
 - redact cache-hit keys and missing-row lookup values, retaining opaque lookup identifiers for diagnostics; metrics cache-hit keys are opaque process-local identities, while batch metrics provide stable structural loader names and optional process-local loader IDs. Dynamic clauses need an explicit instanceKey to correlate configurations across loader instances (#2054).
+- PostgreSQL dev schemas now ignore all extension `runtimeSchemas`. Set `includePublic: true` to allow fallback to `public`. Qualify extension types and functions in other schemas (#2066).
 
 ### Fixed
 
@@ -30,6 +31,9 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 - enforce custom-query privacy for rows and counts (#2049).
 - update the YAML parser and compatible transitive dependencies to address security advisories (#2047).
 - bind entity IDs as parameters in Go UPDATE statements (#2052).
+- Preserve PostgreSQL database, role, URL and pool search paths on Node and Bun when extension packages are imported or use their public-only defaults (#2066).
+- Support schema-qualified pgvector fields, indexes and distance queries. Online dev-schema migrations resolve declared extension types without adding shared schemas to the search path (#2066).
+- Apply the PostgreSQL dev-schema search path on every Bun SQL connection and preserve it when a node-postgres URL supplies `options`. Bun now honors the database in the URL even when `PGDATABASE` is set (#2066).
 
 ### Planned removals in 0.3.0
 
