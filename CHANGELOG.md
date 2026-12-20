@@ -11,7 +11,7 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 
 ### Changed
 
-- The Passport test session initializer now rejects production use. Simple requires separate production JWT and session secrets and `TRUSTED_PROXIES` for HTTPS terminated at a proxy. Run RSVP and Todo migrations as a separate release step (#2064).
+- The Passport test session initializer now rejects production use. Simple now uses `userAuthJWT` as its only login and requires `JWT_SECRET` in production. Run RSVP and Todo migrations as a separate release step (#2064).
 - Release `tsent` v0.3.12 and `auto_schema` 0.0.44 for format 2 PostgreSQL snapshots. Existing snapshots can refresh without an application migration (#2063).
 - PostgreSQL `schema.sql` now preserves installed versions unless explicitly pinned and uses the replay server's defaults and dependencies for unpinned installs. Pin the version when generating seed changes from an Ent-managed extension's tables (#2062).
 - Release `@snowtop/ent` 0.2.17 with custom-query privacy fixes, safer JSON member handling, redacted diagnostics and patched file discovery dependencies (#2061).
@@ -25,7 +25,7 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 
 ### Fixed
 
-- Use the JWT secret supplied to Simple’s `createApp` for both login mutations and token verification, including when multiple apps run in the same process (#2064).
+- Simple signs and verifies tokens with the key of the app handling the request, even when multiple apps run in the same process (#2064).
 - Preserve Simple’s edge IDs across repeated `npm run codegen` runs starting from an empty PostgreSQL database (#2064).
 - Preserve GraphQL test selections whose field names overlap with JavaScript object properties (#2064).
 - Update file discovery to use patched versions of `glob` and `minimatch`, and refresh the RSVP frontend and documentation dependencies to address security advisories (#2060).

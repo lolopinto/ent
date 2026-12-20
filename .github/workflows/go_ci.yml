@@ -94,6 +94,8 @@ jobs:
       run: |
         npm ci --prefix ../../ts/packages/ent-graphql-tests
         npm ci
+        # Check the committed snapshot before codegen can rewrite it.
+        npm test -- ./src/ent/tests/edge_types.test.ts
         PGPASSWORD="$POSTGRES_PASSWORD" createdb -h localhost -U "$POSTGRES_USER" simple_codegen
         for pass in 1 2; do
           echo "Simple codegen pass $pass"

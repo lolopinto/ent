@@ -1,202 +1,103 @@
-import { createApp } from "../app";
-import { getAuthConfig, loadAuthConfig } from "../auth_config";
+import { randomBytes } from "node:crypto";
+import type { Express } from "express";
+import jwt from "jsonwebtoken";
 import supertest from "supertest";
-import jwt, { JwtPayload } from "jsonwebtoken";
-import { Express } from "express";
-import {
-  queryRootConfig,
-  expectQueryFromRoot,
-  expectMutation,
-} from "@snowtop/ent-graphql-tests";
-import { Data } from "@snowtop/ent";
 import { clearAuthHandlers } from "@snowtop/ent/auth";
 import { encodeGQLID } from "@snowtop/ent/graphql";
-import { PassportStrategyHandler } from "@snowtop/ent-passport";
-import schema from "../generated/schema";
-import CreateUserAction, {
-  UserCreateInput,
-} from "../../ent/user/actions/create_user_action";
+import CreateUserAction from "../../ent/user/actions/create_user_action";
+import EditUserAction from "../../ent/user/actions/edit_user_action";
 import { randomEmail, random, randomPhoneNumber } from "../../util/random";
-import { User } from "../../ent";
-import { LoggedOutExampleViewer } from "../../viewer/viewer";
+import { ExampleViewer, LoggedOutExampleViewer } from "../../viewer/viewer";
+import { createApp } from "../app";
 
-afterEach(() => {
-  clearAuthHandlers();
-});
+afterEach(clearAuthHandlers);
 
-function getUserRootConfig(
-  user: User,
-  partialConfig?: Partial<queryRootConfig>,
-): queryRootConfig {
-  return {
-    schema: schema,
-    root: "node",
-    args: {
-      id: encodeGQLID(user),
-    },
-    inlineFragmentRoot: "User",
-    ...partialConfig,
-  };
-}
-
-const loggedOutViewer = new LoggedOutExampleViewer();
-async function createUser(input?: Partial<UserCreateInput>): Promise<User> {
-  return CreateUserAction.create(loggedOutViewer, {
+async function createUser(password: string) {
+  return CreateUserAction.create(new LoggedOutExampleViewer(), {
     firstName: "first",
     lastName: "last",
     emailAddress: randomEmail(),
-    password: random(),
+    password,
     phoneNumber: randomPhoneNumber(),
-    ...input,
   }).saveX();
 }
 
-test("no viewer", async () => {
-  const user = await createUser();
+function login(app: Express, emailAddress: string, password: string) {
+  return supertest(app)
+    .post("/graphql")
+    .send({
+      query: `mutation Login($input: UserAuthJWTInput!) {
+        userAuthJWT(input: $input) { viewerID token }
+      }`,
+      variables: { input: { emailAddress, password } },
+    })
+    .expect(200);
+}
 
-  await expectQueryFromRoot(
-    getUserRootConfig(user, {
-      rootQueryNull: true,
-    }),
-    ["id", null],
+async function profile(app: Express, id: string, token?: string) {
+  const request = supertest(app).post("/graphql");
+  if (token) {
+    request.set("Authorization", `Bearer ${token}`);
+  }
+  const result = await request
+    .send({
+      query: `query Profile($id: ID!) {
+        viewer { viewerID }
+        node(id: $id) { ... on User { firstName } }
+      }`,
+      variables: { id },
+    })
+    .expect(200);
+  expect(result.body.errors).toBeUndefined();
+  return result.body.data;
+}
+
+test("production requires a JWT signing key of at least 32 bytes", () => {
+  const env = { NODE_ENV: "production" };
+  expect(() => createApp(env)).toThrow("JWT_SECRET");
+  expect(() => createApp({ ...env, JWT_SECRET: "short" })).toThrow(
+    "JWT_SECRET",
   );
 });
 
-test("wrong login credentials", async () => {
-  const user = await createUser();
-
-  await expectMutation(
-    {
-      mutation: "userAuthJWT",
-      schema,
-      args: {
-        emailAddress: user.emailAddress,
-        password: random(),
-      },
-      expectedError: /invalid login credentials/,
-    },
-    ["token", null],
-    ["viewerID", null],
-  );
+test("wrong credentials do not issue a token", async () => {
+  const user = await createUser(random());
+  const result = await login(createApp({}), user.emailAddress, random());
+  expect(result.body.errors[0].message).toBe("invalid login credentials");
+  expect(result.body.data).toBeNull();
 });
 
-test("right credentials", async () => {
-  const pw = random();
-  const user = await createUser({
-    password: pw,
+test("a bearer token authenticates each request with fresh viewer data", async () => {
+  const password = random();
+  const user = await createUser(password);
+  const secret = randomBytes(32).toString("hex");
+  const app = createApp({ NODE_ENV: "production", JWT_SECRET: secret });
+  const otherApp = createApp({});
+  const result = await login(app, user.emailAddress, password);
+  expect(result.body.errors).toBeUndefined();
+  expect(result.headers["set-cookie"]).toBeUndefined();
+  const { token, viewerID } = result.body.data.userAuthJWT;
+  expect(viewerID).toBe(encodeGQLID(user));
+  const claims = jwt.verify(token, secret) as jwt.JwtPayload;
+  expect(claims.viewerID).toBe(user.id);
+  expect(claims.exp! - claims.iat!).toBe(3600);
+
+  expect(await profile(app, viewerID, token)).toEqual({
+    viewer: { viewerID },
+    node: { firstName: "first" },
+  });
+  await EditUserAction.create(new ExampleViewer(user.id), user, {
+    firstName: "updated",
+  }).saveX();
+  expect(await profile(app, viewerID, token)).toEqual({
+    viewer: { viewerID },
+    node: { firstName: "updated" },
   });
 
-  let bearerToken: string | undefined;
-
-  const st = await expectMutation(
-    {
-      // pass a function that takes a server that keeps track of cookies etc
-      // and use that for this request
-      test: (app: Express) => {
-        return supertest.agent(app);
-      },
-      init: PassportStrategyHandler.testInitJWTFunction({
-        secretOrKey: getAuthConfig().jwtSecret,
-        loaderOptions: User.loaderOptions(),
-        authOptions: {
-          session: false,
-        },
-      }),
-      mutation: "userAuthJWT",
-      schema,
-      args: {
-        emailAddress: user.emailAddress,
-        password: pw,
-      },
-    },
-    [
-      "token",
-      (token: string) => {
-        const decoded = jwt.decode(token) as JwtPayload;
-        expect(decoded).not.toBe(null);
-        expect(decoded!["viewerID"]).toBe(user.id);
-
-        bearerToken = token;
-      },
-    ],
-    ["viewerID", encodeGQLID(user)],
-  );
-
-  let headers: Data = {};
-  if (bearerToken) {
-    headers["Authorization"] = `Bearer ${bearerToken}`;
-  }
-  // send to authed server from above
-  // and user is logged in and can make queries!
-  await expectQueryFromRoot(
-    getUserRootConfig(user, {
-      // pass the agent used above to the same server and user is authed!
-      test: st,
-      // also pass the token as a bearer token for authorization
-      headers: headers,
-    }),
-    ["id", encodeGQLID(user)],
-    ["emailAddress", user.emailAddress],
-  );
-
-  // same server, no token, user isn't logged in
-  await expectQueryFromRoot(
-    getUserRootConfig(user, {
-      // pass the agent used above to the same server and user is authed!
-      test: st,
-      rootQueryNull: true,
-    }),
-    ["id", null],
-    ["emailAddress", null],
-  );
-
-  // independent server, nothing is saved + no token. user isn't logged in
-  await expectQueryFromRoot(
-    getUserRootConfig(user, {
-      rootQueryNull: true,
-    }),
-    ["id", null],
-  );
+  const anonymous = { viewer: { viewerID: null }, node: null };
+  expect(await profile(app, viewerID)).toEqual(anonymous);
+  expect(await profile(otherApp, viewerID, token)).toEqual(anonymous);
+  expect(await profile(app, viewerID, "invalid")).toEqual(anonymous);
+  const expired = jwt.sign({ ...claims, exp: claims.iat! - 1 }, secret);
+  expect(await profile(app, viewerID, expired)).toEqual(anonymous);
 });
-
-test.each(["userAuthJWT", "userAuthJWT2"])(
-  "%s issues a bearer token scoped to the configured app",
-  async (mutation) => {
-    const password = random();
-    const user = await createUser({ password });
-    const auth = loadAuthConfig({});
-    const app = createApp(auth);
-    const otherApp = createApp();
-    const args =
-      mutation === "userAuthJWT"
-        ? "input: {emailAddress: $email, password: $password}"
-        : "emailAddress: $email, password: $password";
-    const login = await supertest(app)
-      .post("/graphql")
-      .send({
-        query: `mutation Login($email: String!, $password: String!) {
-          login: ${mutation}(${args}) { viewerID token }
-        }`,
-        variables: { email: user.emailAddress, password },
-      })
-      .expect(200);
-    expect(login.body.errors).toBeUndefined();
-    const { token, viewerID } = login.body.data.login;
-    expect(viewerID).toBe(encodeGQLID(user));
-    expect(jwt.verify(token, auth.jwtSecret)).toMatchObject({
-      viewerID: user.id,
-    });
-
-    async function viewer(server: Express) {
-      const result = await supertest(server)
-        .post("/graphql")
-        .set("Authorization", `Bearer ${token}`)
-        .send({ query: "{ viewer { viewerID } }" })
-        .expect(200);
-      expect(result.body.errors).toBeUndefined();
-      return result.body.data.viewer.viewerID;
-    }
-    expect(await viewer(app)).toBe(viewerID);
-    expect(await viewer(otherApp)).toBeNull();
-  },
-);

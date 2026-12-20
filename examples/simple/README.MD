@@ -39,16 +39,22 @@ Then `npm run start` will build the example image on top of that shared base and
 
 ## Authentication
 
-Set `SESSION_SECRET` and `JWT_SECRET` to separate, cryptographically random values
-of at least 32 bytes each in production. Supply them through the runtime environment.
-Local development and tests generate missing keys at startup, so restarting the
-server invalidates those sessions and tokens.
+Use `userAuthJWT` to sign in with an email address and password. It replaces
+the cookie-based `userAuth` and the duplicate `userAuthJWT2` mutation.
 
-Production session login requires HTTPS. The example serves HTTP behind a TLS
-terminator. Set `TRUSTED_PROXIES` to a comma-separated list of the proxy IP
-addresses or CIDR ranges, for example `TRUSTED_PROXIES=10.0.1.15,10.0.1.16`.
-Only include addresses used by your proxies. Have them overwrite the forwarded
-headers, including `X-Forwarded-Proto`, and block direct access to the backend.
-By default Express trusts no proxy. Session login fails if Express cannot
-confirm HTTPS. Use a persistent session store before deployment. The in-memory
-store is for demonstration only.
+```graphql
+mutation Login($input: UserAuthJWTInput!) {
+  userAuthJWT(input: $input) {
+    viewerID
+    token
+  }
+}
+```
+
+Send the returned token as `Authorization: Bearer <token>` on each GraphQL
+request. Tokens expire after one hour.
+
+In production, serve the app over HTTPS and set `JWT_SECRET` at runtime to a
+cryptographically random value of at least 32 bytes. Use the same key across
+replicas. Local development and tests generate a fresh key at startup when
+`JWT_SECRET` is unset, so restarting the server invalidates those tokens.
