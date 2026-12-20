@@ -1,4 +1,6 @@
 import DB, { Dialect } from "./db";
+import { Eq } from "./clause";
+import { ObjectLoaderFactory } from "./loaders";
 import { TempDB, getSchemaTable } from "../testutils/db/temp_db";
 import {
   SimpleAction,
@@ -289,7 +291,7 @@ test.each([false, true])(
     await tdb
       .getPostgresClient()
       .query(`ALTER TABLE ${table.name} ADD UNIQUE (tenant, body)`);
-    const upsert = (payload: unknown) => {
+    const upsert = (payload: unknown, tenant?: string) => {
       const action = new SimpleAction(
         new LoggedOutViewer(),
         schema,
@@ -300,6 +302,15 @@ test.each([false, true])(
         WriteOperation.Insert,
         null,
       );
+      if (tenant) {
+        const { loaderOptions } = action.builder.orchestrator.__getOptions();
+        loaderOptions.loaderFactory = new ObjectLoaderFactory({
+          tableName: table.name,
+          key: "id",
+          fields: loaderOptions.fields,
+          clause: Eq("tenant", tenant),
+        });
+      }
       action.builder.orchestrator.setOnConflictOptions({
         onConflictCols: ["tenant", "body"],
       });
@@ -314,6 +325,11 @@ test.each([false, true])(
     const reloaded = await upsert(payload);
     expect(reloaded.id).toBe(first.id);
     expect(reloaded.data.body).toEqual(payload);
+    // A loader's tenant predicate adds a parameter after the conflict key.
+    expect((await upsert(payload, "shared")).id).toBe(first.id);
+    await expect(upsert(payload, "other")).rejects.toThrow(
+      "ent was not created",
+    );
   },
 );
 
