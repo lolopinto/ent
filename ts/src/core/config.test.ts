@@ -418,3 +418,12 @@ describe("sqlite", () => {
     expect(db.db.dialect).toBe(Dialect.SQLite);
   });
 });
+
+test("environment overrides YAML while explicit objects take precedence", () => {
+  process.env.ENT_RUNTIME = "bun";
+  process.env.ENT_POSTGRES_DRIVER = "pg";
+  loadConfig(Buffer.from("runtime: node\npostgresDriver: pg\ndbConnectionString: postgres://localhost/test"));
+  expect(DB.getInstance().db.runtime).toBe("bun");
+  loadConfig({ runtime: "node", dbConnectionString: "postgres://localhost/test" });
+  expect(DB.getInstance().db.runtime).toBe("node");
+});

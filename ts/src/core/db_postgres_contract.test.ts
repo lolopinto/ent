@@ -243,3 +243,12 @@ test("an explicit URL takes precedence over PGDATABASE", async () => {
     }
   }
 });
+
+test("reports the database SQLSTATE on the original driver error", async () => {
+  const db = connect();
+  const { getSQLState } = require("./db");
+  const err = await db.getPool().query("SELECT 1 / 0").catch((error) => error);
+  expect(err).toBeInstanceOf(Error);
+  expect(getSQLState(err)).toBe("22012");
+  expect(getSQLState(new Error("local"))).toBeUndefined();
+});

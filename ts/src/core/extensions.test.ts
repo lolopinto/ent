@@ -304,3 +304,13 @@ describe("extension initialization", () => {
     );
   });
 });
+
+test("Bun rejects import-only parser handlers instead of skipping them", async () => {
+  registerExtensionRuntime({ name: "custom", types: [{ name: "color", parse: String }] });
+  try {
+    await expect(initializeExtensions({ query: async () => ({ rows: [] }) }, [], "bun"))
+      .rejects.toThrow(/custom/);
+  } finally {
+    clearExtensionRuntimes();
+  }
+});

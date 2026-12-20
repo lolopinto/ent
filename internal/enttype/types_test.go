@@ -940,7 +940,7 @@ func TestBunPostgresConvertFuncs(t *testing.T) {
 	}
 
 	fs := &fakeSchema{}
-	require.Nil(t, enttype.BunPostgresConvertFuncs(
+	require.Equal(t, []string{"convertList"}, enttype.BunPostgresConvertFuncs(
 		&enttype.ArrayListType{ElemType: &enttype.StringType{}},
 		fs,
 		&codegenapi.DummyConfig{},

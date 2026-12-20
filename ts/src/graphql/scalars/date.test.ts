@@ -54,3 +54,14 @@ describe("GraphQLDate", () => {
     );
   });
 });
+
+test("UTC midnight stays on the database date west of UTC", () => {
+  const { Settings } = require("luxon");
+  const previous = Settings.defaultZone;
+  try {
+    Settings.defaultZone = "America/Los_Angeles";
+    expect(GraphQLDate.serialize(new Date("2026-01-01T00:00:00Z"))).toBe("2026-01-01");
+  } finally {
+    Settings.defaultZone = previous;
+  }
+});
