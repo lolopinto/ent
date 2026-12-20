@@ -2,6 +2,7 @@ import { TypeOverrides } from "pg";
 import DB, { Dialect, defaultTimestampParser, getSQLState } from "./db";
 import { loadConfig } from "./config";
 import { Eq, sensitiveValue } from "./clause";
+import { convertDBDateList, convertNullableDBDateList } from "./convert";
 import { ContextCache } from "./context";
 import { loadRows } from "./ent";
 import { ObjectLoaderFactory } from "./loaders";
@@ -180,6 +181,16 @@ test("forwards connection settings to PostgreSQL", async () => {
   expect(rows).toEqual([
     { app: "ent_contract", timeout: "6789ms", lock_timeout: "5s", idle: "30s" },
   ]);
+});
+
+test("PostgreSQL date lists preserve null elements and calendar dates", async () => {
+  const { rows } = await connect().getPool().query(
+    "SELECT ARRAY[DATE '2026-02-13', NULL, DATE '2026-02-15'] AS dates",
+  );
+  const expected = ["2026-02-13", null, "2026-02-15"];
+  expect(convertDBDateList(rows[0].dates)).toEqual(expected);
+  expect(convertNullableDBDateList(rows[0].dates)).toEqual(expected);
+  expect(convertNullableDBDateList(null)).toBeNull();
 });
 
 test("raw parameters distinguish JSON objects from JSON-looking text", async () => {

@@ -38,6 +38,7 @@ func TestPostgresPartialEntityAndEnumConverters(t *testing.T) {
 					{Name: "note", Type: &input.FieldType{DBType: input.String}, Nullable: true},
 					{Name: "child", Type: &input.FieldType{DBType: input.JSONB, Type: "Child", GraphQLType: "Child", SubFields: []*input.Field{
 						{Name: "fullName", Type: &input.FieldType{DBType: input.String}},
+						{Name: "displayName", Type: &input.FieldType{DBType: input.String}, Nullable: true},
 					}}},
 					{Name: "detail", Nullable: true, Type: &input.FieldType{DBType: input.JSONB, Type: "Detail", GraphQLType: "Detail", SubFields: []*input.Field{
 						{Name: "text", Type: &input.FieldType{DBType: input.String}},
@@ -71,7 +72,10 @@ func TestPostgresPartialEntityAndEnumConverters(t *testing.T) {
 			require("tsconfig-paths").register({ baseUrl: process.cwd(), paths: { "@snowtop/ent/*": ["src/*"] } });
 			const { convertItemMeta } = require(process.argv[1]);
 			const partial = { label: "older", child: { full_name: "Ada" } };
-			assert.deepEqual(convertItemMeta(partial), { label: "older", child: { fullName: "Ada" } });
+			// A mapped column has historically exposed an undefined TypeScript alias.
+			assert.deepEqual(convertItemMeta(partial), {
+				label: "older", child: { fullName: "Ada", displayName: undefined },
+			});
 			assert.deepEqual(convertItemMeta('{"label":"old"}'), { label: "old" });
 			assert.deepEqual(convertItemMeta({ child: null, detail: null }), { child: null, detail: null });
 		`, filepath.Join(root, "src/ent/generated/types.ts"))
