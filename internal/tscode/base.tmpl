@@ -388,6 +388,7 @@ implements {{useTypeImport "Ent"}}<{{$viewerType}}>
             ...{{$baseClass}}.loaderOptions.apply(this), 
             loaderFactory: {{$fieldLoader}},
           },
+          {{$baseClass}}.getField("{{$field.FieldName}}"),
         ) as T | null;
       }
 
@@ -403,6 +404,7 @@ implements {{useTypeImport "Ent"}}<{{$viewerType}}>
             ...{{$baseClass}}.loaderOptions.apply(this), 
             loaderFactory: {{$fieldLoader}},
           },
+          {{$baseClass}}.getField("{{$field.FieldName}}"),
         ) as T;
       }
 
@@ -411,7 +413,7 @@ implements {{useTypeImport "Ent"}}<{{$viewerType}}>
         {{$field.TsFieldName $cfg}}: {{$field.GetNotNullableTsType}},
         context?: {{useTypeImport "Context"}},
       ): Promise<{{$idType}} | undefined> {
-        const row = await {{$fieldLoader}}.createLoader(context).load({{$field.TsFieldName $cfg}});
+        const row = await {{$fieldLoader}}.createLoader(context).loadUnique({{$field.TsFieldName $cfg}}, {{$baseClass}}.getField("{{$field.FieldName}}"));
         return row?.id;
       }
 
@@ -420,7 +422,7 @@ implements {{useTypeImport "Ent"}}<{{$viewerType}}>
         {{$field.TsFieldName $cfg}}: {{$field.GetNotNullableTsType}},
         context?: {{useTypeImport "Context"}},
       ): Promise<{{$rawDBDataType}} | null> {
-        return {{$fieldLoader}}.createLoader(context).load({{$field.TsFieldName $cfg}});
+        return {{$fieldLoader}}.createLoader(context).loadUnique({{$field.TsFieldName $cfg}}, {{$baseClass}}.getField("{{$field.FieldName}}"));
       }
     {{ else if $field.QueryFromEnt -}}
       {{$queryName := useImport ($this.GetFieldQueryName $field) -}}

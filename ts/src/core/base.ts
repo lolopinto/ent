@@ -1,7 +1,7 @@
 import * as clause from "./clause";
 import { ObjectLoaderFactory } from "./loaders";
 import { OrderBy } from "./query_impl";
-import { QueryExpression } from "./query_expression";
+import type { JSONStorage, QueryExpression } from "./query_expression";
 
 // Loader is the primitive data fetching abstraction in the framework
 // implementation details up to each instance
@@ -254,7 +254,7 @@ export interface CreateRowOptions extends DataOptions {
   fields: Data;
   fieldsToLog?: Data;
   // Formatted JSON is serialized text. Preserve its storage type until binding.
-  jsonColumns?: ReadonlyMap<string, "json" | "jsonb">;
+  jsonColumns?: ReadonlyMap<string, JSONStorage>;
   onConflict?: OnConflictOptions;
 }
 
