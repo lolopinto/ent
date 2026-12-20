@@ -29,9 +29,11 @@ import { inspect } from "util";
 
 type Cleanup = () => Promise<void>;
 
-type ClientTarget =
-  | { source: "helper"; target: Express | Server | string }
-  | { source: "plain"; target: Server | string };
+interface ClientTarget {
+  target: Express | Server | string;
+  // bunTest connects by URL even when the caller supplied a server or app.
+  server?: Server | Express;
+}
 
 function createRegistry() {
   return {
@@ -177,15 +179,26 @@ function closeServer(srv: Server) {
 }
 
 async function bind(srv: Server) {
-  const ready = once(srv.listen(0, loopback), "listening");
+  // Closing during an asynchronous bind can suppress both listening and
+  // error. Abort the wait so every acquisition rejects and can retry.
+  const startup = new AbortController();
+  const onClose = () => startup.abort();
+  srv.once("close", onClose);
   try {
-    await ready;
+    await once(srv.listen(0, loopback), "listening", {
+      signal: startup.signal,
+    });
     loopbackPort(srv);
   } catch (err) {
+    if (startup.signal.aborted) {
+      throw new Error("GraphQL test server closed before listening");
+    }
     if (srv.listening) {
       await closeServer(srv);
     }
     throw err;
+  } finally {
+    srv.off("close", onClose);
   }
 }
 
@@ -264,7 +277,7 @@ async function prepareRequest(config: queryConfig): Promise<PreparedRequest> {
       const url = `http://${loopback}:${loopbackPort(srv)}`;
       const client = config.bunTest({ app, url });
       const { request } = await post(client, path, url);
-      targets.set(client, { source: "helper", target: url });
+      targets.set(client, { target: url, server: app });
       return { client, request, cleanup, session: true };
     } catch (err) {
       await cleanup?.();
@@ -280,7 +293,7 @@ async function prepareRequest(config: queryConfig): Promise<PreparedRequest> {
     return clientRequest(client, path, config.server, true);
   }
   const client = supertest(app);
-  targets.set(client, { source: "helper", target: app });
+  targets.set(client, { target: app });
   return clientRequest(client, path);
 }
 
@@ -294,14 +307,19 @@ async function clientRequest(
   // itself may call listen(0). Require it up front to avoid a bind/close cycle.
   const known = targets.get(client);
   const agentTarget = (client as { app?: Server | string }).app;
+  const target = known?.target ?? agentTarget ?? supplied;
+  // Supertest wraps Express handlers in a server, so only compare the
+  // handler itself when the helper retained its identity.
+  const wrapsApp =
+    !known && typeof agentTarget === "object" && typeof supplied === "function";
   if (
-    known?.source === "plain" &&
     supplied !== undefined &&
-    known.target !== supplied
+    supplied !== target &&
+    supplied !== known?.server &&
+    !wrapsApp
   ) {
     throw new Error("Supertest must use the supplied loopback server or URL");
   }
-  const target = known?.target ?? agentTarget ?? supplied;
   if (!target || (typeof target === "function" && !known)) {
     throw new Error(
       "Pass the same server or URL in config.server when using a plain Supertest client",
@@ -726,7 +744,7 @@ async function expectFromRoot(
       !("app" in client) &&
       typeof request.app !== "function"
     ) {
-      targets.set(client, { source: "plain", target: request.app });
+      targets.set(client, { target: request.app });
     }
     if (session && cleanup && !sessions.has(client)) {
       sessions.set(client, cleanup);

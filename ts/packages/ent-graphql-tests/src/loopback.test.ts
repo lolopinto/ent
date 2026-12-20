@@ -97,23 +97,48 @@ test("a temporary listener closes even when building the request fails", async (
 test.each([
   "default",
   "session",
-])("%s agent mixes GraphQL and HTTP requests", async (kind) => {
-  const cfg: queryRootConfig = {
-    ...config,
-    init(app) {
-      app.get("/health", (_req, res) => res.sendStatus(200));
-    },
-  };
-  if (kind === "session") {
-    cfg.test = (app) => supertest.agent(app);
+])("%s client mixes GraphQL and HTTP on loopback", async (kind) => {
+  const app = express();
+  const server = createServer(app);
+  const bindings: string[] = [];
+  app.use((_req, _res, next) => {
+    const address = server.address();
+    if (address && typeof address !== "string") {
+      bindings.push(address.address);
+    }
+    next();
+  });
+  app.get("/health", (_req, res) => res.sendStatus(200));
+  app.post("/graphql", (_req, res) => res.json({ data: { hello: "world" } }));
+
+  // The default client leaves ordinary HTTP requests to Supertest. Give it a
+  // prebound server. A session factory keeps the helper's listener open.
+  if (kind === "default") {
+    await once(server.listen(0, "127.0.0.1"), "listening");
   }
-  const agent = await expectQueryFromRoot(cfg, ["", "world"]);
-  const query = () =>
-    expectQueryFromRoot({ ...config, test: agent }, ["", "world"]);
-  await Promise.all([query(), agent.get("/health").expect(200)]);
-  await Promise.all([agent.get("/health").expect(200), query()]);
-  await query();
-  await cleanupGraphQLTestAgent(agent);
+  try {
+    const agent = await expectQueryFromRoot(
+      {
+        ...config,
+        server,
+        test: kind === "session" ? () => supertest.agent(server) : undefined,
+      },
+      ["", "world"],
+    );
+    const query = () =>
+      expectQueryFromRoot({ ...config, test: agent }, ["", "world"]);
+    const health = () => agent.get("/health").expect(200);
+    await Promise.all([query(), health()]);
+    await Promise.all([health(), query()]);
+    await query();
+    expect(bindings).toEqual(Array(6).fill("127.0.0.1"));
+    await cleanupGraphQLTestAgent(agent);
+    expect(server.listening).toBe(kind === "default");
+  } finally {
+    if (server.listening) {
+      server.close();
+    }
+  }
 });
 
 test("a caller's IPv6 listener never directs GraphQL to an IPv4 peer", async () => {
@@ -370,15 +395,23 @@ if (!process.versions.bun) {
     server.on("connection", () => connections++);
     const agent = supertest.agent(server);
     const headers = { "x-large": "x".repeat(2048) };
-    await Promise.all([
-      agent.get("/health").expect(200),
-      expect(
-        expectQueryFromRoot({ ...config, test: agent, headers }, ["", "world"]),
-      ).rejects.toThrow("127.0.0.1"),
-    ]);
-    expect(graphqlRequests).toBe(0);
-    expect(connections).toBe(1);
-    expect(server.listening).toBe(false);
+    await once(server.listen(0, "127.0.0.1"), "listening");
+    try {
+      await Promise.all([
+        agent.get("/health").expect(200),
+        expect(
+          expectQueryFromRoot({ ...config, test: agent, headers }, [
+            "",
+            "world",
+          ]),
+        ).rejects.toThrow("Content-Type"),
+      ]);
+      expect(graphqlRequests).toBe(0);
+      expect(connections).toBe(2);
+      expect(server.listening).toBe(true);
+    } finally {
+      server.close();
+    }
   });
 }
 
@@ -566,15 +599,22 @@ test("a mismatched plain client never sends to a different server or URL", async
 });
 
 test.each([
-  "server",
-  "URL",
-])("a returned plain client retains its validated %s", async (kind) => {
+  ["external", "server"],
+  ["external", "URL"],
+  ["helper", "server"],
+  ["helper", "URL"],
+  ["session", "server"],
+  ["session", "URL"],
+])("a returned %s client retains its %s and rejects conflicts", async (source, kind) => {
+  let requests = 0;
   const server = createServer((_req, res) => {
+    requests++;
     res.setHeader("Content-Type", "application/json");
     res.end(JSON.stringify({ data: { hello: "world" } }));
   });
   try {
     let target: Server | string = server;
+    let conflict: Server | string = createServer();
     if (kind === "URL") {
       await once(server.listen(0, "127.0.0.1"), "listening");
       const address = server.address();
@@ -582,21 +622,30 @@ test.each([
         throw new Error("missing IPv4 test listener");
       }
       target = `http://127.0.0.1:${address.port}`;
+      conflict = `${target}/other`;
     }
-    const plain = supertest(target);
+    let test: supertest.Agent | undefined;
+    if (source === "external") {
+      test = supertest(target);
+    } else if (source === "session") {
+      test = supertest.agent(target);
+    }
     const client = await expectQueryFromRoot(
-      { ...config, server: target, test: plain },
+      { ...config, server: target, test },
       ["", "world"],
     );
-    expect(client).toBe(plain);
+    if (test) {
+      expect(client).toBe(test);
+    }
     expect(server.listening).toBe(kind === "URL");
     await expectQueryFromRoot({ ...config, test: client }, ["", "world"]);
     await expect(
-      expectQueryFromRoot(
-        { ...config, server: "http://127.0.0.1:1", test: client },
-        ["", "world"],
-      ),
+      expectQueryFromRoot({ ...config, server: conflict, test: client }, [
+        "",
+        "world",
+      ]),
     ).rejects.toThrow("supplied loopback server or URL");
+    expect(requests).toBe(2);
     expect(server.listening).toBe(kind === "URL");
   } finally {
     if (server.listening) {
@@ -605,7 +654,81 @@ test.each([
   }
 });
 
-if (!process.versions.bun) {
+if (process.versions.bun) {
+  test("a Bun URL client still accepts its original server", async () => {
+    const server = createServer((_req, res) => {
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify({ data: { hello: "world" } }));
+    });
+    const client = await expectQueryFromRoot(
+      { ...config, server, bunTest: ({ url }) => supertest(url) },
+      ["", "world"],
+    );
+    try {
+      await expectQueryFromRoot({ ...config, server, test: client }, [
+        "",
+        "world",
+      ]);
+      await expect(
+        expectQueryFromRoot(
+          { ...config, server: createServer(), test: client },
+          ["", "world"],
+        ),
+      ).rejects.toThrow("supplied loopback server or URL");
+    } finally {
+      await cleanupGraphQLTestAgent(client);
+    }
+    expect(server.listening).toBe(false);
+  });
+} else {
+  // On Node the loopback bind is asynchronous. A mismatched plain client can
+  // start and close a wildcard listener while other queries await that bind.
+  test("closing a pending bind rejects all waiters and permits a retry", async () => {
+    let requests = 0;
+    const server = createServer((_req, res) => {
+      requests++;
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify({ data: { hello: "world" } }));
+    });
+    const other = createServer();
+    await once(other.listen(0, "127.0.0.1"), "listening");
+    const query = () =>
+      expectQueryFromRoot({ ...config, server }, ["", "world"]);
+    const listenerCounts = () =>
+      ["listening", "error", "close"].map((name) => server.listenerCount(name));
+    const before = listenerCounts();
+    const mismatchedQuery = async () => {
+      try {
+        await expect(
+          expectQueryFromRoot(
+            { ...config, server: other, test: supertest(server) },
+            ["", "world"],
+          ),
+        ).rejects.toThrow("supplied loopback server or URL");
+        expect(other.listening).toBe(true);
+      } finally {
+        other.close();
+      }
+    };
+    try {
+      await Promise.all([
+        expect(query()).rejects.toThrow("closed before listening"),
+        expect(query()).rejects.toThrow("closed before listening"),
+        mismatchedQuery(),
+      ]);
+      expect(listenerCounts()).toEqual(before);
+      expect(requests).toBe(0);
+      expect(server.listening).toBe(false);
+      await query();
+      expect(requests).toBe(1);
+      expect(server.listening).toBe(false);
+    } finally {
+      if (server.listening) {
+        server.close();
+      }
+    }
+  });
+
   let resetServer: Server | undefined;
   test("suite teardown finds sessions created after Jest resets modules", async () => {
     jest.resetModules();

@@ -1,10 +1,10 @@
 # GraphQL test listeners
 
-`expectQueryFromRoot` and `expectMutation` use IPv4 loopback for local GraphQL requests. By default each request gets a temporary listener that closes even if an assertion fails. When concurrent queries share an unstarted HTTP server, the last query releases the listener.
+`expectQueryFromRoot` and `expectMutation` use IPv4 loopback for local GraphQL requests. By default each request gets a temporary listener that closes even if an assertion fails. When concurrent queries share an unstarted HTTP server, the last query releases the listener. If the server closes during startup, pending queries reject and a later query can retry.
 
 ## Reuse a session
 
-Pass a factory to keep the same server and cookie jar available for GraphQL and ordinary HTTP requests. The helper binds the server before returning the agent.
+For ordinary HTTP requests such as `client.get("/health")`, use a session factory or a server already listening on `127.0.0.1`. Direct HTTP calls on the default client otherwise let Supertest start a wildcard listener. A session factory keeps the same server and cookie jar available for both kinds of requests. The helper binds the server before returning the agent.
 
 ```ts
 const agent = await expectQueryFromRoot(
@@ -36,7 +36,7 @@ You can also register `afterAll(cleanupGraphQLTestAgents)` in a suite or a Bun p
 
 ## Supply a plain Supertest client
 
-On first use, pass the same HTTP server or URL to `server` and `supertest`, including when the server is already listening. A plain client hides its target until request construction, which can itself start a listener. The helper rejects a missing target before constructing the first request. After a successful query, you can reuse the returned client without `server`. Supplying a different target for that client fails before dispatch.
+On first use, pass the same HTTP server or URL to `server` and `supertest`, including when the server is already listening. A plain client hides its target until request construction, which can itself start a listener. The helper rejects a missing target before constructing the first request. After a successful query, you can reuse the returned client without `server`. A conflicting server or URL is rejected before dispatch, including for plain clients created by the helper.
 
 ```ts
 import { createServer } from "node:http";
