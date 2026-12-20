@@ -156,99 +156,33 @@ export function resolveExtensions(
   return normalizeExtensions(cfg);
 }
 
-export interface ExtensionEquality {
-  operator: string;
-  type: string;
-}
-
-// Key by visible relation first. Two tables can use the same column name
-// with different types, even within a single join.
-type ColumnMap = Map<string, Map<string, ExtensionEquality>>;
-export type ExtensionColumns = ReadonlyMap<
-  string,
-  ReadonlyMap<string, ExtensionEquality>
->;
-
-function quoteIdentifier(name: string) {
-  return '"' + name.replace(/"/g, '""') + '"';
-}
-
 async function getInstalledExtensions(
   pool: Queryable,
   extensions: RuntimeDBExtension[],
-  columns: ColumnMap,
 ): Promise<Map<string, InstalledDBExtension>> {
   if (extensions.length === 0) {
     return new Map();
   }
 
-  type CatalogRow =
-    | {
-        extname: string;
-        extversion: string;
-        install_schema: string;
-        table_name: string | null;
-        column_name: string | null;
-        typname: string | null;
-      }
-    | {
-        extname: null;
-        table_name: string;
-        column_name: null;
-      };
-  const res = await pool.query<CatalogRow>(
+  const res = await pool.query<{
+    extname: string;
+    extversion: string;
+    install_schema: string;
+  }>(
     `
       SELECT
         extname,
         extversion,
-        ns.nspname AS install_schema, col.table_name, col.column_name, col.typname
+        ns.nspname AS install_schema
       FROM pg_catalog.pg_extension ext
       JOIN pg_catalog.pg_namespace ns ON ns.oid = ext.extnamespace
-      LEFT JOIN LATERAL (
-        SELECT c.relname AS table_name, a.attname AS column_name, t.typname
-        FROM pg_catalog.pg_depend d
-        JOIN pg_catalog.pg_type t ON t.oid = d.objid AND t.typnamespace = ns.oid
-        JOIN pg_catalog.pg_operator op ON op.oprnamespace = ns.oid
-          AND op.oprleft = t.oid AND op.oprright = t.oid AND op.oprname = '='
-        JOIN pg_catalog.pg_depend od ON od.objid = op.oid
-          AND od.classid = 'pg_catalog.pg_operator'::regclass AND od.deptype = 'e'
-          AND od.refclassid = d.refclassid AND od.refobjid = d.refobjid
-        JOIN pg_catalog.pg_attribute a ON a.atttypid = t.oid
-          AND a.attnum > 0 AND NOT a.attisdropped
-        JOIN pg_catalog.pg_class c ON c.oid = a.attrelid
-        WHERE d.classid = 'pg_catalog.pg_type'::regclass AND d.deptype = 'e'
-          AND d.refclassid = 'pg_catalog.pg_extension'::regclass AND d.refobjid = ext.oid
-          AND c.relkind IN ('r','p','v','m','f') AND pg_catalog.pg_table_is_visible(c.oid)
-      ) col ON true
       WHERE extname = ANY($1::text[])
-      UNION ALL
-      -- Distinguish ordinary tables from relations created after pool startup.
-      SELECT NULL, NULL, NULL, c.relname, NULL, NULL
-      FROM pg_catalog.pg_class c
-      JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
-      WHERE n.nspname = ANY(pg_catalog.current_schemas(false))
-        AND c.relkind IN ('r','p','v','m','f') AND pg_catalog.pg_table_is_visible(c.oid)
     `,
     [extensions.map((extension) => extension.name)],
   );
 
   const installed = new Map<string, InstalledDBExtension>();
   for (const row of res.rows) {
-    if (row.table_name) {
-      const fields =
-        columns.get(row.table_name) ?? new Map<string, ExtensionEquality>();
-      if (row.column_name && row.typname) {
-        const schema = quoteIdentifier(row.install_schema);
-        fields.set(row.column_name, {
-          operator: `OPERATOR(${schema}.=)`,
-          type: `${schema}.${quoteIdentifier(row.typname)}`,
-        });
-      }
-      columns.set(row.table_name, fields);
-    }
-    if (row.extname === null) {
-      continue;
-    }
     installed.set(row.extname, {
       name: row.extname,
       version: row.extversion,
@@ -344,7 +278,6 @@ export async function initializeExtensions(
   extensions: RuntimeDBExtension[],
   postgresDriver: PostgresDriver = "pg",
 ) {
-  const columns: ColumnMap = new Map();
   const normalizedExtensions = normalizeExtensions(extensions);
   const configuredExtensions = new Map(
     normalizedExtensions.map((extension) => [extension.name, extension]),
@@ -353,7 +286,6 @@ export async function initializeExtensions(
   const installedExtensions = await getInstalledExtensions(
     pool,
     normalizedExtensions,
-    columns,
   );
 
   for (const extension of normalizedExtensions) {
@@ -392,9 +324,8 @@ export async function initializeExtensions(
         )}`,
       );
     }
-    return columns;
+    return;
   }
 
   await initializeRegisteredTypeParsers(pool, configuredExtensions);
-  return columns;
 }

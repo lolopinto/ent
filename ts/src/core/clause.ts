@@ -1,7 +1,7 @@
 import { Data, ID, QueryableDataOptions, SelectDataOptions } from "./base";
 import DB, { Dialect } from "./db";
 import { buildQuery } from "./query_impl";
-import { QueryExpression, QueryScope } from "./query_expression";
+import { QueryExpression } from "./query_expression";
 
 // NOTE: we use ? for sqlite dialect even though it supports $1 like postgres so that it'll be easier to support different dialects down the line
 
@@ -52,47 +52,6 @@ function renderCol<T extends Data, K = keyof T>(
   return col;
 }
 
-function identifier(name: string) {
-  if (/^"(?:[^"]|"")+"$/.test(name)) {
-    return name.slice(1, -1).replace(/""/g, '"');
-  }
-  return /^[a-zA-Z_][a-zA-Z0-9_$]*$/.test(name)
-    ? name.toLowerCase()
-    : undefined;
-}
-
-// Undefined means ordinary SQL. When there is no table context (e.g. a
-// standalone clause) the server must infer equality from the actual column.
-function extensionEquality(col: unknown, alias?: string, scope?: QueryScope) {
-  const columns = DB.getExtensionColumns();
-  if (columns === undefined || typeof col !== "string") {
-    return undefined;
-  }
-  const column = identifier(col);
-  if (!column || !scope || !columns) {
-    return null;
-  }
-  const relation =
-    alias && alias !== (scope.alias ?? scope.tableName)
-      ? scope.join?.find((j) => (j.alias ?? j.tableName) === alias)
-      : scope;
-  const table = relation && identifier(relation.tableName);
-  if (!table || (!alias && scope.join?.length)) {
-    return null;
-  }
-  const fields = columns.get(table);
-  return fields ? fields.get(column) : null;
-}
-
-// record_eq invokes the equality function of each field by type OID, even
-// when its operator is outside search_path. The dead CASE arm supplies the
-// bind parameter's type. Preserve SQL NULL semantics instead of record_eq's
-// null-safe comparison. Table-aware queries use an indexable operator above.
-function unboundEquality(col: string, param: string) {
-  const typed = `(CASE WHEN false THEN ${col} ELSE ${param} END)`;
-  return `(CASE WHEN ${col} IS NOT NULL AND ${typed} IS NOT NULL THEN pg_catalog.record_eq(ROW(${col}), ROW(${param})) END)`;
-}
-
 interface simpleClauseOptions<T extends Data, K = keyof T> {
   handleNull?: Clause<T, K>;
   overrideAlias?: string | null;
@@ -106,29 +65,15 @@ class simpleClause<T extends Data, K = keyof T> implements Clause<T, K> {
     private opts?: simpleClauseOptions<T, K>,
   ) {}
 
-  clause(idx: number, alias?: string, scope?: QueryScope): string {
+  clause(idx: number, alias?: string): string {
     const nullClause = this.nullClause();
     if (nullClause) {
       return nullClause.clause(idx, alias);
     }
     if (DB.getDialect() === Dialect.Postgres) {
-      const col = String(renderCol(this.col, this.opts?.overrideAlias, alias));
-      if (this.op === "=" || this.op === "!=") {
-        const eq = extensionEquality(
-          this.col,
-          this.opts?.overrideAlias === null
-            ? undefined
-            : (this.opts?.overrideAlias ?? alias),
-          scope,
-        );
-        if (eq !== undefined) {
-          const match = eq
-            ? `${col} ${eq.operator} $${idx}::${eq.type}`
-            : unboundEquality(col, `$${idx}`);
-          return this.op === "=" ? match : `NOT (${match})`;
-        }
-      }
-      return `${col} ${this.op} $${idx}`;
+      return `${renderCol(this.col, this.opts?.overrideAlias, alias)} ${
+        this.op
+      } $${idx}`;
     }
     return `${renderCol(this.col, this.opts?.overrideAlias, alias)} ${
       this.op
@@ -483,36 +428,21 @@ export class inClause<T extends Data, K = keyof T> implements Clause<T, K> {
     private overrideAlias?: string | null,
   ) {}
 
-  clause(idx: number, alias?: string, scope?: QueryScope): string {
+  clause(idx: number, alias?: string): string {
     // do a simple = when only one item
     if (this.value.length === 1) {
       if (this.op === "IN") {
         return new simpleClause(this.col, this.value[0], "=", {
           overrideAlias: this.overrideAlias,
-        }).clause(idx, alias, scope);
+        }).clause(idx, alias);
       } else {
         return new simpleClause(this.col, this.value[0], "!=", {
           overrideAlias: this.overrideAlias,
-        }).clause(idx, alias, scope);
+        }).clause(idx, alias);
       }
     }
 
     const postgres = DB.getDialect() === Dialect.Postgres;
-    if (postgres && this.value.length) {
-      const eq = extensionEquality(
-        this.col,
-        this.overrideAlias === null ? undefined : (this.overrideAlias ?? alias),
-        scope,
-      );
-      if (eq !== undefined) {
-        const col = String(renderCol(this.col, this.overrideAlias, alias));
-        const params = this.value.map((_, i) => `$${idx + i}`);
-        const match = eq
-          ? `${col} ${eq.operator} ANY(ARRAY[${params.join(", ")}]::${eq.type}[])`
-          : `(${params.map((p) => unboundEquality(col, p)).join(" OR ")})`;
-        return this.op === "IN" ? match : `NOT (${match})`;
-      }
-    }
     const postgresValuesList =
       postgres &&
       this.value.length >= inClause.getPostgresInClauseValuesThreshold();
@@ -597,10 +527,10 @@ class compositeClause<T extends Data, K = keyof T> implements Clause<T, K> {
     this.compositeOp = this.sep;
   }
 
-  clause(idx: number, alias?: string, scope?: QueryScope): string {
+  clause(idx: number, alias?: string): string {
     let clauses: string[] = [];
     for (const clause of this.clauses) {
-      let cls = clause.clause(idx, alias, scope);
+      let cls = clause.clause(idx, alias);
       // if composite clause and a different op, add parens so that we enforce order of precedence
       if (clause.compositeOp && clause.compositeOp !== this.sep) {
         cls = `(${cls})`;
@@ -885,6 +815,47 @@ export function Eq<T extends Data, K = keyof T>(
     handleNull: new isNullClause(col, overrideAlias),
     overrideAlias,
   });
+}
+
+// Extension operators can live outside the application's search_path.
+// PostgreSQL infers the bound value's type from the column on the left.
+function extensionEqualityOperator(extension: string) {
+  const schema = DB.getExtensionSchema(extension);
+  if (!schema || schema.includes("\0")) {
+    throw new Error(
+      `Configure ${extension}.installSchema in ent.config.ts and call loadConfig before building extension comparisons`,
+    );
+  }
+  return `OPERATOR("${schema.replace(/"/g, '""')}".=)`;
+}
+
+export function ExtensionEq<T extends Data, K = keyof T>(
+  col: K,
+  value: any,
+  extension: string,
+  overrideAlias?: string | null,
+): Clause<T, K> {
+  return new simpleClause(col, value, extensionEqualityOperator(extension), {
+    handleNull: new isNullClause(col, overrideAlias),
+    overrideAlias,
+  });
+}
+
+export function ExtensionNotEq<T extends Data, K = keyof T>(
+  col: K,
+  value: any,
+  extension: string,
+  overrideAlias?: string | null,
+): Clause<T, K> {
+  // Some types, including PostGIS geography, only provide equality.
+  const eq = ExtensionEq<T, K>(col, value, extension, overrideAlias);
+  return {
+    clause: (idx, alias) => `NOT (${eq.clause(idx, alias)})`,
+    columns: () => eq.columns(),
+    values: () => eq.values(),
+    logValues: () => eq.logValues(),
+    instanceKey: () => `NOT (${eq.instanceKey()})`,
+  };
 }
 
 export function StartsWith<T extends Data, K = keyof T>(

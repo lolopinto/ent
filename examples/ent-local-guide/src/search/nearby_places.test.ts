@@ -6,15 +6,11 @@ jest.mock("@snowtop/ent", () => {
   };
 });
 
-import { buildQueryData, loadRows, query } from "@snowtop/ent";
+import { buildQueryData, loadRows } from "@snowtop/ent";
 import { geoPoint } from "@snowtop/ent-postgis";
 import config from "src/ent.config";
 import { nearbyPlaces } from "src/search/nearby_places";
 import { Place } from "src/ent/place";
-
-function categoryFilter() {
-  return query.Eq("category", "coffee").clause(2, undefined, { tableName: "places" });
-}
 
 describe("local guide nearby search", () => {
   test("declares postgis in ent.config.ts", () => {
@@ -39,7 +35,7 @@ describe("local guide nearby search", () => {
     );
 
     expect(queryData.query).toBe(
-      "SELECT id, name, slug, category, description, \"public\".ST_Distance(location, \"public\".ST_GeogFromText($1)) AS distance_meters FROM places WHERE " + categoryFilter() + " AND \"public\".ST_DWithin(location, \"public\".ST_GeogFromText($3), $4) ORDER BY \"public\".ST_Distance(location, \"public\".ST_GeogFromText($5)) ASC LIMIT 5",
+      "SELECT id, name, slug, category, description, \"public\".ST_Distance(location, \"public\".ST_GeogFromText($1)) AS distance_meters FROM places WHERE category = $2 AND \"public\".ST_DWithin(location, \"public\".ST_GeogFromText($3), $4) ORDER BY \"public\".ST_Distance(location, \"public\".ST_GeogFromText($5)) ASC LIMIT 5",
     );
     expect(queryData.values).toEqual([
       "SRID=4326;POINT(-122.40061 37.7875)",
@@ -82,7 +78,7 @@ describe("local guide nearby search", () => {
     ]);
     expect(mockedLoadRows).toHaveBeenCalledTimes(1);
     expect(buildQueryData(mockedLoadRows.mock.calls[0][0]).query).toBe(
-      "SELECT id, name, slug, category, description, \"public\".ST_Distance(location, \"public\".ST_GeogFromText($1)) AS distance_meters FROM places WHERE " + categoryFilter() + " AND \"public\".ST_DWithin(location, \"public\".ST_GeogFromText($3), $4) ORDER BY \"public\".ST_Distance(location, \"public\".ST_GeogFromText($5)) ASC LIMIT 1",
+      "SELECT id, name, slug, category, description, \"public\".ST_Distance(location, \"public\".ST_GeogFromText($1)) AS distance_meters FROM places WHERE category = $2 AND \"public\".ST_DWithin(location, \"public\".ST_GeogFromText($3), $4) ORDER BY \"public\".ST_Distance(location, \"public\".ST_GeogFromText($5)) ASC LIMIT 1",
     );
   });
 });

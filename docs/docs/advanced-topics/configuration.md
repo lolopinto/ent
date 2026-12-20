@@ -323,20 +323,49 @@ after changing the installation and rebuilding the application.
 
 ### Equality on extension columns
 
-For declared extensions, Ent checks PostgreSQL’s catalog when the pool opens.
-It identifies visible columns whose type and matching equality operator belong
-to the extension. `query.Eq`, `query.NotEq` and membership filters use the
-qualified operator for these columns. A `citext` column can compare
-case-insensitively while a `text` column with the same name on another table
-keeps ordinary text equality. Extension schemas stay off the branch search path.
+Ordinary filters such as `query.Eq`, `query.NotEq` and `query.TextIn` emit
+ordinary SQL. They do not discover column types. When an extension schema is
+outside `search_path`, PostgreSQL may reject a bare operator or choose different
+semantics. For example, `email = $1` can miss a `citext` row whose casing differs
+from the input.
 
-Prefer `loadRow` or `loadRows` for indexed lookups. They wait for the pool’s
-column metadata before rendering the first query. When you render SQL before
-connecting or call `clause()` without a table, Ent asks PostgreSQL to compare
-typed records. This keeps the comparison independent of `search_path` but may
-prevent an index lookup. Restart application pools after migrations that change
-column types. Handwritten SQL must qualify extension operators explicitly,
-for example `email OPERATOR("addons".=) $1`.
+For handwritten filters, use the extension’s query helpers. For scalar types
+that provide `=` in their installation schema, use `query.ExtensionEq` or
+`query.ExtensionNotEq`. Pass the declared extension name as the third argument.
+Ent reads `installSchema` from the config you registered at startup. For example,
+with `citext` installed in `addons`, the first predicate below emits
+`email OPERATOR("addons".=) $1`.
+
+```ts
+const emailMatch = query.ExtensionEq("email", input, "citext");
+const otherEmail = query.ExtensionNotEq("email", input, "citext");
+const eitherEmail = query.Or(
+  emailMatch,
+  query.ExtensionEq("email", alternate, "citext"),
+);
+```
+
+These helpers bind the value as supplied. Use the representation accepted by
+the column type. For spatial or similarity searches, continue using helpers
+such as `dWithin` and `nearestNeighbor`. A `pg_trgm` index on an ordinary
+`text` column does not change that column’s equality semantics.
+
+**Generated unique lookups.** Declare both `postgresType` and `dbExtension`
+on the field’s type and regenerate the application. For example, given a
+`citext` entry in `ent.config.ts`, a string field can declare its type this way.
+
+```ts
+const email = StringType({ unique: true });
+email.type.postgresType = "citext";
+email.type.dbExtension = "citext";
+```
+
+For a `User` schema with that field, `User.loadFromEmail(viewer, input)`,
+`loadIdFromEmail` and `loadRawDataFromEmail` use the qualified equality operator.
+The same applies when an insert conflicts on that unique field and Ent must
+reload the existing row. Batched loaders preserve input order and can return
+the same stored row for two spellings of an email. PostgreSQL decides which
+keys match. Ent does not lowercase inputs or change the connection’s search path.
 
 ### Comparing PostgreSQL extension types
 
@@ -404,7 +433,10 @@ operations and restrict the branch role's privileges.
 1. Upgrade the Ent runtime, extension packages, `tsent` and `auto_schema` together,
    including CI and container pins. Remove `runtimeSchemas`. Imports and configured
    extensions no longer set a startup path. Audit pool options, role defaults,
-   raw SQL, triggers and functions that relied on the old path.
+   raw SQL, triggers and functions that relied on the old path. Review
+   handwritten equality and membership filters on extension columns and use
+   [explicit extension helpers](#equality-on-extension-columns). Regenerate
+   unique loaders before running with an isolated search path.
 2. Check each database before generating. Use the actual namespace for
    `installSchema`, including `public`, whenever an extension provides a generated
    type or operator class. Add `dbExtension` to custom field and index metadata.

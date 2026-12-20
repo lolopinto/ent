@@ -5,9 +5,14 @@ import {
   TimestamptzType,
 } from "@snowtop/ent/schema";
 
+const handle = StringType({ unique: true, storageKey: "document_handle" });
+handle.type.postgresType = "citext";
+handle.type.dbExtension = "citext";
+
 const SearchDocumentSchema = new EntSchema({
   tableName: "matrix_pg_search_documents",
   fields: {
+    handle,
     title: StringType(),
     body: StringType({
       nullable: true,

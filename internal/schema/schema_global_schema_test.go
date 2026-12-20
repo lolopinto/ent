@@ -261,7 +261,19 @@ func TestFieldWithDeclaredDBExtension(t *testing.T) {
 	require.NotNil(t, field)
 	assert.Equal(t, `auto_schema.schema_item.CustomSQLAlchemyType("point")`, field.GetDbTypeForField())
 	assert.Equal(t, "postgis", field.GetDBExtension())
+	assert.Empty(t, schema.LoaderExtensions(location.NodeData))
+	key := inputSchema.Nodes["Location"].Fields[1]
+	key.Unique = true
+	key.StorageKey = "point_key"
+	schema, err = parseFromInputSchema(inputSchema, base.TypeScript)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{"point_key": "postgis"}, schema.LoaderExtensions(schema.Nodes["Location"].NodeData))
+	key.Type.PostgresType = "point[]"
+	schema, err = parseFromInputSchema(inputSchema, base.TypeScript)
+	require.NoError(t, err)
+	assert.Empty(t, schema.LoaderExtensions(schema.Nodes["Location"].NodeData))
 }
+
 func TestDBExtensions(t *testing.T) {
 	inputSchema := &input.Schema{
 		Nodes: map[string]*input.Node{

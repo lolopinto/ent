@@ -14,11 +14,7 @@ import {
   isDevSchemaEnabled,
   resolveDevSchema,
 } from "./dev_schema";
-import {
-  type ExtensionColumns,
-  initializeExtensions,
-  resolveExtensions,
-} from "./extensions";
+import { initializeExtensions, resolveExtensions } from "./extensions";
 
 export interface Database extends PoolConfig {
   database?: string;
@@ -455,8 +451,6 @@ export default class DB {
   private static configuredExtensions: RuntimeDBExtension[] = [];
 
   private q: Connection;
-  private extensionColumns?: ExtensionColumns;
-  private extensionReady?: Promise<void>;
   private constructor(public db: DatabaseInfo) {
     const devSchemaEnabled = isDevSchemaEnabled(db.devSchema);
     if (devSchemaEnabled && db.dialect === Dialect.SQLite) {
@@ -475,19 +469,6 @@ export default class DB {
       const postgresDriver = normalizePostgresDriver(db.postgresDriver);
       db.runtime = normalizeRuntimeMode(db.runtime);
       db.postgresDriver = postgresDriver;
-
-      const initExtensions = (
-        pool: Parameters<typeof initializeExtensions>[0],
-      ) => {
-        this.extensionReady = initializeExtensions(
-          pool,
-          extensions,
-          postgresDriver,
-        ).then((columns) => {
-          this.extensionColumns = columns;
-        });
-        return this.extensionReady;
-      };
 
       const schemaName = resolvedDevSchema.schemaName;
 
@@ -509,7 +490,9 @@ export default class DB {
             ),
           );
         }
-        readyTasks.push(initExtensions(queryable));
+        readyTasks.push(
+          initializeExtensions(queryable, extensions, postgresDriver),
+        );
         const ready =
           readyTasks.length > 0
             ? Promise.all(readyTasks).then(() => undefined)
@@ -535,7 +518,7 @@ export default class DB {
             ),
           );
         }
-        readyTasks.push(initExtensions(pool));
+        readyTasks.push(initializeExtensions(pool, extensions, postgresDriver));
         const ready =
           readyTasks.length > 0
             ? Promise.all(readyTasks).then(() => undefined)
@@ -610,24 +593,7 @@ export default class DB {
     const extensions = DB.instance
       ? DB.instance.db.extensions
       : DB.configuredExtensions;
-    return extensions?.find((extension) => extension.name === name)
-      ?.installSchema;
-  }
-
-  static getExtensionColumns() {
-    const db = DB.instance;
-    const extensions = db ? db.db.extensions : DB.configuredExtensions;
-    if (!extensions?.length) {
-      return undefined;
-    }
-    // A standalone expression can render before the first connection.
-    return db?.extensionColumns ?? null;
-  }
-
-  static getExtensionReady() {
-    return DB.getExtensionColumns() === null
-      ? DB.getInstance().extensionReady
-      : undefined;
+    return extensions?.find((extension) => extension.name === name)?.installSchema;
   }
 
   static getDialect(): Dialect {
