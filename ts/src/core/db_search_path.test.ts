@@ -1,6 +1,7 @@
 import { Client } from "pg";
 import { PostgresTestDatabase } from "../testutils/db/postgres_test_database";
 import DB from "./db";
+import { clearExtensionRuntimes, registerExtensionRuntime } from "./extensions";
 
 // Jest runs this with node-postgres. CI also runs the same assertions under Bun.
 const driver = "Bun" in globalThis ? "bun" : "pg";
@@ -21,6 +22,15 @@ beforeAll(async () => {
   await client.connect();
   await client.query("CREATE SCHEMA ent_feature");
   await client.query("CREATE TABLE public.public_only (id int)");
+  await client.query("CREATE SCHEMA tenant_a");
+  await client.query('CREATE SCHEMA "shared extensions"');
+  await client.query("CREATE EXTENSION hstore");
+  await client.query(
+    "CREATE TABLE tenant_a.records (source text DEFAULT 'tenant_a')",
+  );
+  await client.query(
+    "CREATE TABLE public.records (source text DEFAULT 'public')",
+  );
 });
 
 afterAll(async () => {
@@ -35,14 +45,22 @@ afterAll(async () => {
   await database.close();
 });
 
+function databaseURL() {
+  const { user, password, host, port } = database.connection;
+  const url = new URL(`postgres://${host}:${port}/${database.name}`);
+  url.username = user;
+  url.password = password;
+  return url;
+}
+
 test.each([false, true])(
   "dev search path on every " + driver + " connection with includePublic=%s",
   async (includePublic) => {
-    const { user, password, host, port } = database.connection;
-    const url = new URL(`postgres://${host}:${port}/${database.name}`);
-    url.username = user;
-    url.password = password;
+    const url = databaseURL();
     url.searchParams.set("application_name", "ent_test");
+    if (driver === "bun") {
+      url.searchParams.set("search_path", "public");
+    }
     url.searchParams.set(
       "options",
       "-c statement_timeout=2500 -c search_path=public",
@@ -81,3 +99,74 @@ test.each([false, true])(
     }
   },
 );
+
+describe("production search path", () => {
+  const previousEnv = process.env.NODE_ENV;
+  beforeEach(() => {
+    process.env.NODE_ENV = "production";
+  });
+  afterEach(() => {
+    clearExtensionRuntimes();
+    if (previousEnv === undefined) {
+      delete process.env.NODE_ENV;
+    } else {
+      process.env.NODE_ENV = previousEnv;
+    }
+  });
+
+  test.each(["none", "configured", "registered"])(
+    "respects the tenant URL with %s extensions on " + driver,
+    async (extensions) => {
+      if (extensions === "registered") {
+        // Importing pgvector registers this default without explicit config.
+        registerExtensionRuntime({
+          name: "vector",
+          runtimeSchemas: ["public"],
+        });
+      }
+      const url = databaseURL();
+      url.searchParams.set(
+        "options",
+        "-c statement_timeout=2500 -c search_path=tenant_a",
+      );
+      DB.initDB({
+        runtime: driver === "bun" ? "bun" : "node",
+        postgresDriver: driver,
+        connectionString: url.toString(),
+        cfg: { options: "-c search_path=public" },
+        devSchema: { enabled: true, schemaName: "ent_feature" },
+        extensions:
+          extensions === "configured"
+            ? [{ name: "hstore", runtimeSchemas: ["public"] }]
+            : [],
+      });
+      const db = DB.getInstance();
+      database.trackRuntimeDB(db);
+      const { rows } = await db
+        .getPool()
+        .query(
+          "INSERT INTO records DEFAULT VALUES RETURNING source, current_setting('statement_timeout') AS timeout",
+        );
+      expect(rows).toEqual([{ source: "tenant_a", timeout: "2500ms" }]);
+    },
+  );
+
+  test.each([
+    [undefined, '"shared extensions",public'],
+    ["--search_path=tenant_a", "tenant_a"],
+  ])("extension defaults with pool options %s", async (options, expected) => {
+    const url = databaseURL();
+    url.searchParams.set("options", "-c statement_timeout=2500");
+    DB.initDB({
+      runtime: driver === "bun" ? "bun" : "node",
+      postgresDriver: driver,
+      connectionString: url.toString(),
+      cfg: { options },
+      extensions: [{ name: "hstore", runtimeSchemas: ['"shared extensions"'] }],
+    });
+    const db = DB.getInstance();
+    database.trackRuntimeDB(db);
+    const { rows } = await db.getPool().query("SHOW search_path");
+    expect(rows[0].search_path).toBe(expected);
+  });
+});

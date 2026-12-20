@@ -52,7 +52,7 @@ interface BunSQLConfig {
   password?: string;
   max?: number;
   tls?: boolean | Record<string, any>;
-  connection?: { search_path: string };
+  connection?: { search_path: string } | { options: string };
 }
 
 interface BunSQLResult extends Array<QueryResultRow> {
@@ -278,12 +278,16 @@ function getBunSQLConstructor(): BunSQLConstructor {
   return SQL;
 }
 
-function withPgSearchPath(config: PoolConfig, searchPath: string): PoolConfig {
-  const result = { ...config };
+function withPgSearchPath(
+  config: PoolConfig,
+  searchPath: string,
+  enforceDevSchema: boolean,
+) {
   const options = [config.options];
   const url = config.connectionString;
-  // pg parses the URL *after* the pool configuration. Extract its options
-  // first so they cannot replace our path. Leave credentials and host intact.
+  let connectionString = url;
+  // Merge URL and pool options before handing them to either driver. Otherwise
+  // pg discards the pool options and Bun discards the URL options.
   if (url && url.includes("?")) {
     const start = url.indexOf("?");
     const end = url.indexOf("#", start);
@@ -293,23 +297,46 @@ function withPgSearchPath(config: PoolConfig, searchPath: string): PoolConfig {
     if (params.has("options")) {
       options.push(...params.getAll("options"));
       params.delete("options");
-      result.connectionString =
+      connectionString =
         url.slice(0, start) +
         (params.size ? `?${params}` : "") +
         (end < 0 ? "" : url.slice(end));
     }
   }
-  options.push(`-c search_path=${searchPath}`);
-  result.options = options.filter(Boolean).join(" ");
-  return result;
+  // PostgreSQL applies -c settings in order. Extension paths are defaults,
+  // while an active dev schema must take precedence over application options.
+  // PostgreSQL splits startup options on whitespace even inside SQL quotes.
+  const escapedPath = searchPath.replace(/[\\\s]/g, "\\$&");
+  const path = `-c search_path=${escapedPath}`;
+  if (enforceDevSchema) {
+    options.push(path);
+  } else {
+    options.unshift(path);
+  }
+  return {
+    ...config,
+    connectionString,
+    options: options.filter(Boolean).join(" "),
+  };
 }
 
 function createBunSQLConfig(
   config: PoolConfig,
-  searchPath?: string,
+  searchPath: string | undefined,
+  enforceDevSchema: boolean,
 ): BunSQLConfig {
-  const cfg = config as Database;
   const bunConfig: BunSQLConfig = {};
+  if (searchPath) {
+    if (enforceDevSchema) {
+      // This startup parameter also overrides a direct search_path in a Bun URL.
+      bunConfig.connection = { search_path: searchPath };
+    } else {
+      const merged = withPgSearchPath(config, searchPath, false);
+      bunConfig.connection = { options: merged.options };
+      config = merged;
+    }
+  }
+  const cfg = config as Database;
 
   if (config.connectionString) {
     bunConfig.url = config.connectionString;
@@ -351,12 +378,6 @@ function createBunSQLConfig(
     bunConfig.tls = cfg.sslmode !== "disable";
   } else if (config.ssl !== undefined) {
     bunConfig.tls = config.ssl as boolean | Record<string, any>;
-  }
-
-  if (searchPath) {
-    // Bun's onconnect receives an error, not a client. Apply the path during
-    // startup so even the first query on every pooled connection is isolated.
-    bunConfig.connection = { search_path: searchPath };
   }
 
   return bunConfig;
@@ -457,14 +478,13 @@ export default class DB {
       db.runtime = normalizeRuntimeMode(db.runtime);
       db.postgresDriver = postgresDriver;
 
-      if (postgresDriver === "pg" && searchPath) {
-        db.config = withPgSearchPath(db.config, searchPath);
-      }
       const schemaName = resolvedDevSchema.schemaName;
 
       if (postgresDriver === "bun") {
         const SQL = getBunSQLConstructor();
-        const sql = new SQL(createBunSQLConfig(db.config, searchPath));
+        const sql = new SQL(
+          createBunSQLConfig(db.config, searchPath, resolvedDevSchema.enabled),
+        );
         const queryable = createBunQueryable(sql);
         const readyTasks: Promise<void>[] = [];
         if (resolvedDevSchema.enabled && schemaName) {
@@ -490,6 +510,13 @@ export default class DB {
         }
         this.q = new BunPostgres(sql, ready);
       } else {
+        if (searchPath) {
+          db.config = withPgSearchPath(
+            db.config,
+            searchPath,
+            resolvedDevSchema.enabled,
+          );
+        }
         const pool = new Pool(db.config);
         const readyTasks: Promise<void>[] = [];
         if (resolvedDevSchema.enabled && schemaName) {
