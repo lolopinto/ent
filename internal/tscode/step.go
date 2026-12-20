@@ -1034,7 +1034,7 @@ func writeTypesFile(processor *codegen.Processor, nodeData []*enum.Data, edgeDat
 		TemplateName: "types.tmpl",
 		PathToFile:   filePath,
 		TsImports:    imps,
-		FuncMap:      imps.FuncMap(),
+		FuncMap:      getBaseFuncs(processor.Schema, imps),
 	})
 }
 
@@ -1258,35 +1258,77 @@ func getBuilderFuncs(imps *tsimport.Imports) template.FuncMap {
 	return m
 }
 
+func fieldReadOptions(f *field.Field, cfg codegenapi.Config) string {
+	t := f.GetTSFieldType(cfg)
+	var options []string
+	if enttype.IsNullable(t) {
+		options = append(options, "nullable: true")
+	}
+	var elem enttype.TSType
+	switch list := t.(type) {
+	case *enttype.ArrayListType:
+		elem = list.ElemType
+	case *enttype.NullableArrayListType:
+		elem = list.ElemType
+	}
+	if elem != nil {
+		options = append(options, fmt.Sprintf("nullableContents: %t", enttype.IsNullable(elem)))
+	}
+	return "{" + strings.Join(options, ", ") + "}"
+}
+
 func getBaseFuncs(s *schema.Schema, imps *tsimport.Imports) template.FuncMap {
 	m := imps.FuncMap()
-	m["callAndConvertFunc"] = func(f *field.Field, cfg codegenapi.Config, val string) (string, error) {
-		convs := enttype.ConvertFuncs(f.GetTSFieldType(cfg), s)
-		convs = append(convs, enttype.PostgresConvertFuncs(f.GetTSFieldType(cfg))...)
-		convImp := f.GetConvertImport(cfg, s)
-		if convImp != nil {
-			convs = append(convs, convImp.Import)
+	m["fieldReadOptions"] = fieldReadOptions
+	// JSON fields are already decoded by the enclosing converter. Only restore
+	// values whose in-memory representation differs from JSON.
+	m["jsonDecoder"] = func(f *field.Field, cfg codegenapi.Config) string {
+		if f.HasConvertFunction(cfg, s) {
+			return fmt.Sprintf(", value => %s(value, mode)", f.GetConvertMethod(cfg))
 		}
-		ret := val
+		t := f.GetTSFieldType(cfg)
+		switch v := t.(type) {
+		case *enttype.ArrayListType:
+			t = v.ElemType
+		case *enttype.NullableArrayListType:
+			t = v.ElemType
+		}
+		switch t.(type) {
+		case *enttype.TimestampType, *enttype.NullableTimestampType, *enttype.TimestamptzType, *enttype.NullableTimestamptzType:
+			if enttype.IsListType(f.GetTSFieldType(cfg)) {
+				return ", entConvert.convertDateList"
+			}
+			return ", entConvert.convertDate"
+		}
+		return ""
+	}
+	m["callAndConvertFunc"] = func(f *field.Field, cfg codegenapi.Config, val, mode string) (string, error) {
+		if _, err := imps.Use("readField"); err != nil {
+			return "", err
+		}
+		t := f.GetTSFieldType(cfg)
+		convs := append(enttype.ConvertFuncs(t, s), enttype.PostgresConvertFuncs(t)...)
+		converted := "value"
 		for _, conv := range convs {
 			if conv == "" {
 				continue
 			}
-
-			// could be BigInt which isn't reserved
-			_, err := imps.UseMaybe(conv)
-			if err != nil {
+			if _, err := imps.UseMaybe(conv); err != nil {
 				return "", err
 			}
-
-			ret = fmt.Sprintf("%s(%s)", conv, ret)
+			converted = fmt.Sprintf("%s(%s)", conv, converted)
 		}
-
-		// Create privacy sees a partial row before triggers and database defaults.
-		// Neither omitted fields nor explicit nulls have a value to decode.
-		if ret != val {
-			ret = fmt.Sprintf("%s == null ? %s : %s", val, val, ret)
+		if imp := f.GetConvertImport(cfg, s); imp != nil {
+			if _, err := imps.Use(imp.Import); err != nil {
+				return "", err
+			}
+			converted = fmt.Sprintf("%s(%s, %s)", imp.Import, converted, mode)
 		}
+		decoder := ""
+		if converted != "value" {
+			decoder = ", value => " + converted
+		}
+		ret := fmt.Sprintf("readField(%s, %q, %s, %s%s)", val, f.GetDbColName(), mode, fieldReadOptions(f, cfg), decoder)
 		// User converters still receive explicit nulls, but never missing fields.
 		if user := f.GetUserConvert(); user != nil && user.Function != "" {
 			if _, err := imps.UseMaybe(user.Function); err != nil {

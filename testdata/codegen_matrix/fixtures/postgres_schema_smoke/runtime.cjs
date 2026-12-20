@@ -72,7 +72,31 @@ async function run() {
     assert.deepEqual(copy.prefs, prefs);
   }
 
-  // This row predates the required author field on revisions.
+  const lookup = { externalId: "doc-1" };
+  const keyed = await Create.create(viewer, {
+    ...fields,
+    title: "keyed",
+    lookup,
+  }).saveX();
+  assert.equal(
+    (await SearchDocument.loadFromLookup(viewer, lookup)).id,
+    keyed.id,
+  );
+  assert.equal(
+    (await SearchDocument.loadFromLookupX(viewer, lookup)).id,
+    keyed.id,
+  );
+  assert.equal(await SearchDocument.loadIdFromLookup(lookup), keyed.id);
+  assert.equal(
+    (await SearchDocument.loadRawDataFromLookup(lookup)).id,
+    keyed.id,
+  );
+  assert.equal(
+    await SearchDocument.loadFromLookup(new LoggedOutViewer(), lookup),
+    null,
+  );
+
+  // Older revisions omit the optional author.
   await db.getPool().query(
     `UPDATE matrix_pg_search_documents SET
        review_dates = ARRAY[DATE '2026-02-13', NULL, DATE '2026-02-15'],
@@ -86,6 +110,43 @@ async function run() {
     theme: "light",
     history: [{ title: "original" }],
   });
+
+  // Exercise the generated field resolvers on the same row we just hydrated.
+  const {
+    GraphQLSchema,
+    GraphQLObjectType,
+    graphql: execute,
+  } = require("graphql");
+  const readSchema = new GraphQLSchema({
+    query: new GraphQLObjectType({
+      name: "ReadExisting",
+      fields: {
+        document: {
+          type: schema.getType("SearchDocument"),
+          resolve: () => older,
+        },
+      },
+    }),
+  });
+  const read = await execute({
+    schema: readSchema,
+    source:
+      "{ document { reviewDates prefs { history { title author { fullName } } } } }",
+    contextValue: { getViewer: () => viewer },
+  });
+  assert.ifError(read.errors?.[0]);
+  assert.deepEqual(JSON.parse(JSON.stringify(read.data.document)), {
+    reviewDates: ["2026-02-13", null, "2026-02-15"],
+    prefs: { history: [{ title: "original", author: null }] },
+  });
+
+  await db.getPool().query(
+    `UPDATE matrix_pg_search_documents SET
+       prefs = '{"theme":"light","history":[{"title":"invalid","author":{}}]}'::jsonb
+       WHERE id = $1`,
+    [defaulted.id],
+  );
+  await assert.rejects(SearchDocument.loadX(viewer, defaulted.id), /full_name/);
 
   const create = (title) => Create.create(viewer, { ...fields, title });
   const first = await create("one").saveX();

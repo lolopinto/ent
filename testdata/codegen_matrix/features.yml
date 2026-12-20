@@ -500,7 +500,7 @@ features:
     mode: representative
     rationale: Integer enum generation has separate conversion and GraphQL paths.
   - id: field.list
-    owns: [input.DBType.List, input.FieldType.ListElemType]
+    owns: [input.DBType.List, input.FieldType.ListElemType, input.FieldType.NullableContents]
     mode: representative
     rationale: List wrapper generation is shared; interesting list+edge interactions are explicit.
   - id: field.bytea

@@ -16,8 +16,15 @@ const SearchDocumentSchema = new EntSchema({
   fields: {
     title: StringType({ unique: true }),
     publishedOn: DateType({ serverDefault: new Date("2024-01-02T12:00:00Z") }),
-    reviewDates: DateListType({ nullable: true }),
+    reviewDates: DateListType({ nullable: true, nullableContents: true }),
     ranks: IntegerListType({ serverDefault: [] }),
+    lookup: StructType({
+      tsType: "DocumentLookup",
+      storageKey: "lookup_key",
+      nullable: true,
+      unique: true,
+      fields: { externalId: StringType() },
+    }),
     prefs: StructType({
       tsType: "DocumentPrefs",
       serverDefault: { theme: "light" },
@@ -36,6 +43,7 @@ const SearchDocumentSchema = new EntSchema({
             title: StringType(),
             author: StructType({
               tsType: "RevisionAuthor",
+              nullable: true,
               fields: { fullName: StringType() },
             }),
           },

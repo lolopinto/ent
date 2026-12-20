@@ -565,3 +565,13 @@ func TestNodeDefaultActionPrivacyChange(t *testing.T) {
 	require.False(t, NodeEqual(after, before))
 	require.True(t, NodeEqual(after, marshallAndUnmarshallNode(t, after)))
 }
+
+func TestNullableListContents(t *testing.T) {
+	var field Field
+	require.NoError(t, json.Unmarshal([]byte(`{"name":"days","nullable":true,"type":{"dbType":"List","listElemType":{"dbType":"Date"},"nullableContents":true}}`), &field))
+	typ, err := field.GetEntType("Reminder")
+	require.NoError(t, err)
+	require.Equal(t, "(string | null)[] | null", typ.GetTSType())
+	require.Equal(t, "[Date]", typ.GetGraphQLType())
+	require.False(t, fieldTypeEqual(field.Type, &FieldType{DBType: List, ListElemType: &FieldType{DBType: Date}}))
+}

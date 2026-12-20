@@ -1,7 +1,7 @@
 import * as clause from "./clause";
 import { ObjectLoaderFactory } from "./loaders";
 import { OrderBy } from "./query_impl";
-import { QueryExpression } from "./query_expression";
+import type { JSONStorage, QueryExpression } from "./query_expression";
 
 // Loader is the primitive data fetching abstraction in the framework
 // implementation details up to each instance
@@ -148,11 +148,23 @@ export declare type Data = {
   [key: string]: any;
 };
 
+// Creation policies run before triggers and database defaults have filled the row.
+export type EntReadMode = "load" | "createPrivacy";
+export type PrivacyEnt<T extends Ent> = {
+  [K in keyof T]:
+    | T[K]
+    | (K extends "viewer" | "nodeType"
+        ? never
+        : T[K] extends (...args: any[]) => unknown
+          ? never
+          : null | undefined);
+};
+
 export interface EntConstructor<
   TEnt extends Ent,
   TViewer extends Viewer = Viewer,
 > {
-  new (viewer: TViewer, data: Data): TEnt;
+  new (viewer: TViewer, data: Data, mode?: EntReadMode): TEnt;
 }
 
 export type ID = string | number;
@@ -254,7 +266,7 @@ export interface CreateRowOptions extends DataOptions {
   fields: Data;
   fieldsToLog?: Data;
   // Formatted JSON is serialized text. Preserve its storage type until binding.
-  jsonColumns?: ReadonlyMap<string, "json" | "jsonb">;
+  jsonColumns?: ReadonlyMap<string, JSONStorage>;
   onConflict?: OnConflictOptions;
 }
 

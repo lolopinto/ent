@@ -12,11 +12,13 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 ### Added
 
 - Fetch applications can use `buildFetchContext` and `createGraphQLFetchHandler` for GraphQL JSON requests. Bun now opens SQLite databases with `bun:sqlite` and matches Node’s foreign key enforcement and read and write counts. The SQLite test helper exposes the shared driver interface (#2070).
+- Scalar lists can declare `nullableContents: true` independently of column nullability in TypeScript and GraphQL (#2068).
 - PostgreSQL runtimes now read extension locations from `src/schema/.ent/extensions.json`. Declare `installSchema` once in the global schema and ship the generated file with the app. Explicit runtime `extensions` override that file (#2066).
 - PostgreSQL projects can mark database-wide revisions in `database_revisions.json`. Branches verify the owner's history and optional shared tables and columns before skipping those revisions in both directions (#2066).
 
 ### Changed
 
+- Creation privacy exposes a partial preview. Regenerated entities reject missing required fields and nulls in required list elements on load. Backfill historical JSON or declare optional keys before running `tsent codegen --write-all` (#2068).
 - Environment settings override YAML runtime targets for generation and startup. PostgreSQL field conversions work with either driver, pg parsers are pool-local and unsupported native parser and query timeout settings now fail explicitly. `getSQLState` reads driver errors and transaction cleanup preserves the original failure (#2068).
 - **Breaking for PostgreSQL extensions** — remove `runtimeSchemas` and declare `installSchema` for generated extension types and operator classes. Upgrade runtime, companion packages and migration tools together. Regenerate with `tsent codegen --write-all` and review the diff. See the [upgrade guide](docs/docs/advanced-topics/configuration.md#upgrading-existing-postgresql-projects) (#2066).
 - **Breaking for dev schemas** — provision shared extensions at database scope. Branch migrations validate installations and ignore `includePublic`. Branch downgrades retain revision files. Reserve `public` for database setup and disable dev schemas for squash, revision editing and offline migration ranges (#2066).
@@ -35,7 +37,7 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 ### Fixed
 
 - Generated entities preserve omitted fields and explicit nulls during create privacy checks and nested JSON reads. Nullable nested structs and lists can be saved again (#2068).
-- PostgreSQL actions preserve JSON and struct values on Bun SQL, including JSONB upserts. Connections honor explicit URL targets, dev schema isolation and session timeouts (#2067).
+- PostgreSQL actions preserve JSON and struct values on Bun SQL, including JSONB upserts. Cached lookups distinguish JSON documents and generated unique struct lookups honor field formatting. Connections honor explicit URL targets, dev schema isolation and session timeouts (#2067).
 - Preserve Ent-managed extension provisioning in squashed PostgreSQL history. Reject partial or unknown canonical revision IDs before branch replay (#2066).
 - Compare extension types using PostgreSQL's type identity and modifiers, including alternate spellings and vector dimensions. Validate extension declarations for derived and extra edge fields before generating SQL (#2066).
 - Keep PostgreSQL migration history and unqualified DDL in the branch schema. Exclude Ent's registry from comparisons. Resolve structured extension types and index operator classes during online branch replay, including after a schema move (#2066).

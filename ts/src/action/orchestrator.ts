@@ -4,6 +4,7 @@ import {
   Ent,
   Viewer,
   LoadEntOptions,
+  PrivacyEnt,
   PrivacyError,
   PrivacyPolicy,
   CreateRowOptions,
@@ -14,9 +15,9 @@ import {
   parameterizedQueryOptions,
   loadEdgeData,
 } from "../core/ent";
+import { jsonStorage, type JSONStorage } from "../core/query_expression";
 import {
   getFields,
-  DBType,
   SchemaInputType,
   Field,
   getTransformedUpdateOp,
@@ -272,7 +273,7 @@ export class Orchestrator<
   >();
   private conditionalEdges: EdgeMap<TViewer> = new Map();
   private validatedFields: Data | null = null;
-  private jsonColumns?: Map<string, "json" | "jsonb">;
+  private jsonColumns?: Map<string, JSONStorage>;
   private logValues: Data | null;
   private changesets: Changeset[] = [];
   private dependencies: Map<ID, Builder<TEnt>> = new Map();
@@ -803,7 +804,7 @@ export class Orchestrator<
     }
 
     // we create an unsafe ent to be used for privacy policies
-    return new this.options.builder.ent(viewerToUse, rowToUse);
+    return new this.options.builder.ent(viewerToUse, rowToUse, "createPrivacy");
   }
 
   private getSQLStatementOperation(): SQLStatementOperation {
@@ -832,7 +833,7 @@ export class Orchestrator<
 
   // if you're doing custom privacy within an action and want to
   // get either the unsafe ent or the existing ent that's being edited
-  async getPossibleUnsafeEntForPrivacy(): Promise<TEnt> {
+  async getPossibleUnsafeEntForPrivacy(): Promise<PrivacyEnt<TEnt>> {
     if (this.actualOperation !== WriteOperation.Insert) {
       return this.existingEnt!;
     }
@@ -1379,15 +1380,10 @@ export class Orchestrator<
       }
       let dbKey = this.getStorageKey(fieldName);
 
-      if (
-        !field.type.postgresType &&
-        (field.type.dbType === DBType.JSON || field.type.dbType === DBType.JSONB)
-      ) {
+      const storage = jsonStorage(field);
+      if (storage) {
         this.jsonColumns ??= new Map();
-        this.jsonColumns.set(
-          dbKey,
-          field.type.dbType === DBType.JSON ? "json" : "jsonb",
-        );
+        this.jsonColumns.set(dbKey, storage);
       }
 
       let ret = await this.transformFieldValue(fieldName, field, dbKey, value);
