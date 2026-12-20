@@ -25,6 +25,18 @@ async function run() {
     require("./src/ent/search_document/actions/create_search_document_action").default;
   const schema = require("./src/graphql/generated/schema").default;
   const viewer = new IDViewer("11111111-1111-4111-8111-111111111111");
+  // Create privacy runs before a trigger can fill required columns.
+  const CreateReminder =
+    require("./src/ent/reminder/actions/create_reminder_action").default;
+  for (const [input, expected] of [
+    [{ title: "supplied date", scheduled: "2026-02-11" }, "2026-02-11"],
+    [{ title: "trigger date" }, "2026-02-12"],
+  ]) {
+    const reminder = await CreateReminder.create(viewer, input).saveX();
+    assert.equal(reminder.scheduled, expected);
+    assert.deepEqual(reminder.labels, ["trigger"]);
+  }
+
   const fields = {
     publishedAt: new Date("2026-01-01T00:00:00Z"),
     publishedOn: "2026-01-01",
