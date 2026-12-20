@@ -211,3 +211,32 @@ test("dev path wins over URL options without losing unrelated settings", async (
     },
   ]);
 });
+
+test("an extension in public cannot implicitly opt into public fallback", async () => {
+  const db = connect({
+    devSchema: { enabled: true, schemaName: "ent_feature" },
+    extensions: [{ name: "plpgsql", runtimeSchemas: ["public"] }],
+  });
+  const { rows } = await db
+    .getPool()
+    .query("SELECT to_regclass('public_only') IS NULL AS isolated");
+  expect(rows).toEqual([{ isolated: true }]);
+});
+
+test("an explicit URL takes precedence over PGDATABASE", async () => {
+  const previous = process.env.PGDATABASE;
+  try {
+    process.env.PGDATABASE = "postgres";
+    const url = new URL("postgres://localhost:5432/" + tdb.getDB());
+    url.username = process.env.POSTGRES_USER || "";
+    url.password = process.env.POSTGRES_PASSWORD || "";
+    const db = connect({ connectionString: url.toString() });
+    const { rows } = await db
+      .getPool()
+      .query("SELECT current_database() AS name");
+    expect(rows[0].name).toBe(tdb.getDB());
+  } finally {
+    if (previous === undefined) delete process.env.PGDATABASE;
+    else process.env.PGDATABASE = previous;
+  }
+});
