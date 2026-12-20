@@ -1261,27 +1261,13 @@ func getBuilderFuncs(imps *tsimport.Imports) template.FuncMap {
 func getBaseFuncs(s *schema.Schema, imps *tsimport.Imports) template.FuncMap {
 	m := imps.FuncMap()
 	m["callAndConvertFunc"] = func(f *field.Field, cfg codegenapi.Config, val string) (string, error) {
-		// so here...
-		// there's type convert
-		// user convert
-		// custom type convert...
 		convs := enttype.ConvertFuncs(f.GetTSFieldType(cfg), s)
 		convs = append(convs, enttype.PostgresConvertFuncs(f.GetTSFieldType(cfg))...)
 		convImp := f.GetConvertImport(cfg, s)
 		if convImp != nil {
 			convs = append(convs, convImp.Import)
 		}
-		userConv := f.GetUserConvert()
-		if userConv != nil {
-			convs = append(convs, userConv.Function)
-		}
-
-		if len(convs) == 0 {
-			return val, nil
-		}
-
 		ret := val
-
 		for _, conv := range convs {
 			if conv == "" {
 				continue
@@ -1297,9 +1283,18 @@ func getBaseFuncs(s *schema.Schema, imps *tsimport.Imports) template.FuncMap {
 		}
 
 		// Create privacy sees a partial row before triggers and database defaults.
-		// Pass through the missing Data property to preserve required field types
-		// under strictNullChecks. Explicit nulls still go through the converter.
-		return fmt.Sprintf("%s === undefined ? %s : %s", val, val, ret), nil
+		// Neither omitted fields nor explicit nulls have a value to decode.
+		if ret != val {
+			ret = fmt.Sprintf("%s == null ? %s : %s", val, val, ret)
+		}
+		// User converters still receive explicit nulls, but never missing fields.
+		if user := f.GetUserConvert(); user != nil && user.Function != "" {
+			if _, err := imps.UseMaybe(user.Function); err != nil {
+				return "", err
+			}
+			ret = fmt.Sprintf("%s === undefined ? %s : %s(%s)", val, val, user.Function, ret)
+		}
+		return ret, nil
 	}
 
 	m["fieldLoadedInBaseClass"] = func(s *schema.Schema, f *field.Field) bool {

@@ -26,6 +26,9 @@ func TestPostgresPartialEntityAndEnumConverters(t *testing.T) {
 		Nodes: map[string]*input.Node{"Item": {
 			Fields: []*input.Field{
 				{Name: "id", Type: &input.FieldType{DBType: input.UUID}, PrimaryKey: true},
+				{Name: "custom", Type: &input.FieldType{DBType: input.Date}, Nullable: true, UserConvert: &input.UserConvertType{
+					Path: "src/util/convert", Function: "customDate",
+				}},
 				{Name: "scheduled", Type: &input.FieldType{DBType: input.Date}},
 				{Name: "labels", Type: &input.FieldType{DBType: input.List, ListElemType: &input.FieldType{DBType: input.String}}, DisableUserEditable: true},
 				{Name: "day", Type: &input.FieldType{DBType: input.Date}, ServerDefault: &date},
@@ -59,6 +62,9 @@ func TestPostgresPartialEntityAndEnumConverters(t *testing.T) {
 			require.Regexp(t, "data[.]"+name+" == null [?] data[.]"+name+" : (entConvert|convert)", generated("item_base.ts"))
 		})
 	}
+	t.Run("custom converter receives explicit null", func(t *testing.T) {
+		require.Contains(t, generated("item_base.ts"), "data.custom === undefined ? data.custom : customDate(data.custom == null ? data.custom : entConvertNullableDBDate(data.custom))")
+	})
 	t.Run("partial structs", func(t *testing.T) {
 		cmd := exec.Command("node", "-r", "ts-node/register/transpile-only", "-e", `
 			const assert = require("node:assert/strict");

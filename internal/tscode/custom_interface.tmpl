@@ -19,15 +19,23 @@
       {{ end -}}
         const data = typeof input === "string" ? JSON.parse(input) : input;
 
-        return {
-          {{range $field := .Fields -}}
+        if (data == null) {
+          return data;
+        }
+        {{/* Older documents and partial rows may omit even a required key. */}}
+        const result = {} as {{.TSType}};
+        {{range $field := .Fields -}}
+          {{$key := printf "%q" $field.GetDbColName -}}
+          if (Object.prototype.hasOwnProperty.call(data, {{$key}})) {
             {{ if $field.HasConvertFunction $cfg $schema -}}
-              {{$field.TsFieldName $cfg}}: {{$field.GetConvertMethod $cfg}}(data.{{$field.GetDbColName}}),
+              const value = data[{{$key}}];
+              result.{{$field.TsFieldName $cfg}} = value == null ? value : {{$field.GetConvertMethod $cfg}}(value);
             {{else -}}
-              {{$field.TsFieldName $cfg}}: data.{{$field.GetDbColName}},
+              result.{{$field.TsFieldName $cfg}} = data[{{$key}}];
             {{end -}}
-          {{end -}}
-        };
+          }
+        {{end -}}
+        return result;
       }
 
       {{ if .Exported -}}
