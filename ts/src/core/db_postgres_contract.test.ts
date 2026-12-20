@@ -1,0 +1,213 @@
+import DB, { Dialect } from "./db";
+import { TempDB, getSchemaTable } from "../testutils/db/temp_db";
+import {
+  SimpleAction,
+  User,
+  getBuilderSchemaFromFields,
+} from "../testutils/builder";
+import { LoggedOutViewer } from "./viewer";
+import { WriteOperation } from "../action";
+import {
+  JSONType,
+  JSONBType,
+  JSONBTypeAsList,
+  StructType,
+  StringType,
+  StringListType,
+} from "../schema";
+
+const tdb = new TempDB(Dialect.Postgres);
+const bun = "Bun" in globalThis;
+const driver = bun && process.env.ENT_POSTGRES_DRIVER !== "pg" ? "bun" : "pg";
+const previousURL = process.env.DB_CONNECTION_STRING;
+
+beforeAll(async () => {
+  await tdb.beforeAll(false);
+  await tdb.getPostgresClient().query(`
+    CREATE SCHEMA ent_feature;
+    CREATE TABLE public.marker (source text);
+    INSERT INTO public.marker VALUES ('public');
+    CREATE TABLE ent_feature.marker (source text);
+    INSERT INTO ent_feature.marker VALUES ('feature');
+    CREATE TABLE public.public_only (id int);
+  `);
+});
+
+afterAll(async () => {
+  if (previousURL !== undefined) {
+    process.env.DB_CONNECTION_STRING = previousURL;
+  }
+  await tdb.afterAll();
+});
+
+function connect(overrides: Parameters<typeof DB.initDB>[0] = {}) {
+  DB.initDB({
+    runtime: bun ? "bun" : "node",
+    postgresDriver: driver,
+    db: {
+      host: "localhost",
+      user: process.env.POSTGRES_USER,
+      password: process.env.POSTGRES_PASSWORD,
+      database: tdb.getDB(),
+      max: 2,
+    },
+    ...overrides,
+  });
+  tdb.trackRuntimeDB();
+  return DB.getInstance();
+}
+
+test("preserves JSON storage through action inserts and edits", async () => {
+  connect();
+  const schema = getBuilderSchemaFromFields(
+    {
+      doc: JSONType(),
+      payload: JSONBType({ storageKey: "body" }),
+      prefs: StructType({ tsType: "Prefs", fields: { theme: StringType() } }),
+      items: JSONBTypeAsList(),
+      scalar: JSONBType({ nullable: true }),
+      label: StringType(),
+      tags: StringListType(),
+    },
+    User,
+  );
+  await tdb.create(getSchemaTable(schema, Dialect.Postgres));
+  const viewer = new LoggedOutViewer();
+  const label = '{"valid":"text"}';
+  const tags = ["a,b", "quoted", label];
+  let user: User | null = null;
+  for (const [theme, scalar] of [
+    ["dark", label],
+    ["light", false],
+    ["blue", 5],
+    ["gray", null],
+  ] as const) {
+    const data = { theme };
+    const fields = new Map<string, any>(
+      Object.entries({
+        doc: data,
+        payload: data,
+        prefs: data,
+        items: [data],
+        scalar,
+        label,
+        tags,
+      }),
+    );
+    user = await new SimpleAction(
+      viewer,
+      schema,
+      fields,
+      user ? WriteOperation.Edit : WriteOperation.Insert,
+      user,
+    ).saveX();
+    // Inspect PostgreSQL itself. A generated converter can conceal double encoding.
+    const { rows } = await tdb.getPostgresClient().query(
+      `
+      SELECT json_typeof(doc) AS doc_type, jsonb_typeof(body) AS body_type,
+        prefs->>'theme' AS theme, jsonb_typeof(items) AS items_type,
+        items->0->>'theme' AS item, scalar, scalar IS NULL AS sql_null, label, tags
+      FROM users WHERE id = $1`,
+      [user.id],
+    );
+    expect(rows).toEqual([
+      {
+        doc_type: "object",
+        body_type: "object",
+        theme,
+        items_type: "array",
+        item: theme,
+        scalar,
+        sql_null: scalar === null,
+        label,
+        tags,
+      },
+    ]);
+    expect(user.data.body).toEqual(data);
+  }
+});
+
+test.each([
+  false,
+  true,
+])("dev schema on pooled and reserved connections with includePublic=%s", async (includePublic) => {
+  const db = connect({
+    devSchema: { enabled: true, schemaName: "ent_feature", includePublic },
+  });
+  const reserved = await db.getNewClient();
+  try {
+    for (const client of [reserved, db.getPool()]) {
+      const res = await client.query(`SELECT current_schema() AS schema, source,
+        to_regclass('public_only') IS NOT NULL AS visible FROM marker`);
+      expect(res.rows).toEqual([
+        { schema: "ent_feature", source: "feature", visible: includePublic },
+      ]);
+    }
+  } finally {
+    await reserved.release();
+  }
+});
+
+test("forwards connection settings to PostgreSQL", async () => {
+  const db = connect({
+    db: {
+      host: "localhost",
+      database: tdb.getDB(),
+      user: process.env.POSTGRES_USER,
+      password: process.env.POSTGRES_PASSWORD,
+      application_name: "ent_contract",
+      statement_timeout: 6789,
+      options: "-c lock_timeout=5s",
+      idle_in_transaction_session_timeout: 30000,
+    },
+  });
+  const { rows } = await db
+    .getPool()
+    .query(`SELECT current_setting('application_name') AS app,
+    current_setting('statement_timeout') AS timeout,
+    current_setting('lock_timeout') AS lock_timeout,
+    current_setting('idle_in_transaction_session_timeout') AS idle`);
+  expect(rows).toEqual([
+    { app: "ent_contract", timeout: "6789ms", lock_timeout: "5s", idle: "30s" },
+  ]);
+});
+
+test("raw parameters distinguish JSON objects from JSON-looking text", async () => {
+  const db = connect();
+  const object = { enabled: true };
+  const text = JSON.stringify(object);
+  const { rows } = await db
+    .getPool()
+    .query("SELECT $1::jsonb AS obj, $2::text AS label", [object, text]);
+  expect(rows).toEqual([{ obj: object, label: text }]);
+});
+
+test("dev path wins over URL options without losing unrelated settings", async () => {
+  const url = new URL("postgres://localhost:5432/" + tdb.getDB());
+  url.username = process.env.POSTGRES_USER || "";
+  url.password = process.env.POSTGRES_PASSWORD || "";
+  url.searchParams.set(
+    "options",
+    "-c search_path=public -c statement_timeout=4567",
+  );
+  url.searchParams.set("application_name", "url-test");
+  if (driver === "bun") {
+    url.searchParams.set("search_path", "public");
+  }
+  const db = connect({
+    connectionString: url.toString(),
+    cfg: { max: 2, options: "-c lock_timeout=2s" },
+    devSchema: { enabled: true, schemaName: "ent_feature" },
+  });
+  const { rows } = await db.getPool().query(`SELECT current_schema() AS schema,
+    current_setting('statement_timeout') AS timeout, current_setting('lock_timeout') AS lock_timeout,
+    current_setting('application_name') AS app`);
+  expect(rows).toEqual([
+    {
+      schema: "ent_feature",
+      timeout: "4567ms",
+      lock_timeout: "2s",
+      app: "url-test",
+    },
+  ]);
+});
