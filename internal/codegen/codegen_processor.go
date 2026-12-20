@@ -192,9 +192,17 @@ func (p *Processor) Run(steps []Step, step string, options ...Option) error {
 		}
 	}
 
-	return runAndLog(p, postProcess, func(d time.Duration) {
+	if err := runAndLog(p, postProcess, func(d time.Duration) {
 		fmt.Printf("post-process step took %v \n", d)
-	})
+	}); err != nil {
+		return err
+	}
+	// Publish runtime metadata only after the selected steps succeeded,
+	// including incremental runs that didn't need a database migration.
+	if p.Config.DummyWrite() || p.Schema.GetInputSchema() == nil {
+		return nil
+	}
+	return writeRuntimeExtensions(p.Config.GetRootPathToConfigs(), p.Schema.DBExtensions())
 }
 
 func (p *Processor) GetBuildInfo() *build_info.BuildInfo {

@@ -225,3 +225,11 @@ func TestBuildSchemaNameLength(t *testing.T) {
 		t.Fatalf("expected prefix %q, got %q", sanitizeIdentifier(DefaultPrefix), name)
 	}
 }
+
+func TestPublicCannotBeADevSchema(t *testing.T) {
+	t.Setenv("ENT_DEV_SCHEMA_ENABLED", "true")
+	_, err := Resolve(&Config{Enabled: true, SchemaName: "PUBLIC"}, Options{NodeEnv: "development"})
+	if err == nil || !strings.Contains(err.Error(), "different from public") {
+		t.Fatalf("expected public to be reserved, got %v", err)
+	}
+}

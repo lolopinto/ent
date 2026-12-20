@@ -101,3 +101,18 @@ test("query preserves DML affected counts and RETURNING rows", async () => {
     rows: [],
   });
 });
+
+test("SQLite enforces foreign keys and cascades deletes", () => {
+  const db = open();
+  db.execSync("CREATE TABLE parents (id INTEGER PRIMARY KEY)");
+  db.execSync(
+    "CREATE TABLE children (parent_id INTEGER REFERENCES parents(id) ON DELETE CASCADE)",
+  );
+  expect(() => db.execSync("INSERT INTO children VALUES (1)")).toThrow(
+    /FOREIGN KEY constraint failed/i,
+  );
+  db.execSync("INSERT INTO parents VALUES (1)");
+  db.execSync("INSERT INTO children VALUES (1)");
+  db.execSync("DELETE FROM parents WHERE id = 1");
+  expect(db.queryAllSync("SELECT * FROM children").rows).toEqual([]);
+});

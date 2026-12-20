@@ -1,7 +1,11 @@
 import fs from "fs";
 import os from "os";
 import path from "path";
-import { isDevSchemaEnabled, resolveDevSchema } from "./dev_schema";
+import {
+  devSchemaSearchPath,
+  isDevSchemaEnabled,
+  resolveDevSchema,
+} from "./dev_schema";
 
 function writeHead(gitDir: string, head: string) {
   fs.mkdirSync(gitDir, { recursive: true });
@@ -230,5 +234,21 @@ describe("dev schema resolution", () => {
     const res = resolveDevSchema({ enabled: true });
     expect(res.branchName).toBe("feature/worktree");
     expect(res.schemaName).toMatch(/^ent_dev_feature_worktree_[0-9a-f]{8}$/);
+  });
+});
+
+test("reserves public for database migrations", () => {
+  expect(() =>
+    resolveDevSchema({ enabled: true, schemaName: "PUBLIC" }),
+  ).toThrow("different from public");
+});
+
+describe("application search path", () => {
+  test("only explicit public fallback extends the dev search path", () => {
+    const dev = { enabled: true, schemaName: "branch" };
+    expect(devSchemaSearchPath(dev)).toBe("branch");
+    expect(devSchemaSearchPath({ ...dev, includePublic: true })).toBe("branch,public");
+    expect(devSchemaSearchPath({ enabled: false })).toBeUndefined();
+    expect(() => devSchemaSearchPath({ enabled: true })).toThrow("resolved schema name");
   });
 });

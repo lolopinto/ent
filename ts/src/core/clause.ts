@@ -1,7 +1,7 @@
 import { Data, ID, QueryableDataOptions, SelectDataOptions } from "./base";
 import DB, { Dialect } from "./db";
 import { buildQuery } from "./query_impl";
-import { QueryExpression } from "./query_expression";
+import { postgresPlaceholder, QueryExpression } from "./query_expression";
 
 // NOTE: we use ? for sqlite dialect even though it supports $1 like postgres so that it'll be easier to support different dialects down the line
 
@@ -54,6 +54,7 @@ function renderCol<T extends Data, K = keyof T>(
 
 interface simpleClauseOptions<T extends Data, K = keyof T> {
   handleNull?: Clause<T, K>;
+  jsonType?: "json" | "jsonb";
   overrideAlias?: string | null;
 }
 
@@ -73,7 +74,7 @@ class simpleClause<T extends Data, K = keyof T> implements Clause<T, K> {
     if (DB.getDialect() === Dialect.Postgres) {
       return `${renderCol(this.col, this.opts?.overrideAlias, alias)} ${
         this.op
-      } $${idx}`;
+      } ${postgresPlaceholder(idx, this.value, this.opts?.jsonType)}`;
     }
     return `${renderCol(this.col, this.opts?.overrideAlias, alias)} ${
       this.op
@@ -810,10 +811,12 @@ export function Eq<T extends Data, K = keyof T>(
   col: K,
   value: any,
   overrideAlias?: string | null,
+  jsonType?: "json" | "jsonb",
 ): Clause<T, K> {
   return new simpleClause<T, K>(col, value, "=", {
     handleNull: new isNullClause(col, overrideAlias),
     overrideAlias,
+    jsonType,
   });
 }
 

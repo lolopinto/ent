@@ -9,12 +9,12 @@ import type {
   RuntimeDevSchemaConfig,
   RuntimeMode,
 } from "./config";
-import { isDevSchemaEnabled, resolveDevSchema } from "./dev_schema";
 import {
-  buildExtensionSearchPath,
-  initializeExtensions,
-  resolveExtensions,
-} from "./extensions";
+  devSchemaSearchPath,
+  isDevSchemaEnabled,
+  resolveDevSchema,
+} from "./dev_schema";
+import { initializeExtensions, resolveExtensions } from "./extensions";
 
 export interface Database extends PoolConfig {
   database?: string;
@@ -167,7 +167,6 @@ interface clientConfigArgs {
 // database file in yml file
 // database/config.yml
 function getClientConfig(args?: clientConfigArgs): DatabaseInfo | null {
-  const extensions = resolveExtensions(args?.extensions);
   const runtime = normalizeRuntimeMode(
     args?.runtime ?? (process.env.ENT_RUNTIME as RuntimeMode | undefined),
   );
@@ -183,7 +182,7 @@ function getClientConfig(args?: clientConfigArgs): DatabaseInfo | null {
     info.runtime = runtime;
     info.postgresDriver = postgresDriver;
     info.devSchema = args?.devSchema;
-    info.extensions = extensions;
+    info.extensions = args?.extensions;
     return info;
   }
 
@@ -194,7 +193,7 @@ function getClientConfig(args?: clientConfigArgs): DatabaseInfo | null {
       info.runtime = runtime;
       info.postgresDriver = postgresDriver;
       info.devSchema = args?.devSchema;
-      info.extensions = extensions;
+      info.extensions = args?.extensions;
       return info;
     }
 
@@ -222,7 +221,7 @@ function getClientConfig(args?: clientConfigArgs): DatabaseInfo | null {
         runtime,
         postgresDriver,
         devSchema: args?.devSchema,
-        extensions,
+        extensions: args?.extensions,
       };
     }
 
@@ -257,7 +256,7 @@ function getClientConfig(args?: clientConfigArgs): DatabaseInfo | null {
         runtime,
         postgresDriver,
         devSchema: args?.devSchema,
-        extensions,
+        extensions: args?.extensions,
       };
     }
     throw new Error(`invalid yaml configuration in file`);
@@ -284,7 +283,6 @@ function getBunSQLConstructor(): BunSQLConstructor {
 function withPgStartupOptions(
   config: PoolConfig,
   searchPath: string | undefined,
-  enforceDevSchema: boolean,
 ) {
   const options = [config.options];
   const url = config.connectionString;
@@ -307,16 +305,9 @@ function withPgStartupOptions(
     }
   }
   if (searchPath) {
-    // PostgreSQL applies -c settings in order. Extension paths are defaults,
-    // while an active dev schema must take precedence over application options.
-    // PostgreSQL splits startup options on whitespace even inside SQL quotes.
-    const escapedPath = searchPath.replace(/[\\\s]/g, "\\$&");
-    const path = `-c search_path=${escapedPath}`;
-    if (enforceDevSchema) {
-      options.push(path);
-    } else {
-      options.unshift(path);
-    }
+    // PostgreSQL applies -c settings in order. The sanitized dev name
+    // always takes precedence over pool and URL options.
+    options.push(`-c search_path=${searchPath}`);
   }
   return {
     ...config,
@@ -328,7 +319,6 @@ function withPgStartupOptions(
 function createBunSQLConfig(
   config: PoolConfig,
   searchPath: string | undefined,
-  enforceDevSchema: boolean,
 ): BunSQLConfig {
   if (config.query_timeout) {
     throw new Error(
@@ -340,36 +330,31 @@ function createBunSQLConfig(
   }
   const bunConfig: BunSQLConfig = {};
   const connection: Record<string, string | number> = {};
-  // PostgreSQL applies startup parameters after options. Use a direct parameter
-  // to pin a dev schema, even when the URL also supplies search_path.
-  if (enforceDevSchema && searchPath) {
-    connection.search_path = searchPath;
-  }
-  if (config.options || (searchPath && !enforceDevSchema)) {
-    config = withPgStartupOptions(
-      config,
-      enforceDevSchema ? undefined : searchPath,
-      false,
-    );
-    if (config.options) {
-      connection.options = config.options;
+  if (searchPath || config.options) {
+    const merged = withPgStartupOptions(config, undefined);
+    if (merged.options) {
+      connection.options = merged.options;
     }
+    // A direct startup parameter also overrides a Bun URL search_path.
+    if (searchPath) {
+      connection.search_path = searchPath;
+    }
+    config = merged;
   }
   const cfg = config as Database;
 
+  let url: URL | undefined;
   if (config.connectionString) {
     bunConfig.url = config.connectionString;
-    // Bun can prefer PGDATABASE to the database in a URL. Keep an explicit
-    // target authoritative for both validation and application queries.
-    if (process.env.PGDATABASE) {
-      try {
-        const database = new URL(config.connectionString).pathname.slice(1);
-        if (database) {
-          bunConfig.database = decodeURIComponent(database);
-        }
-      } catch {
-        throw new Error("Invalid PostgreSQL database URL");
+    try {
+      url = new URL(config.connectionString);
+      // Bun can prefer PGDATABASE to the database in a URL. Keep an explicit
+      // target authoritative for both validation and application queries.
+      if (process.env.PGDATABASE && url.pathname.length > 1) {
+        bunConfig.database = decodeURIComponent(url.pathname.slice(1));
       }
+    } catch {
+      throw new Error("Invalid PostgreSQL database URL");
     }
   } else {
     if (cfg.host) {
@@ -399,8 +384,10 @@ function createBunSQLConfig(
     bunConfig.tls = config.ssl as boolean | Record<string, any>;
   }
 
+  // Bun connection parameters override URL settings. Match pg by only
+  // filling in session values absent from the URL.
   const app = config.application_name ?? config.fallback_application_name;
-  if (app !== undefined) {
+  if (app !== undefined && !url?.searchParams.has("application_name")) {
     connection.application_name = app;
   }
   for (const key of [
@@ -409,7 +396,7 @@ function createBunSQLConfig(
     "idle_in_transaction_session_timeout",
   ] as const) {
     const value = config[key];
-    if (typeof value === "number") {
+    if (typeof value === "number" && !url?.searchParams.has(key)) {
       connection[key] = value;
     }
   }
@@ -511,13 +498,11 @@ export default class DB {
     const resolvedDevSchema = devSchemaEnabled
       ? resolveDevSchema(db.devSchema)
       : { enabled: false };
-    const extensions = db.extensions || [];
 
     if (db.dialect === Dialect.Postgres) {
-      const searchPath = buildExtensionSearchPath(
-        resolvedDevSchema,
-        extensions,
-      );
+      const extensions = resolveExtensions(db.extensions);
+      db.extensions = extensions;
+      const searchPath = devSchemaSearchPath(resolvedDevSchema);
       const postgresDriver = normalizePostgresDriver(db.postgresDriver);
       db.runtime = normalizeRuntimeMode(db.runtime);
       db.postgresDriver = postgresDriver;
@@ -527,7 +512,7 @@ export default class DB {
       if (postgresDriver === "bun") {
         const SQL = getBunSQLConstructor();
         const sql = new SQL(
-          createBunSQLConfig(db.config, searchPath, resolvedDevSchema.enabled),
+          createBunSQLConfig(db.config, searchPath),
         );
         const queryable = createBunQueryable(sql);
         const readyTasks: Promise<void>[] = [];
@@ -555,14 +540,13 @@ export default class DB {
         this.q = new BunPostgres(sql, ready);
       } else {
         if (searchPath || db.config.options) {
-          db.config = withPgStartupOptions(
-            db.config,
-            searchPath,
-            resolvedDevSchema.enabled,
-          );
+          db.config = withPgStartupOptions(db.config, searchPath);
         }
-        const types = createPoolTypes(db.config.types);
-        const pool = new Pool({ ...db.config, types });
+        const types = createPoolTypes();
+        const pool = new Pool({
+          ...db.config,
+          types: withCustomParsers(types, db.config.types),
+        });
         const readyTasks: Promise<void>[] = [];
         if (resolvedDevSchema.enabled && schemaName) {
           readyTasks.push(
@@ -641,6 +625,15 @@ export default class DB {
     return DB.instance;
   }
 
+  // Expressions can be constructed before the first lazy connection.
+  // Reading the generated declaration must never open a pool.
+  static getExtensionSchema(name: string): string | undefined {
+    const extensions = DB.instance
+      ? DB.instance.db.extensions
+      : resolveExtensions();
+    return extensions?.find((extension) => extension.name === name)?.installSchema;
+  }
+
   static getDialect(): Dialect {
     if (DB.dialect) {
       return DB.dialect;
@@ -665,8 +658,27 @@ export default class DB {
 export const defaultTimestampParser: (value: string) => string =
   pg.types.getTypeParser(pg.types.builtins.TIMESTAMP);
 
-function createPoolTypes(parent: PoolConfig["types"]) {
-  const types = new pg.TypeOverrides(parent);
+function withCustomParsers(
+  defaults: pg.CustomTypesConfig,
+  custom: PoolConfig["types"],
+): pg.CustomTypesConfig {
+  if (!custom) {
+    return defaults;
+  }
+  // A pg TypeOverrides instance falls through to pg's parser for unmodified
+  // OIDs. Apply Ent's defaults only to those, including late extension parsers.
+  return {
+    getTypeParser(oid, format) {
+      const parser = custom.getTypeParser(oid, format);
+      return parser === pg.types.getTypeParser(oid, format)
+        ? defaults.getTypeParser(oid, format)
+        : parser;
+    },
+  };
+}
+
+function createPoolTypes() {
+  const types = new pg.TypeOverrides();
   // Preserve pg defaults for the rest of the process. Ent treats timestamps
   // without a timezone as UTC and calendar dates as strings.
   types.setTypeParser(pg.types.builtins.TIMESTAMP, (val) =>
@@ -685,7 +697,15 @@ export function getSQLState(error: unknown): string | undefined {
   if (error === null || typeof error !== "object") {
     return undefined;
   }
-  const { code, errno } = error as { code?: unknown; errno?: unknown };
+  const { code, errno, syscall } = error as {
+    code?: unknown;
+    errno?: unknown;
+    syscall?: unknown;
+  };
+  // Network errors such as EPIPE can also have five-character codes.
+  if (typeof errno === "number" || syscall !== undefined) {
+    return undefined;
+  }
   const value = code === "ERR_POSTGRES_SERVER_ERROR" ? errno : code;
   return typeof value === "string" && /^[A-Z0-9]{5}$/.test(value)
     ? value

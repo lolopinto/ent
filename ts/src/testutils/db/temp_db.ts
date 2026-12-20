@@ -448,6 +448,7 @@ function randomDB(): string {
 }
 
 interface TempDBOptions {
+  postgresPort?: number;
   dialect: Dialect;
   sqliteConnString?: string;
   tables?: CoreConcept[] | (() => CoreConcept[]);
@@ -456,6 +457,7 @@ interface TempDBOptions {
 export class TempDB {
   private db: string;
   private postgres?: PostgresTestDatabase;
+  private postgresPort?: number;
   private dbClient: PGClient;
   private tables = new Map<string, CoreConcept>();
   private dialect: Dialect;
@@ -475,6 +477,7 @@ export class TempDB {
     } else {
       this.dialect = dialect.dialect;
       this.setTables = dialect.tables;
+      this.postgresPort = dialect.postgresPort;
       this.sqliteConnString = dialect.sqliteConnString;
     }
   }
@@ -502,18 +505,18 @@ export class TempDB {
 
   private async setup(setupConnString: boolean) {
     if (this.dialect === Dialect.Postgres) {
-      this.postgres = new PostgresTestDatabase();
+      this.postgres = new PostgresTestDatabase(undefined, this.postgresPort);
       this.db = this.postgres.name;
       await this.postgres.create();
-      const { user, password } = this.postgres;
+      const { user, password, connection } = this.postgres;
 
       if (setupConnString) {
         delete process.env.DB_CONNECTION_STRING;
         let connStr = "";
         if (user && password) {
-          connStr = `postgres://${user}:${password}@localhost:5432/${this.db}`;
+          connStr = `postgres://${user}:${password}@localhost:${connection.port}/${this.db}`;
         } else {
-          connStr = `postgres://localhost/${this.db}?`;
+          connStr = `postgres://localhost:${connection.port}/${this.db}?`;
         }
         DB.initDB({
           connectionString: connStr,
