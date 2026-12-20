@@ -6,15 +6,10 @@ import {
   gqlField,
 } from "@snowtop/ent/graphql";
 import { RequestContext } from "@snowtop/ent";
-import { useAndVerifyAuth, useAndVerifyAuthJWT } from "@snowtop/ent-passport";
 import { User } from "../../ent/user";
-import {
-  UserAuthInput,
-  UserAuthJWTInput,
-  UserAuthJWTLogin,
-  UserAuthJWTPayload,
-  UserAuthPayload,
-} from "./auth_types";
+import { ExampleViewer } from "../../viewer/viewer";
+import { getJWT } from "../jwt";
+import { UserAuthJWTInput, UserAuthJWTPayload } from "./auth_types";
 import { GraphQLString } from "graphql";
 
 @gqlInputObjectType({
@@ -35,46 +30,6 @@ export class PhoneAvailableInput {
 export class AuthResolver {
   @gqlMutation({
     class: "AuthResolver",
-    name: "userAuth",
-    type: "UserAuthPayload",
-    async: true,
-    description: "authenticate a user",
-    args: [
-      gqlContextType(),
-      {
-        name: "input",
-        type: "UserAuthInput",
-      },
-    ],
-  })
-  async userAuth(
-    context: RequestContext,
-    input: UserAuthInput,
-  ): Promise<UserAuthPayload> {
-    const viewer = await useAndVerifyAuth(
-      context,
-      async () => {
-        const data = await User.validateEmailPassword(
-          input.emailAddress,
-          input.password,
-        );
-        return data?.id;
-      },
-      User.loaderOptions(),
-    );
-    if (!viewer) {
-      throw new Error("not the right credentials");
-    }
-    const user = await viewer?.viewer();
-    if (!user) {
-      throw new Error("not the right credentials");
-    }
-
-    return new UserAuthPayload(encodeGQLID(user));
-  }
-
-  @gqlMutation({
-    class: "AuthResolver",
     name: "userAuthJWT",
     type: "UserAuthJWTPayload",
     description: "authenticate a user with JWT",
@@ -88,97 +43,27 @@ export class AuthResolver {
     ],
   })
   async userAuthJWT(
-    context: RequestContext,
+    context: RequestContext<ExampleViewer>,
     input: UserAuthJWTInput,
   ): Promise<UserAuthJWTPayload> {
-    const [viewer, token] = await useAndVerifyAuthJWT(
-      context,
-      async () => {
-        const data = await User.validateEmailPassword(
-          input.emailAddress,
-          input.password,
-        );
-        return data?.id;
-      },
-      {
-        secretOrKey: "secret",
-        signInOptions: {
-          algorithm: "HS256",
-          audience: "https://foo.com/website",
-          issuer: "https://foo.com",
-          expiresIn: "1h",
-        },
-      },
-      User.loaderOptions(),
-      // don't store this in session since we're using JWT here
-      {
-        session: false,
-      },
+    const data = await User.validateEmailPassword(
+      input.emailAddress,
+      input.password,
     );
-    if (!viewer) {
-      throw new Error("not the right credentials");
+    if (!data) {
+      throw new Error("invalid login credentials");
     }
-    const user = await viewer?.viewer();
+    const viewer = new ExampleViewer(data.id);
+    viewer.setContext(context);
+    const user = await viewer.viewer();
     if (!user) {
-      throw new Error("not the right credentials");
+      throw new Error("invalid login credentials");
     }
-
-    return new UserAuthJWTPayload(encodeGQLID(user), token);
-  }
-
-  @gqlMutation({
-    class: "AuthResolver",
-    name: "userAuthJWT2",
-    type: "UserAuthJWTLogin",
-    description: "authenticate a user with JWT",
-    async: true,
-    args: [
-      gqlContextType(),
-      {
-        name: "emailAddress",
-        type: "String",
-      },
-      {
-        name: "password",
-        type: "String",
-      },
-    ],
-  })
-  async userAuthJWT2(
-    context: RequestContext,
-    emailAddress: string,
-    password: string,
-  ): Promise<UserAuthJWTLogin> {
-    const [viewer, token] = await useAndVerifyAuthJWT(
-      context,
-      async () => {
-        const data = await User.validateEmailPassword(emailAddress, password);
-        return data?.id;
-      },
-      {
-        secretOrKey: "secret",
-        signInOptions: {
-          algorithm: "HS256",
-          audience: "https://foo.com/website",
-          issuer: "https://foo.com",
-          expiresIn: "1h",
-        },
-      },
-      User.loaderOptions(),
-      // don't store this in session since we're using JWT here
-      {
-        session: false,
-      },
+    await context.authViewer(viewer);
+    return new UserAuthJWTPayload(
+      encodeGQLID(user),
+      getJWT(context).sign(String(user.id)),
     );
-    if (!viewer) {
-      throw new Error("not the right credentials");
-    }
-    const user = await viewer?.viewer();
-    if (!user) {
-      throw new Error("not the right credentials");
-    }
-
-    return new UserAuthJWTLogin(encodeGQLID(user), token);
   }
 
   @gqlMutation({

@@ -23,7 +23,7 @@ This example is Bun-first for codegen, runtime, and tests:
 - `runtime: bun`
 - `postgresDriver: bun`
 
-- `npm run codegen` runs the local Bun-backed codegen path against the code in this repo
+- `npm run codegen` uses the local Bun-backed generator. It applies pending migrations to the configured development database before reading edge IDs, so an empty database uses the same IDs as the SQL test fixture.
 - `npm test` runs the example test suite with `bun test`
 - `npm run runtime:smoke` runs a Bun runtime smoke test against a temporary database using Bun's native Postgres driver
 - `npm run start-fast` starts the GraphQL server locally through `bun`
@@ -36,3 +36,25 @@ docker build -t ent .
 ```
 
 Then `npm run start` will build the example image on top of that shared base and boot the app with Bun.
+
+## Authentication
+
+Use `userAuthJWT` to sign in with an email address and password. It replaces
+the cookie-based `userAuth` and the duplicate `userAuthJWT2` mutation.
+
+```graphql
+mutation Login($input: UserAuthJWTInput!) {
+  userAuthJWT(input: $input) {
+    viewerID
+    token
+  }
+}
+```
+
+Send the returned token as `Authorization: Bearer <token>` on each GraphQL
+request. Tokens expire after one hour.
+
+In production, serve the app over HTTPS and set `JWT_SECRET` at runtime to a
+cryptographically random value of at least 32 bytes. Use the same key across
+replicas. Local development and tests generate a fresh key at startup when
+`JWT_SECRET` is unset, so restarting the server invalidates those tokens.
