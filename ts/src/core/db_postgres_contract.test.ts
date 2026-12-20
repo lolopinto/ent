@@ -341,8 +341,13 @@ test.each([false, true])(
       clearLogLevels();
       logs.restore();
     }
-    const reload = logs.logs.find(({ query }) => query?.startsWith("SELECT") && query.includes("body ="));
-    expect(reload.values).toEqual(["shared", "*".repeat(JSON.stringify(payload).length)]);
+    const reload = logs.logs.find(
+      ({ query }) => query?.startsWith("SELECT") && query.includes("body ="),
+    );
+    expect(reload.values).toEqual([
+      "shared",
+      "*".repeat(JSON.stringify(payload).length),
+    ]);
     // A loader's tenant predicate adds a parameter after the conflict key.
     expect((await upsert(payload, "shared")).id).toBe(first.id);
     await expect(upsert(payload, "other")).rejects.toThrow(

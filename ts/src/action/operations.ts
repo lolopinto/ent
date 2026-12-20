@@ -27,6 +27,7 @@ import {
 } from "../core/ent";
 import { __getGlobalSchema } from "../core/global_schema";
 import { ObjectLoader } from "../core/loaders";
+import { SQLParameter } from "../core/query_expression";
 import { buildQueryData } from "../core/query_impl";
 import {
   SQLStatementOperation,
@@ -227,9 +228,7 @@ export class EditNodeOperation<
     // assumes onConflict has been checked already...
     const clauses: clause.Clause[] = [];
     for (const col of this.options.onConflict!.onConflictCols) {
-      clauses.push(
-        clause.Eq(col, options.fields[col], undefined, options.jsonColumns?.get(col)),
-      );
+      clauses.push(clause.Eq(col, SQLParameter.forColumn(options, col)));
     }
     return this.buildReloadQuery(options, clause.AndOptional(...clauses));
   }
