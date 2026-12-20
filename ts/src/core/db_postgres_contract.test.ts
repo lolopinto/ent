@@ -266,3 +266,61 @@ test("an explicit PostgreSQL storage type overrides a JSONB field's logical type
   const result = await reader.query("SELECT point::text AS value FROM tickets");
   expect(result.rows).toEqual([{ value: "(1,2)" }]);
 });
+
+// A JSON string containing the document text is a different JSONB value.
+test.each([false, true])("JSONB conflict reloads the document with a competing string=%s", async (competing) => {
+  connect();
+  class Lookup extends User {}
+  class RecordKey extends User {}
+  const schema = getBuilderSchemaFromFields({
+    tenant: StringType(),
+    payload: JSONBType({ storageKey: "body" }),
+  }, competing ? Lookup : RecordKey);
+  const table = getSchemaTable(schema, Dialect.Postgres);
+  await tdb.create(table);
+  await tdb.getPostgresClient().query(`ALTER TABLE ${table.name} ADD UNIQUE (tenant, body)`);
+  const upsert = (payload: unknown) => {
+    const action = new SimpleAction(
+      new LoggedOutViewer(), schema, new Map<string, any>([["tenant", "shared"], ["payload", payload]]),
+      WriteOperation.Insert, null,
+    );
+    action.builder.orchestrator.setOnConflictOptions({ onConflictCols: ["tenant", "body"] });
+    return action.saveX();
+  };
+  const payload = { theme: "dark" };
+  const first = await upsert(payload);
+  if (competing) {
+    const other = await upsert(JSON.stringify(payload));
+    expect(other.id).not.toBe(first.id);
+  }
+  const reloaded = await upsert(payload);
+  expect(reloaded.id).toBe(first.id);
+  expect(reloaded.data.body).toEqual(payload);
+});
+
+test("URL session values override pool settings even with a dev schema", async () => {
+  const url = new URL("postgres://localhost:5432/" + tdb.getDB());
+  url.username = process.env.POSTGRES_USER || "";
+  url.password = process.env.POSTGRES_PASSWORD || "";
+  url.searchParams.set("application_name", "explicit");
+  url.searchParams.set("statement_timeout", "100");
+  url.searchParams.set("lock_timeout", "678");
+  url.searchParams.set("idle_in_transaction_session_timeout", "12345");
+  const db = connect({
+    connectionString: url.toString(),
+    cfg: {
+      fallback_application_name: "fallback",
+      statement_timeout: 0,
+      lock_timeout: 89,
+      idle_in_transaction_session_timeout: 11111,
+    },
+    devSchema: { enabled: true, schemaName: "ent_feature" },
+  });
+  const { rows } = await db.getPool().query(`SELECT current_schema() AS schema,
+    current_setting('application_name') AS app,
+    current_setting('statement_timeout') AS timeout,
+    current_setting('lock_timeout') AS lock_timeout,
+    current_setting('idle_in_transaction_session_timeout') AS idle`);
+  expect(rows[0]).toEqual({ schema: "ent_feature", app: "explicit", timeout: "100ms", lock_timeout: "678ms", idle: "12345ms" });
+  await expect(db.getPool().query("SELECT pg_sleep(0.25)")).rejects.toThrow(/statement timeout/);
+});
