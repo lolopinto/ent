@@ -426,3 +426,13 @@ test("environment overrides YAML while explicit objects take precedence", () => 
   loadConfig({ runtime: "node", dbConnectionString: "postgres://localhost/test" });
   expect(DB.getInstance().db.runtime).toBe("node");
 });
+
+test.each([
+  ["runtime", "deno"],
+  ["postgresDriver", "jdbc"],
+])("rejects invalid YAML %s even under a valid environment override", (key, invalid) => {
+  process.env.ENT_RUNTIME = "node";
+  process.env.ENT_POSTGRES_DRIVER = "pg";
+  const yaml = key + ": " + invalid + "\ndbConnectionString: postgres://localhost/test";
+  expect(() => loadConfig(Buffer.from(yaml))).toThrow("invalid " + key);
+});

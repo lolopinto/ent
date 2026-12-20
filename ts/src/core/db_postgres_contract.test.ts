@@ -1,5 +1,6 @@
 import { TypeOverrides } from "pg";
-import DB, { Dialect, getSQLState } from "./db";
+import DB, { Dialect, defaultTimestampParser, getSQLState } from "./db";
+import { loadConfig } from "./config";
 import { Eq, sensitiveValue } from "./clause";
 import { ContextCache } from "./context";
 import { loadRows } from "./ent";
@@ -493,3 +494,48 @@ test("zero pool timeouts preserve limits from startup options", async () => {
     /statement timeout/,
   );
 });
+
+test("loading log settings leaves the active dev schema and pool intact", async () => {
+  const db = connect({
+    devSchema: { enabled: true, schemaName: "ent_feature" },
+  });
+  const url = new URL("postgres://localhost:5432/" + tdb.getDB());
+  url.username = process.env.POSTGRES_USER || "";
+  url.password = process.env.POSTGRES_PASSWORD || "";
+  const oldRuntime = process.env.ENT_RUNTIME;
+  try {
+    process.env.DB_CONNECTION_STRING = url.toString();
+    process.env.ENT_RUNTIME = bun ? "bun" : "node";
+    loadConfig(Buffer.from("log: info"));
+    tdb.trackRuntimeDB();
+    const current = DB.getInstance();
+    const { rows } = await current.getPool().query("SELECT source FROM marker");
+    expect(rows).toEqual([{ source: "feature" }]);
+    expect(current).toBe(db);
+  } finally {
+    delete process.env.DB_CONNECTION_STRING;
+    if (oldRuntime === undefined) delete process.env.ENT_RUNTIME;
+    else process.env.ENT_RUNTIME = oldRuntime;
+  }
+});
+
+if (driver === "pg") {
+  test("an explicit pg timestamp parser wins even when identical to the driver default", async () => {
+    const types = new TypeOverrides();
+    types.setTypeParser(1114, defaultTimestampParser);
+    const db = connect({
+      db: {
+        host: "localhost",
+        database: tdb.getDB(),
+        user: process.env.POSTGRES_USER,
+        password: process.env.POSTGRES_PASSWORD,
+        types,
+      },
+    });
+    // pg supports infinite timestamps. Ent's default UTC parser does not.
+    const { rows } = await db
+      .getPool()
+      .query("SELECT 'infinity'::timestamp AS until");
+    expect(rows[0].until).toBe(defaultTimestampParser("infinity"));
+  });
+}
