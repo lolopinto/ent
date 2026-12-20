@@ -14,9 +14,9 @@ import {
   parameterizedQueryOptions,
   loadEdgeData,
 } from "../core/ent";
+import { jsonStorage, type JSONStorage } from "../core/query_expression";
 import {
   getFields,
-  DBType,
   SchemaInputType,
   Field,
   getTransformedUpdateOp,
@@ -272,7 +272,7 @@ export class Orchestrator<
   >();
   private conditionalEdges: EdgeMap<TViewer> = new Map();
   private validatedFields: Data | null = null;
-  private jsonColumns?: Map<string, "json" | "jsonb">;
+  private jsonColumns?: Map<string, JSONStorage>;
   private logValues: Data | null;
   private changesets: Changeset[] = [];
   private dependencies: Map<ID, Builder<TEnt>> = new Map();
@@ -1379,15 +1379,10 @@ export class Orchestrator<
       }
       let dbKey = this.getStorageKey(fieldName);
 
-      if (
-        !field.type.postgresType &&
-        (field.type.dbType === DBType.JSON || field.type.dbType === DBType.JSONB)
-      ) {
+      const storage = jsonStorage(field);
+      if (storage) {
         this.jsonColumns ??= new Map();
-        this.jsonColumns.set(
-          dbKey,
-          field.type.dbType === DBType.JSON ? "json" : "jsonb",
-        );
+        this.jsonColumns.set(dbKey, storage);
       }
 
       let ret = await this.transformFieldValue(fieldName, field, dbKey, value);
