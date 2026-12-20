@@ -2,6 +2,7 @@ package field
 
 import (
 	"fmt"
+	"regexp"
 
 	"github.com/lolopinto/ent/internal/edge"
 	"github.com/lolopinto/ent/internal/enttype"
@@ -124,6 +125,24 @@ func foreignKeyInfoEqual(existing, fkey *ForeignKeyInfo) bool {
 		existing.OnDelete == fkey.OnDelete
 }
 
+// Extension helpers can add one quoted schema to an existing type. Keep
+// rejecting changes to the type, its modifiers, or an existing qualifier.
+var qualifiedExtensionType = regexp.MustCompile(`^"(?:[^"]|"")+"\.(\w+(?:\([^()]*\))?(?:\[\])*)$`)
+
+func addsExtensionSchema(old, next *Field) bool {
+	if old.dbExtension == "" || old.dbExtension != next.dbExtension {
+		return false
+	}
+	match := qualifiedExtensionType.FindStringSubmatch(next.dbTypeOverride)
+	return match != nil && match[1] == old.dbTypeOverride
+}
+
+// ExtensionTypeQualification records a metadata-only change to generated
+// column declarations when the installed type already has this schema.
+type ExtensionTypeQualification struct {
+	Column, Before, After string
+}
+
 func compareFieldMap(m1, m2 map[string]*Field) ([]change.Change, error) {
 	var ret []change.Change
 
@@ -141,13 +160,16 @@ func compareFieldMap(m1, m2 map[string]*Field) ([]change.Change, error) {
 
 		} else {
 			if !FieldEqual(f1, f2) {
+				mod := change.Change{Change: change.ModifyField, Name: k}
 				if f1.GetDbTypeForField() != f2.GetDbTypeForField() {
-					return nil, fmt.Errorf("changing the database type of a field isn't currently supported. you should drop field %s and add it back if you really want to do that", f1.FieldName)
+					if !addsExtensionSchema(f1, f2) {
+						return nil, fmt.Errorf("changing the database type of a field isn't currently supported. you should drop field %s and add it back if you really want to do that", f1.FieldName)
+					}
+					mod.ExtraInfo = ExtensionTypeQualification{
+						Column: f2.GetDbColName(), Before: f1.dbTypeOverride, After: f2.dbTypeOverride,
+					}
 				}
-				ret = append(ret, change.Change{
-					Change: change.ModifyField,
-					Name:   k,
-				})
+				ret = append(ret, mod)
 			}
 		}
 	}

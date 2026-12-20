@@ -132,69 +132,41 @@ export function resolveExtensions(
 export function getExtensionSearchPathSchemas(
   extensions: RuntimeDBExtension[],
 ): string[] {
-  const normalizedExtensions = normalizeExtensions(extensions);
-  const configuredExtensions = new Map(
-    normalizedExtensions.map((extension) => [extension.name, extension]),
-  );
-
-  const seen = new Set<string>();
-  const schemas: string[] = [];
-
-  function addSchemas(runtimeSchemas: string[]) {
-    for (const schema of runtimeSchemas) {
-      if (!schema || seen.has(schema)) {
-        continue;
+  // Registering parsers via an import must preserve the server's search path.
+  const schemas = new Set<string>();
+  for (const extension of normalizeExtensions(extensions)) {
+    for (const schema of extension.runtimeSchemas || []) {
+      if (schema) {
+        schemas.add(schema);
       }
-      seen.add(schema);
-      schemas.push(schema);
     }
   }
-
-  for (const extension of normalizedExtensions) {
-    addSchemas(extension.runtimeSchemas || []);
-  }
-
-  for (const handler of getRegisteredRuntimeHandlers()) {
-    const configured = configuredExtensions.get(handler.name);
-    addSchemas(
-      configured
-        ? configured.runtimeSchemas || []
-        : handler.runtimeSchemas || [],
-    );
-  }
-
-  return schemas;
+  return [...schemas];
 }
 
 export function buildExtensionSearchPath(
   resolvedDevSchema: ResolvedDevSchema,
   extensions: RuntimeDBExtension[],
 ): string | undefined {
-  const schemas: string[] = [];
-  if (resolvedDevSchema.enabled && resolvedDevSchema.schemaName) {
-    schemas.push(resolvedDevSchema.schemaName);
-  }
-  for (const schema of getExtensionSearchPathSchemas(extensions)) {
-    if (!schemas.includes(schema)) {
-      schemas.push(schema);
+  // Registered extensions must not widen the branch's search path.
+  if (resolvedDevSchema.enabled) {
+    const { schemaName, includePublic } = resolvedDevSchema;
+    if (!schemaName) {
+      throw new Error("An enabled dev schema requires a resolved schema name");
     }
+    return includePublic && schemaName !== "public"
+      ? `${schemaName},public`
+      : schemaName;
   }
-  if (
-    resolvedDevSchema.enabled &&
-    resolvedDevSchema.includePublic &&
-    !schemas.includes("public")
-  ) {
-    schemas.push("public");
-  }
-  if (
-    !resolvedDevSchema.enabled &&
-    schemas.length > 0 &&
-    !schemas.includes("public")
-  ) {
-    schemas.push("public");
-  }
-  if (schemas.length === 0) {
+
+  const schemas = getExtensionSearchPathSchemas(extensions);
+  // A public-only list is the default for extension helpers. Sending it as
+  // a startup option would replace a database or role's tenant search path.
+  if (!schemas.some((schema) => schema !== "public")) {
     return undefined;
+  }
+  if (!schemas.includes("public")) {
+    schemas.push("public");
   }
   return schemas.join(",");
 }
@@ -216,8 +188,9 @@ async function getInstalledExtensions(
       SELECT
         extname,
         extversion,
-        extnamespace::regnamespace::text AS install_schema
-      FROM pg_extension
+        ns.nspname AS install_schema
+      FROM pg_catalog.pg_extension ext
+      JOIN pg_catalog.pg_namespace ns ON ns.oid = ext.extnamespace
       WHERE extname = ANY($1::text[])
     `,
     [extensions.map((extension) => extension.name)],

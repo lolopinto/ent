@@ -1,6 +1,13 @@
-import { loadRows, query, type Clause, type QueryableDataOptions } from "@snowtop/ent";
+import {
+  DB,
+  loadRows,
+  query,
+  type Clause,
+  type QueryableDataOptions,
+} from "@snowtop/ent";
 import {
   cosineSimilarity,
+  getVectorSchema,
   nearestNeighbor,
   withinDistance,
   type VectorLike,
@@ -11,6 +18,7 @@ export interface SemanticChunkSearchOptions {
   embedding: VectorLike;
   limit?: number;
   maxDistance?: number;
+  vectorSchema?: string;
 }
 
 export interface SemanticChunkSearchRow {
@@ -33,7 +41,7 @@ export function buildSemanticChunkSearchClause(
       "embedding",
       options.embedding,
       options.maxDistance ?? 0.35,
-      "cosine",
+      { metric: "cosine", schema: options.vectorSchema },
     ),
   );
 }
@@ -44,6 +52,7 @@ export function buildSemanticChunkSearchQuery(
   const nearest = nearestNeighbor("embedding", options.embedding, {
     metric: "cosine",
     fieldAlias: "distance",
+    schema: options.vectorSchema,
   });
 
   return {
@@ -58,7 +67,7 @@ export function buildSemanticChunkSearchQuery(
       {
         alias: "similarity",
         expression: cosineSimilarity("embedding", options.embedding, {
-          key: "semantic_similarity",
+          schema: options.vectorSchema,
         }),
       },
     ],
@@ -71,6 +80,10 @@ export function buildSemanticChunkSearchQuery(
 export async function semanticChunkSearch(
   options: SemanticChunkSearchOptions,
 ): Promise<SemanticChunkSearchRow[]> {
-  const rows = await loadRows(buildSemanticChunkSearchQuery(options));
+  const vectorSchema =
+    options.vectorSchema ?? (await getVectorSchema(DB.getInstance()));
+  const rows = await loadRows(
+    buildSemanticChunkSearchQuery({ ...options, vectorSchema }),
+  );
   return rows as SemanticChunkSearchRow[];
 }

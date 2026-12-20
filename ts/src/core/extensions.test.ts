@@ -46,7 +46,7 @@ describe("extension search path", () => {
     clearExtensionRuntimes();
   });
 
-  test("combines dev schema, configured schemas, and registered defaults", () => {
+  test("only explicit public fallback extends the dev search path", () => {
     registerExtensionRuntime({
       name: "postgis",
       runtimeSchemas: ["public"],
@@ -66,7 +66,35 @@ describe("extension search path", () => {
           },
         ],
       ),
-    ).toBe("ent_dev_feature,extensions,public");
+    ).toBe("ent_dev_feature,public");
+  });
+
+  test("imports and public-only defaults leave the server path untouched", () => {
+    registerExtensionRuntime({ name: "vector", runtimeSchemas: ["public"] });
+    registerExtensionRuntime({ name: "custom", runtimeSchemas: ["addons"] });
+    expect(buildExtensionSearchPath({ enabled: false }, [])).toBeUndefined();
+    expect(
+      buildExtensionSearchPath({ enabled: false }, [
+        { name: "vector", runtimeSchemas: ["public"] },
+      ]),
+    ).toBeUndefined();
+  });
+
+  test("outside dev schemas, keep explicitly configured non-public schemas", () => {
+    registerExtensionRuntime({ name: "postgis", runtimeSchemas: ["public"] });
+    expect(
+      buildExtensionSearchPath({ enabled: false }, [
+        { name: "vector", runtimeSchemas: ["extensions"] },
+      ]),
+    ).toBe("extensions,public");
+  });
+
+  test("missing dev schema name cannot fall back to extension defaults", () => {
+    expect(() =>
+      buildExtensionSearchPath({ enabled: true }, [
+        { name: "vector", runtimeSchemas: ["public"] },
+      ]),
+    ).toThrow("resolved schema name");
   });
 
   test("returns undefined when nothing contributes to search path", () => {
@@ -80,7 +108,7 @@ describe("extension search path", () => {
     ).toBeUndefined();
   });
 
-  test("registered defaults participate without runtime config", () => {
+  test("registered defaults cannot add public to a strict dev schema", () => {
     registerExtensionRuntime({
       name: "postgis",
       runtimeSchemas: ["public"],
@@ -95,7 +123,7 @@ describe("extension search path", () => {
         },
         [],
       ),
-    ).toBe("ent_dev_feature,public");
+    ).toBe("ent_dev_feature");
   });
 });
 
@@ -185,7 +213,7 @@ describe("extension initialization", () => {
 
     expect(pool.query).toHaveBeenNthCalledWith(
       1,
-      expect.stringContaining("FROM pg_extension"),
+      expect.stringContaining("FROM pg_catalog.pg_extension"),
       [["postgis", "vector"]],
     );
     expect(pool.query).toHaveBeenNthCalledWith(
