@@ -84,7 +84,7 @@ class NodeContext extends ViewerContext implements RequestContext {
 
 /** Per-request context for Fetch servers. Node middleware is registered separately. */
 export class FetchContext extends ViewerContext {
-  readonly responseHeaders = new Headers();
+  readonly responseHeaders: Headers = new Headers();
   constructor(public readonly request: Request) {
     super();
   }

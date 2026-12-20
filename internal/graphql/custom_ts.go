@@ -643,7 +643,7 @@ func buildFieldConfigFrom(builder fieldConfigBuilder, processor *codegen.Process
 
 	// fieldConfig can have connection
 	result := &fieldConfig{
-		NeedsRequestContext: field.hasContextArgument(),
+		NeedsRequestContext: field.needsRequestContext(),
 		Exported:            true,
 		Name:                builder.getName(),
 		Description:         field.Description,
@@ -884,7 +884,7 @@ func getCustomGQLField(processor *codegen.Processor, cd *CustomData, field Custo
 		return nil, err
 	}
 	gqlField := &fieldType{
-		NeedsRequestContext: field.hasContextArgument(),
+		NeedsRequestContext: field.needsRequestContext(),
 		Name:                field.GraphQLName,
 		HasResolveFunction:  false,
 		FieldImports:        imports,

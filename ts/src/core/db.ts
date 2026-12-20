@@ -788,6 +788,8 @@ export function openSQLite(filePath = ""): SqliteDatabase {
     db = require("better-sqlite3")(filePath);
   }
   try {
+    // Match better-sqlite3's default even when using bun:sqlite.
+    db.exec("PRAGMA busy_timeout = 5000");
     db.exec("PRAGMA foreign_keys = ON");
     db.exec("PRAGMA journal_mode = WAL");
     return db;
@@ -820,6 +822,10 @@ export class Sqlite implements Connection, SyncClient {
     return values.map((value) => {
       if (typeof value === "boolean") {
         return Number(value);
+      }
+      // bun:sqlite otherwise wraps out-of-range values during binding.
+      if (typeof value === "bigint" && BigInt.asIntN(64, value) !== value) {
+        throw new RangeError("SQLite bigint exceeds the signed 64-bit range");
       }
       return value instanceof Date ? value.toISOString() : value;
     });

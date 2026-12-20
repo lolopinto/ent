@@ -1561,7 +1561,7 @@ func TestCustomResolverRequestContext(t *testing.T) {
 	inline := CustomField{FunctionContents: "return context.request.method;"}
 	explicit := CustomField{Args: []CustomItem{{IsContextArg: true}}}
 	ordinary := CustomField{Args: []CustomItem{{Name: "id"}}}
-	assert.True(t, inline.hasContextArgument())
-	assert.True(t, explicit.hasContextArgument())
-	assert.False(t, ordinary.hasContextArgument())
+	assert.True(t, inline.needsRequestContext())
+	assert.True(t, explicit.needsRequestContext())
+	assert.False(t, ordinary.needsRequestContext())
 }

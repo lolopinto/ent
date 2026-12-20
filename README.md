@@ -65,8 +65,9 @@ integrate with a different GraphQL transport.
 
 The generated Express server remains available for Node request middleware,
 Passport sessions and multipart uploads. A Fetch endpoint does not invoke
-registered Node authentication handlers. Custom resolvers that access
-Node request or response objects need an appropriate transport.
+registered Node authentication handlers. Inline custom resolvers retain the
+Node `RequestContext` type even without an explicit context argument. Use
+the Node transport for resolvers that depend on Node request or response APIs.
 
 ## Releases
 

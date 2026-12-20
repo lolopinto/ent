@@ -385,7 +385,11 @@ func (cf *CustomField) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-func (cf CustomField) hasContextArgument() bool {
+func (cf CustomField) needsRequestContext() bool {
+	// Inline code can use the resolver's context without declaring an argument.
+	if cf.FunctionContents != "" {
+		return true
+	}
 	for _, arg := range cf.Args {
 		if arg.IsContextArg {
 			return true
