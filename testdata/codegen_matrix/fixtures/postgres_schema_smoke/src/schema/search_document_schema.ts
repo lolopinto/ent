@@ -18,6 +18,13 @@ const SearchDocumentSchema = new EntSchema({
     publishedOn: DateType({ serverDefault: new Date("2024-01-02T12:00:00Z") }),
     reviewDates: DateListType({ nullable: true }),
     ranks: IntegerListType({ serverDefault: [] }),
+    lookup: StructType({
+      tsType: "DocumentLookup",
+      storageKey: "lookup_key",
+      nullable: true,
+      unique: true,
+      fields: { externalId: StringType() },
+    }),
     prefs: StructType({
       tsType: "DocumentPrefs",
       serverDefault: { theme: "light" },
