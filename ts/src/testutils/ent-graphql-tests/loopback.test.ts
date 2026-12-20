@@ -154,6 +154,52 @@ test("two plain clients can share one server without leaking a listener", async 
   }
 });
 
+test.each([
+  "factory",
+  "wrapped",
+  "external",
+])("%s sessions accept only their original Express app", async (kind) => {
+  const requests: string[] = [];
+  const createApp = (name: string) => {
+    const app = express();
+    app.post("/graphql", (_req, res) => {
+      requests.push(name);
+      res.json({ data: { hello: "world" } });
+    });
+    return app;
+  };
+  const original = createApp("original");
+  const other = createApp("other");
+  const factory = (app: typeof original) => {
+    if (kind === "wrapped") {
+      // The server exposes only the wrapper as its request listener.
+      return supertest.agent(createServer((req, res) => app(req, res)));
+    }
+    return supertest.agent(app);
+  };
+  const agent = await expectQueryFromRoot(
+    {
+      ...config,
+      server: original,
+      test: kind === "external" ? supertest.agent(original) : factory,
+    },
+    ["", "world"],
+  );
+  try {
+    const query = (server?: typeof original) =>
+      expectQueryFromRoot({ ...config, server, test: agent }, ["", "world"]);
+    await expect(query(other)).rejects.toThrow(
+      "supplied loopback server or URL",
+    );
+    expect(requests).toEqual(["original"]);
+    expect(await query(original)).toBe(agent);
+    expect(await query()).toBe(agent);
+    expect(requests).toEqual(["original", "original", "original"]);
+  } finally {
+    await cleanupGraphQLTestAgent(agent);
+  }
+});
+
 test("a session agent supports an HTTP request started one promise later", async () => {
   const agent = await expectQueryFromRoot(
     {

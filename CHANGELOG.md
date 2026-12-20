@@ -25,7 +25,7 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 ### Fixed
 
 - Update file discovery to use patched versions of `glob` and `minimatch`, and refresh the RSVP frontend and documentation dependencies to address security advisories (#2060).
-- Prevent GraphQL test requests from reaching another local service on macOS. Pass the matching `server` or URL the first time you use a plain Supertest client. Reusing a client with a conflicting endpoint now fails before dispatch. For session cleanup, load `@snowtop/ent-graphql-tests/dist/setup` in Jest or call `cleanupGraphQLTestAgent` explicitly (#2065).
+- Prevent GraphQL test requests from reaching another local service on macOS. Pass the matching `server` or URL the first time you use a plain Supertest client. Reusing a client with a conflicting Express app, server or URL now fails before dispatch. For session cleanup, load `@snowtop/ent-graphql-tests/dist/setup` in Jest or call `cleanupGraphQLTestAgent` explicitly (#2065).
 - Preserve Ent-managed PostgreSQL extensions and external seed baselines in `schema.sql`. Reject unverifiable dependencies and incompatible preinstalled extensions, and support the snapshot-format transition during incremental codegen. Keep CLI snapshot stdout replayable and return a nonzero status on failure (#2057).
 - update example CSV parsers, the RSVP frontend, and documentation dependencies to patched releases; preserve CSV uploads with quoted fields and empty records (#2048).
 - enforce custom-query privacy for rows and counts (#2049).

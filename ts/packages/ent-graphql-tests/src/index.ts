@@ -31,7 +31,7 @@ type Cleanup = () => Promise<void>;
 
 interface ClientTarget {
   target: Express | Server | string;
-  // bunTest connects by URL even when the caller supplied a server or app.
+  // Original factory input when Supertest wraps an app or Bun uses a URL.
   server?: Server | Express;
 }
 
@@ -290,7 +290,7 @@ async function prepareRequest(config: queryConfig): Promise<PreparedRequest> {
     if (!client) {
       throw new Error("config.test must return a supertest agent");
     }
-    return clientRequest(client, path, config.server, true);
+    return clientRequest(client, path, config.server, app);
   }
   const client = supertest(app);
   targets.set(client, { target: app });
@@ -301,17 +301,29 @@ async function clientRequest(
   client: supertest.Agent,
   path: string,
   supplied?: Server | string | Express,
-  fromFactory = false,
+  factoryInput?: Express | Server | string,
 ): Promise<PreparedRequest> {
   // A plain supertest(target) first reveals its target in .post(), which
   // itself may call listen(0). Require it up front to avoid a bind/close cycle.
-  const known = targets.get(client);
   const agentTarget = (client as { app?: Server | string }).app;
+  let known = targets.get(client);
+  // A session factory receives the Express app, but Supertest exposes the
+  // HTTP server it created around that app. Preserve both identities.
+  if (
+    !known &&
+    typeof factoryInput === "function" &&
+    typeof agentTarget === "object"
+  ) {
+    known = { target: agentTarget, server: factoryInput };
+    targets.set(client, known);
+  }
   const target = known?.target ?? agentTarget ?? supplied;
-  // Supertest wraps Express handlers in a server, so only compare the
-  // handler itself when the helper retained its identity.
+  // For an external agent we can only verify a directly registered handler.
   const wrapsApp =
-    !known && typeof agentTarget === "object" && typeof supplied === "function";
+    !known &&
+    typeof agentTarget === "object" &&
+    typeof supplied === "function" &&
+    agentTarget.listeners("request").includes(supplied);
   if (
     supplied !== undefined &&
     supplied !== target &&
@@ -334,7 +346,12 @@ async function clientRequest(
   try {
     const transport = typeof target === "function" ? supertest(srv) : client;
     const { request } = await post(transport, path, srv);
-    return { client, request, cleanup, session: fromFactory && !!agentTarget };
+    return {
+      client,
+      request,
+      cleanup,
+      session: factoryInput !== undefined && !!agentTarget,
+    };
   } catch (err) {
     await cleanup?.();
     throw err;
