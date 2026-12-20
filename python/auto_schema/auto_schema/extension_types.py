@@ -6,9 +6,9 @@ from typing import NamedTuple
 import sqlalchemy as sa
 
 _IDENTIFIER = r'"(?:[^"]|"")+"|[A-Za-z_][A-Za-z0-9_$]*'
+_OBJECT = rf'(?:(?P<schema>{_IDENTIFIER})\.)?(?P<name>{_IDENTIFIER})'
 _TYPE = re.compile(
-    rf'(?:(?P<schema>{_IDENTIFIER})\.)?(?P<name>{_IDENTIFIER})'
-    r'(?P<modifiers>\([^()]*\))?(?P<arrays>(?:\[\])*)'
+    _OBJECT + r'(?P<modifiers>\([^()]*\))?(?P<arrays>(?:\[\])*)'
 )
 
 
@@ -21,7 +21,7 @@ def _identifier(name):
 
 
 def operator_class_matches(expected, namespace, name):
-    match = re.fullmatch(rf'(?:(?P<schema>{_IDENTIFIER})\.)?(?P<name>{_IDENTIFIER})', expected)
+    match = re.fullmatch(_OBJECT, expected)
     return bool(
         match and _identifier(match["name"]) == name
         and _identifier(match["schema"]) in (None, namespace)
@@ -82,7 +82,7 @@ def _type_modifier(connection, row, modifiers):
     ).scalar_one()
 
 
-def resolve_extension_type(connection, metadata, type_name, *, for_ddl=False) -> ExtensionType | None:
+def resolve_extension_type(connection, metadata, type_name) -> ExtensionType | None:
     match = _TYPE.fullmatch(type_name)
     if not match or metadata is None:
         return None
@@ -91,9 +91,17 @@ def resolve_extension_type(connection, metadata, type_name, *, for_ddl=False) ->
     if not names:
         return None
 
+    row = _extension_type(connection, names, _identifier(match["name"]), _identifier(match["schema"]))
+    if row is None:
+        return None
+    modifier = _type_modifier(connection, row, match["modifiers"])
+    return ExtensionType(row.nspname, row.typarray if match["arrays"] else row.oid, modifier)
+
+
+def _extension_type(connection, names, name, schema):
     # A legacy declaration may lack a namespace. Only a declared extension
     # member qualifies, even when another schema offers a type of the same name.
-    row = connection.execute(sa.text("""
+    return connection.execute(sa.text("""
         SELECT t.oid, t.typarray, t.typname, n.nspname,
                p.proname AS parser, pn.nspname AS parser_schema
         FROM pg_catalog.pg_type t
@@ -106,11 +114,37 @@ def resolve_extension_type(connection, metadata, type_name, *, for_ddl=False) ->
         LEFT JOIN pg_catalog.pg_namespace pn ON pn.oid = p.pronamespace
         WHERE t.typname = :name AND lower(e.extname) = ANY(:extensions)
           AND n.nspname = COALESCE(:schema, n.nspname)
-    """), {"name": _identifier(match["name"]), "extensions": names,
-           "schema": _identifier(match["schema"])}).one_or_none()
-    if row is None:
-        return None
-    # For DDL PostgreSQL itself will parse the modifiers while executing the
-    # original declaration. Only comparison needs their catalog representation.
-    modifier = -1 if for_ddl else _type_modifier(connection, row, match["modifiers"])
-    return ExtensionType(row.nspname, row.typarray if match["arrays"] else row.oid, modifier)
+    """), {"name": name, "extensions": names, "schema": schema}).one_or_none()
+
+
+def _operator_class_schema(connection, names, name, method):
+    return connection.execute(sa.text("""
+        SELECT DISTINCT n.nspname
+        FROM pg_catalog.pg_opclass o
+        JOIN pg_catalog.pg_am a ON a.oid = o.opcmethod
+        JOIN pg_catalog.pg_namespace n ON n.oid = o.opcnamespace
+        JOIN pg_catalog.pg_depend d ON d.objid = o.oid
+          AND d.classid = 'pg_catalog.pg_opclass'::regclass AND d.deptype = 'e'
+          AND d.refclassid = 'pg_catalog.pg_extension'::regclass
+        JOIN pg_catalog.pg_extension e ON e.oid = d.refobjid
+        WHERE o.opcname = :name AND a.amname = :method
+          AND lower(e.extname) = ANY(:extensions)
+    """), {"name": name, "method": method, "extensions": names}).scalar_one_or_none()
+
+
+def qualify_extension_reference(connection, locations, declaration, *, method=None):
+    """Resolve only unqualified names or recorded origins of a declared extension."""
+    match = re.fullmatch(_OBJECT, declaration) if method else _TYPE.fullmatch(declaration)
+    if not match or not (names := locations.get(_identifier(match["schema"]))):
+        return declaration
+    name = _identifier(match["name"])
+    if method:
+        schema = _operator_class_schema(connection, names, name, method)
+    else:
+        row = _extension_type(connection, names, name, None)
+        schema = row.nspname if row is not None else None
+    if not schema:
+        return declaration
+    # Keep identifier quoting, type modifiers and array dimensions verbatim.
+    quoted = connection.dialect.identifier_preparer.quote_identifier(schema)
+    return f"{quoted}.{declaration[match.start('name'):]}"

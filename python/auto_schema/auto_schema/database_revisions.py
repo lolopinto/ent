@@ -11,27 +11,53 @@ import sqlalchemy as sa
 from . import compare
 
 
-def _extension_creations(script):
-    # Inspect generated declarations without executing migration Python or
-    # depending on its formatting. Never guess the owner of a dynamic call.
+def _upgrade_calls(script, operation):
+    # Inspect structured upgrade operations without executing migration code.
     tree = ast.parse(Path(script.path).read_bytes(), filename=script.path)
     for function in tree.body:
         if not isinstance(function, ast.FunctionDef) or function.name != "upgrade":
             continue
         for node in ast.walk(function):
-            if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
-                    and node.func.attr == "create_db_extension"):
-                continue
-            arg = node.args[0] if node.args else next(
-                (kw.value for kw in node.keywords if kw.arg == "extension"), None,
-            )
-            try:
-                declaration = ast.literal_eval(arg)
-            except (ValueError, TypeError):
-                declaration = None
-            if not isinstance(declaration, dict) or not isinstance(declaration.get("name"), str):
-                raise ValueError(f"cannot squash dynamic extension declaration in revision {script.revision}")
-            yield declaration["name"].lower()
+            if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                    and node.func.attr == operation):
+                yield node
+
+
+def _literal(call, position, keyword):
+    arg = call.args[position] if len(call.args) > position else next(
+        (kw.value for kw in call.keywords if kw.arg == keyword), None,
+    )
+    try:
+        return ast.literal_eval(arg)
+    except (ValueError, TypeError):
+        return None
+
+
+def _extension_creations(script):
+    for call in _upgrade_calls(script, "create_db_extension"):
+        declaration = _literal(call, 0, "extension")
+        if not isinstance(declaration, dict) or not isinstance(declaration.get("name"), str):
+            raise ValueError(f"cannot squash dynamic extension declaration in revision {script.revision}")
+        yield declaration["name"].lower()
+
+
+def _previous_locations(context, extensions):
+    # A fresh branch can reference an old namespace before reaching the move.
+    # Include later revisions even when replay stops at an intermediate head.
+    names = {ext["name"].lower() for ext in extensions}
+    locations: dict[str, list[str]] = {}
+    for script in context.script.walk_revisions():
+        # Alembic already loaded the modules. Avoid reopening every revision
+        # in a long history when only a few contain structured moves.
+        code = getattr(script.module.upgrade, "__code__", None)
+        if code is None or "set_db_extension_schema" not in code.co_names:
+            continue
+        for call in _upgrade_calls(script, "set_db_extension_schema"):
+            name = _literal(call, 0, "extension_name")
+            origin = _literal(call, 1, "from_schema")
+            if isinstance(origin, str) and isinstance(name, str) and name.lower() in names:
+                locations.setdefault(origin, []).append(name.lower())
+    return locations
 
 
 def squash_extensions(command, target, metadata):
@@ -115,7 +141,7 @@ def _already_applied(**kwargs):
 def branch_migrations(context, metadata):
     branch = context.opts.get("ent_dev_schema")
     if not branch:
-        yield
+        yield {}
         return
 
     connection = context.connection
@@ -126,13 +152,15 @@ def branch_migrations(context, metadata):
             compare.validate_shared_extensions(extensions, compare._get_db_extensions(connection), branch)
         scripts = _database_scripts(context, branch)
 
+    locations = _previous_locations(context, extensions) if extensions else {}
+
     # Keep Alembic responsible for traversal, merges and version rows. Only
     # replace the two callables on this command's loaded revision modules.
     originals = [(s.module, s.module.upgrade, s.module.downgrade) for s in scripts]
     try:
         for module, _, _ in originals:
             module.upgrade = module.downgrade = _already_applied
-        yield
+        yield locations
     finally:
         for module, upgrade, downgrade in originals:
             module.upgrade, module.downgrade = upgrade, downgrade

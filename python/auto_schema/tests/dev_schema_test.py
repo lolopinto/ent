@@ -117,6 +117,53 @@ class TestPostgresDevSchema(object):
         assert isinstance(alter, ops.AlterColumnOp)
         assert alter.modify_type.type_name == prefix + type_name + "(7)"
 
+    @pytest.mark.parametrize("fallback", [False, True])
+    def test_pgvector_type_and_index_comparison_after_move(self, new_test_runner, empty_metadata, fallback):
+        owner = new_test_runner(empty_metadata)
+        conn = owner.get_connection()
+        if not conn.scalar(sa.text("SELECT 1 FROM pg_available_extensions WHERE name = 'vector'")):
+            pytest.skip("pgvector is required")
+        conn.execute(sa.text('CREATE SCHEMA "Shared Addons"'))
+        conn.commit()
+
+        def model(schema):
+            metadata = sa.MetaData()
+            metadata.info["db_extensions"] = {"public": [
+                {"name": "vector", "install_schema": schema, "provisioned_by": "ent"},
+            ]}
+            table = sa.Table("chunks", metadata, sa.Column(
+                "embedding", schema_item.CustomSQLAlchemyType(f'"{schema}".vector(3)'),
+            ))
+            sa.Index("embedding_idx", table.c.embedding, postgresql_using="ivfflat",
+                     postgresql_ops={"embedding": f'"{schema}".vector_cosine_ops'})
+            return metadata
+
+        initial = new_test_runner(model("public"), prev_runner=owner)
+        initial.run()
+        initial.get_connection().commit()
+        first, = initial.cmd.get_heads()
+        write_revision(initial, "move_vector", first,
+                       """op.set_db_extension_schema("vector", "public", "Shared Addons")""",
+                       """op.set_db_extension_schema("vector", "Shared Addons", "public")""")
+        current = model("Shared Addons")
+        moved = new_test_runner(current, prev_runner=initial)
+        moved.upgrade()
+        assert moved.compute_changes() == []
+        branch = new_test_runner(current, prev_runner=moved, args_override={
+            "db_schema": "feature", "db_schema_include_public": fallback,
+        })
+        branch.upgrade()
+        assert branch.compute_changes() == []
+        # Replay from a partial head and keep the shared installation intact.
+        branch.downgrade("base", delete_files=False)
+        branch.upgrade(first)
+        assert branch.get_connection().scalar(sa.text("""
+            SELECT a.atttypid = '"Shared Addons".vector'::regtype AND a.atttypmod = 3
+            FROM pg_attribute a WHERE a.attrelid = 'feature.chunks'::regclass AND a.attname = 'embedding'
+        """))
+        branch.upgrade()
+        assert branch.compute_changes() == []
+
     def test_read_only_modifier_resolution(self, new_test_runner, empty_metadata):
         # The ordinary PostgreSQL matrix has no PostGIS or vector packages.
         # Exercise the same modifier API on every supported server version.
@@ -575,6 +622,77 @@ class TestPostgresMigrationOwnership:
             branch.upgrade(sql=True)
         with pytest.raises(ValueError, match="squash"):
             branch.squash("all")
+
+    @pytest.mark.parametrize("progressive", [True, False])
+    def test_offline_export_checks_scope_before_opening_file(
+        self, new_test_runner, empty_metadata, tmp_path, progressive,
+    ):
+        file = tmp_path / "export.sql"
+        args = {} if progressive else {"sql": str(file)}
+
+        def export(r):
+            if progressive:
+                r.progressive_sql(file=str(file))
+            else:
+                r.upgrade("base:heads", sql=str(file))
+
+        owner = new_test_runner(empty_metadata)
+        write_revision(owner, "initial", None, 'op.create_table("items", sa.Column("id", sa.Integer()))',
+                       'op.drop_table("items")')
+        for existing in (True, False):
+            if existing:
+                file.write_bytes(b"previous export\n")
+            with pytest.raises(ValueError, match="offline migration"):
+                export(new_test_runner(empty_metadata, prev_runner=owner,
+                                       args_override={"db_schema": "feature", **args}))
+            if existing:
+                assert file.read_bytes() == b"previous export\n"
+                file.unlink()
+            else:
+                assert not file.exists()
+
+        export(new_test_runner(empty_metadata, prev_runner=owner,
+                               args_override={"db_schema": "public", **args}))
+        assert "CREATE TABLE items" in file.read_text()
+
+    def test_only_redirect_members_of_the_moved_extension(self, new_test_runner, empty_metadata):
+        empty_metadata.info["db_extensions"] = {"public": [
+            {"name": "hstore", "install_schema": "shared"},
+            {"name": "pg_trgm", "install_schema": "shared"},
+        ]}
+        owner = new_test_runner(empty_metadata)
+        conn = owner.get_connection()
+        conn.execute(sa.text('CREATE SCHEMA "Old Types"'))
+        conn.execute(sa.text("CREATE SCHEMA shared"))
+        conn.execute(sa.text("CREATE DOMAIN public.hstore AS text"))
+        conn.commit()
+        write_revision(owner, "initial", None, """
+op.create_db_extension({"name": "hstore", "install_schema": "Old Types"})
+op.create_db_extension({"name": "pg_trgm", "install_schema": "public"})
+op.create_table("records",
+    sa.Column("attrs", CustomSQLAlchemyType('"Old Types"."hstore"[]')),
+    sa.Column("label", CustomSQLAlchemyType("public.hstore")))
+""", 'op.drop_table("records")')
+        write_revision(owner, "relocate", "initial", """
+op.set_db_extension_schema(extension_name="hstore", from_schema="Old Types", to_schema="shared")
+op.set_db_extension_schema("pg_trgm", "public", "shared")
+""", """
+op.set_db_extension_schema("pg_trgm", "shared", "public")
+op.set_db_extension_schema("hstore", "shared", "Old Types")
+""")
+        owner.upgrade("initial")
+        assert conn.scalar(sa.text("""SELECT to_regtype('"Old Types".hstore') IS NOT NULL"""))
+        owner.upgrade()
+        branch = new_test_runner(empty_metadata, prev_runner=owner, args_override={"db_schema": "feature"})
+        branch.upgrade()
+        # Public is also a historical location, but only for pg_trgm.
+        assert branch.get_connection().scalar(sa.text("""
+            SELECT array_agg(atttypid ORDER BY attnum) =
+                   ARRAY['shared.hstore[]'::regtype::oid, 'public.hstore'::regtype::oid]
+            FROM pg_attribute WHERE attrelid = 'feature.records'::regclass AND attnum > 0
+        """))
+        branch.downgrade("base", delete_files=False)
+        assert conn.scalar(sa.text("SELECT to_regtype('shared.hstore') IS NOT NULL"))
 
     def test_legacy_mixed_revision_preserves_extension(self, new_test_runner, empty_metadata):
         owner = new_test_runner(empty_metadata)
