@@ -1,7 +1,7 @@
 // NB: this is copied from ent-graphql-tests package until I have time to figure out how to share code here effectively
 // the circular dependencies btw this package and ent-graphql-tests seems to imply something needs to change
 import { once } from "node:events";
-import { createServer, Server } from "node:http";
+import { createServer, type RequestListener, Server } from "node:http";
 import express, { Express, RequestHandler } from "express";
 import {
   GraphQLArgument,
@@ -151,44 +151,57 @@ type BunTestTarget = {
 
 // Supertest connects to 127.0.0.1 but auto-listens on a wildcard. On macOS
 // another IPv4 listener can own the same port and receive our request.
-const testServers = new WeakMap<supertest.Agent, Server>();
-const listeners = new WeakMap<
-  Server,
-  { ready: Promise<unknown>; users: number }
->();
+const targets = new WeakMap<supertest.Agent, RequestListener | Server>();
 
-async function bindLoopback(srv: unknown) {
-  if (!(srv instanceof Server)) {
-    return;
+function loopbackPort(srv: Server) {
+  const address = srv.address();
+  if (
+    !address ||
+    typeof address === "string" ||
+    address.address !== "127.0.0.1"
+  ) {
+    throw new Error("GraphQL tests require a server bound to 127.0.0.1");
+  }
+  return address.port;
+}
+
+async function listen(srv: Server) {
+  await once(srv.listen(0, "127.0.0.1"), "listening");
+  return () =>
+    new Promise<void>((resolve, reject) => {
+      srv.close((err) => (err ? reject(err) : resolve()));
+    });
+}
+
+// Supertest can start and close its own listener as soon as a caller uses
+// agent.get(). Give each GraphQL request a private listener for the same app.
+async function prepareRequest(client: supertest.Agent) {
+  const app = (client as { app?: Server | string }).app;
+  let handler = targets.get(client) ?? app;
+  if (handler && typeof handler === "object" && handler.listening) {
+    loopbackPort(handler);
+    return { client, requestClient: client, cleanup: undefined };
+  }
+  if (handler instanceof Server) {
+    // Remember the handler before yielding. Even if an ordinary request starts
+    // the original server, later GraphQL queries still use a private listener.
+    const source = handler;
+    handler = (req, res) => source.emit("request", req, res);
+    targets.set(client, handler);
+  }
+  if (typeof handler !== "function") {
+    // URL-based clients manage their own endpoint.
+    return { client, requestClient: client, cleanup: undefined };
   }
 
-  let listener = listeners.get(srv);
-  if (!listener) {
-    if (srv.listening) {
-      return; // The caller owns this listener.
-    }
-    listener = {
-      ready: once(srv.listen(0, "127.0.0.1"), "listening"),
-      users: 0,
-    };
-    listeners.set(srv, listener);
-  }
-  // Overlapping queries on the same agent share startup and the last one closes it.
-  listener.users++;
-  try {
-    await listener.ready;
-  } catch (err) {
-    listeners.delete(srv);
-    throw err;
-  }
-  return async () => {
-    if (--listener.users === 0) {
-      listeners.delete(srv);
-      await new Promise<void>((resolve, reject) => {
-        srv.close((err) => (err ? reject(err) : resolve()));
-      });
-    }
-  };
+  const srv = createServer(handler);
+  // Session agents read this.app when constructing a request. Inherit the
+  // cookie jar and defaults without changing the original agent's target.
+  const requestClient: supertest.Agent =
+    app instanceof Server
+      ? Object.create(client, { app: { value: srv } })
+      : supertest(srv);
+  return { client, requestClient, cleanup: await listen(srv) };
 }
 
 async function getTestAgent(config: queryConfig) {
@@ -200,44 +213,41 @@ async function getTestAgent(config: queryConfig) {
     if (process.versions.bun && config.bunTest) {
       // A URL-backed Bun agent needs the same port until explicit cleanup.
       const srv = typeof app === "function" ? createServer(app) : app;
-      const close = await bindLoopback(srv);
+      const close = srv.listening ? undefined : await listen(srv);
       try {
-        const address = srv.address();
-        if (!address || typeof address === "string") {
-          throw new Error("could not determine test server address");
-        }
+        const port = loopbackPort(srv);
         config.test?.(app);
         client = config.bunTest({
           app,
-          url: `http://127.0.0.1:${address.port}`,
+          url: `http://127.0.0.1:${port}`,
         });
         if (close) {
           (client as any)[bunAgentServerClose] =
             registerBunAgentServerCleanup(close);
         }
-        return { agent: client, cleanup: undefined };
+        return { client, requestClient: client, cleanup: undefined };
       } catch (err) {
         await close?.();
         throw err;
       }
     }
     if (config.test) {
+      if (app.listening) {
+        loopbackPort(app);
+      }
       client = config.test(app);
       if (!client) {
         throw new Error("config.test must return a supertest agent");
       }
     } else {
-      const target = typeof app === "function" ? createServer(app) : app;
-      client = supertest(target);
-      // Plain supertest(server) keeps the server private. Remember it for reuse.
-      if (target instanceof Server) {
-        testServers.set(client, target);
+      client = supertest(app);
+      // Plain supertest(app) keeps the target private.
+      if (typeof app === "function" || app instanceof Server || app.listening) {
+        targets.set(client, app);
       }
     }
   }
-  // supertest.agent(app) stores the HTTP server on the agent itself.
-  const srv = testServers.get(client) ?? (client as { app?: unknown }).app;
-  return { agent: client, cleanup: await bindLoopback(srv) };
+  return prepareRequest(client);
 }
 
 function makeGraphQLRequest(
@@ -474,6 +484,7 @@ interface queryConfig {
   callback?: (res: supertest.Response) => void;
   inlineFragmentRoot?: string;
   customHandlers?: RequestHandler[];
+  /** Pass an Express app or an HTTP server. Existing listeners must bind to 127.0.0.1. */
   server?: any;
   graphQLPath?: string;
 }
@@ -627,10 +638,10 @@ async function expectFromRoot(
   if (config.debugMode) {
     console.log(q);
   }
-  const { agent: st, cleanup } = await getTestAgent(config);
+  const { client: st, requestClient, cleanup } = await getTestAgent(config);
   let res: supertest.Response;
   try {
-    const request = makeGraphQLRequest(st, config, q, fieldArgs);
+    const request = makeGraphQLRequest(requestClient, config, q, fieldArgs);
     res = await request.expect("Content-Type", /json/);
   } finally {
     if (cleanup) {
