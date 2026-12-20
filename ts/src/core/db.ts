@@ -164,7 +164,6 @@ interface clientConfigArgs {
 // database file in yml file
 // database/config.yml
 function getClientConfig(args?: clientConfigArgs): DatabaseInfo | null {
-  const extensions = resolveExtensions(args?.extensions);
   const runtime = normalizeRuntimeMode(
     args?.runtime ?? (process.env.ENT_RUNTIME as RuntimeMode | undefined),
   );
@@ -180,7 +179,7 @@ function getClientConfig(args?: clientConfigArgs): DatabaseInfo | null {
     info.runtime = runtime;
     info.postgresDriver = postgresDriver;
     info.devSchema = args?.devSchema;
-    info.extensions = extensions;
+    info.extensions = args?.extensions;
     return info;
   }
 
@@ -191,7 +190,7 @@ function getClientConfig(args?: clientConfigArgs): DatabaseInfo | null {
       info.runtime = runtime;
       info.postgresDriver = postgresDriver;
       info.devSchema = args?.devSchema;
-      info.extensions = extensions;
+      info.extensions = args?.extensions;
       return info;
     }
 
@@ -219,7 +218,7 @@ function getClientConfig(args?: clientConfigArgs): DatabaseInfo | null {
         runtime,
         postgresDriver,
         devSchema: args?.devSchema,
-        extensions,
+        extensions: args?.extensions,
       };
     }
 
@@ -254,7 +253,7 @@ function getClientConfig(args?: clientConfigArgs): DatabaseInfo | null {
         runtime,
         postgresDriver,
         devSchema: args?.devSchema,
-        extensions,
+        extensions: args?.extensions,
       };
     }
     throw new Error(`invalid yaml configuration in file`);
@@ -459,9 +458,10 @@ export default class DB {
     const resolvedDevSchema = devSchemaEnabled
       ? resolveDevSchema(db.devSchema)
       : { enabled: false };
-    const extensions = db.extensions || [];
 
     if (db.dialect === Dialect.Postgres) {
+      const extensions = resolveExtensions(db.extensions);
+      db.extensions = extensions;
       const searchPath = devSchemaSearchPath(resolvedDevSchema);
       const postgresDriver = normalizePostgresDriver(db.postgresDriver);
       db.runtime = normalizeRuntimeMode(db.runtime);
@@ -582,6 +582,15 @@ export default class DB {
     DB.instance = new DB(clientConfig);
     DB.dialect = DB.instance.db.dialect;
     return DB.instance;
+  }
+
+  // Expressions can be constructed before the first lazy connection.
+  // Reading the generated declaration must never open a pool.
+  static getExtensionSchema(name: string): string | undefined {
+    const extensions = DB.instance
+      ? DB.instance.db.extensions
+      : resolveExtensions();
+    return extensions?.find((extension) => extension.name === name)?.installSchema;
   }
 
   static getDialect(): Dialect {

@@ -192,9 +192,13 @@ export function parseVectorLiteral(value: string | null | undefined): number[] |
 }
 
 function vectorSchema(explicit?: string): string {
-  return explicit ?? DB.instance?.db.extensions?.find(
-    (ext) => ext.name === VECTOR_EXTENSION_NAME,
-  )?.installSchema ?? "public";
+  // Older peer releases only expose explicitly configured installations.
+  const db = DB.instance?.db;
+  return explicit ??
+    ("getExtensionSchema" in DB && typeof DB.getExtensionSchema === "function"
+      ? DB.getExtensionSchema(VECTOR_EXTENSION_NAME)
+      : db?.extensions?.find((ext) => ext.name === VECTOR_EXTENSION_NAME)?.installSchema) ??
+    "public";
 }
 
 function schemaPrefix(schema: string): string {

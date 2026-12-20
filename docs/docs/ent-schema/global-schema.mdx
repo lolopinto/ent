@@ -158,7 +158,9 @@ Set `installSchema` to the raw schema name for any generated extension-backed
 type or operator class. Codegen quotes the identifier and checks installed
 objects against the declared extension. A location mismatch stops generation.
 Branch migrations validate the shared installation and leave its lifecycle to
-the database owner. Remove `runtimeSchemas` and follow the
+the database owner. Codegen writes the same declarations to
+`src/schema/.ent/extensions.json`. [Include this file in your deployment](/docs/advanced-topics/configuration#db-extensions-at-runtime)
+so query helpers use `installSchema` automatically. Remove `runtimeSchemas` and follow the
 [PostgreSQL upgrade guide](/docs/advanced-topics/configuration#upgrading-existing-postgresql-projects)
 for runtime setup, existing revisions and verification.
 

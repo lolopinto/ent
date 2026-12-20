@@ -228,45 +228,72 @@ The extension packages register parsers on import. They leave the PostgreSQL
 search path alone. Outside dev mode, configure your tenant path on the role,
 database or connection. Keep application table lookup separate from extension SQL.
 
-Share the same declarations between your global schema and runtime configuration.
-For example, define this list in a small module with no database initialization.
+Declare each extension once in your [global schema](/docs/ent-schema/global-schema#database-extensions).
+For example, a project with a shared pgvector installation and an external
+PostGIS installation can use the following declarations.
 
-```ts
+```ts title="src/schema/__global__schema.ts"
 import { PgVectorExtension } from "@snowtop/ent-pgvector";
 import { PostGISExtension } from "@snowtop/ent-postgis";
 
-export const extensions = [
-  PgVectorExtension({ installSchema: "extensions" }),
-  PostGISExtension({ installSchema: "public", provisionedBy: "external" }),
-];
+export default {
+  dbExtensions: [
+    PgVectorExtension({ installSchema: "extensions" }),
+    PostGISExtension({ installSchema: "public", provisionedBy: "external" }),
+  ],
+};
 ```
 
-Use `dbExtensions: extensions` in your global schema and pass `extensions` to
-`loadConfig`. The runtime checks the configured installations, including pinned
-versions and locations. Use the `pg` driver for extension type parsers. Bun SQL
-rejects configured extensions that require those parsers.
+Run `tsent codegen`. It writes `src/schema/.ent/extensions.json` and removes
+that file when the last extension is removed. The file contains extension
+declarations only. The runtime reads it automatically, including in production
+and before the first lazy connection. The database connection checks installed
+extensions against the declared locations and version pins. Use the `pg` driver
+for extension type parsers. Bun SQL rejects configured extensions that need them.
+
+**Ship the generated file with the application.** If you deploy from Git, track
+the file or regenerate it during the build. For projects that ignore `.ent`,
+add these rules to the application package's `.gitignore`. They keep local
+branch state ignored.
+
+```gitignore
+!src/schema/.ent/
+src/schema/.ent/*
+!src/schema/.ent/extensions.json
+```
+
+Start the process in the application directory. Ent looks for the file relative
+to the working directory and its ancestors up to the nearest package or Git root.
+For a distribution containing only compiled JavaScript, copy the file to
+`src/schema/.ent/extensions.json` under the runtime working directory. Check
+the packaging rules for hidden files. The runtime does not import schema code.
+
+A missing file means no generated declarations. A malformed file raises a
+configuration error. If you need a runtime override, `loadConfig({ extensions })`
+replaces the whole generated list. An explicit empty list disables loading the
+file. Keep the runtime consistent with the generated SQL for that database.
 
 ### pgvector outside the application schema
 
 ```ts
 import { loadConfig } from "@snowtop/ent";
 import { HNSWIndex, nearestNeighbor, VectorType } from "@snowtop/ent-pgvector";
-import { extensions } from "./extensions";
 
-// Schema inputs use ordinary unqualified names.
+// The global schema supplies the namespace for both schema inputs.
 const embedding = VectorType({ dimensions: 6 });
 const index = HNSWIndex({ name: "chunks_embedding_idx", column: "embedding" });
 
-// Initialize the database before constructing query expressions.
-loadConfig({ dbConnectionString: process.env.DB_CONNECTION_STRING, extensions });
+// The runtime reads that same namespace from the generated file.
+loadConfig({ dbConnectionString: process.env.DB_CONNECTION_STRING });
 const nearest = nearestNeighbor("embedding", [1, 0, 0, 0, 0, 0], { metric: "cosine" });
 ```
 
 Codegen qualifies the type and operator class using `installSchema`. The runtime
 qualifies vector casts, distance operators and PostGIS functions. Query helpers
-use an explicit `schema` option, then the configured installation, then `public`.
-For discovery, `await getVectorSchema()` reads the catalog and caches the location
-per DB instance. Restart clients after a move.
+use an explicit `schema` option, then the resolved extension declaration, then
+`public`. You can also inspect the configured location with
+`DB.getExtensionSchema("vector")` without opening a connection. Restart clients
+after changing the installation and regenerating metadata.
 
 ### Database-wide revisions
 
@@ -324,6 +351,8 @@ operations and restrict the branch role's privileges.
    type or operator class. Add `dbExtension` to custom field and index metadata.
    Declare portable names without a namespace. Qualify handwritten references
    yourself. Keep locations identical wherever the generated SQL will run.
+   [Ship the generated extension metadata](#db-extensions-at-runtime) and remove
+   any duplicate runtime declarations that would override it.
 
 ```sql
 SELECT e.extname, e.extversion, n.nspname

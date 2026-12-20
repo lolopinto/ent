@@ -11,6 +11,7 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 
 ### Added
 
+- PostgreSQL runtimes now read extension locations from `src/schema/.ent/extensions.json`. Declare `installSchema` once in the global schema and ship the generated file with the app. Explicit runtime `extensions` override that file (#2066).
 - PostgreSQL projects can mark database-wide revisions in `database_revisions.json`. Branches verify the owner's history and optional shared tables and columns before skipping those revisions in both directions (#2066).
 
 ### Changed

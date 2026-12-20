@@ -1,3 +1,5 @@
+import * as fs from "fs";
+import * as path from "path";
 import { types as pgTypes } from "pg";
 import type { PostgresDriver, RuntimeDBExtension } from "./config";
 
@@ -118,10 +120,75 @@ export function normalizeExtensions(
     .sort((lhs, rhs) => lhs.name.localeCompare(rhs.name));
 }
 
+// Resolve relative to the application package. A Git root may contain several
+// independent backends, and deployment images often have no Git checkout.
+function extensionFile(): string | undefined {
+  let dir = process.cwd();
+  while (true) {
+    const file = path.join(dir, "src", "schema", ".ent", "extensions.json");
+    if (fs.existsSync(file)) {
+      return file;
+    }
+    const parent = path.dirname(dir);
+    if (
+      parent === dir ||
+      fs.existsSync(path.join(dir, "package.json")) ||
+      fs.existsSync(path.join(dir, ".git"))
+    ) {
+      return undefined;
+    }
+    dir = parent;
+  }
+}
+
+function isExtension(value: unknown): value is RuntimeDBExtension {
+  if (!value || typeof value !== "object") {
+    return false;
+  }
+  const item = value as Partial<RuntimeDBExtension>;
+  return (
+    typeof item.name === "string" &&
+    item.name.trim().length > 0 &&
+    [item.version, item.installSchema].every(
+      (v) => v === undefined || (typeof v === "string" && v.trim().length > 0),
+    ) &&
+    (item.provisionedBy === undefined ||
+      item.provisionedBy === "ent" ||
+      item.provisionedBy === "external") &&
+    (item.dropCascade === undefined || typeof item.dropCascade === "boolean")
+  );
+}
+
 export function resolveExtensions(
   cfg?: RuntimeDBExtension[],
 ): RuntimeDBExtension[] {
-  return normalizeExtensions(cfg || []);
+  // Explicit configuration is a complete replacement, including an empty list.
+  if (cfg !== undefined) {
+    return normalizeExtensions(cfg);
+  }
+  const file = extensionFile();
+  if (!file) {
+    return [];
+  }
+  const invalid = new Error(
+    `Invalid extension metadata at ${file}. Run tsent codegen to regenerate it.`,
+  );
+  const raw = fs.readFileSync(file, "utf8");
+  let extensions: unknown;
+  try {
+    extensions = JSON.parse(raw)?.extensions;
+  } catch {
+    throw invalid;
+  }
+  if (
+    !Array.isArray(extensions) ||
+    !extensions.every(isExtension) ||
+    new Set(extensions.map((ext) => ext.name.toLowerCase())).size !==
+      extensions.length
+  ) {
+    throw invalid;
+  }
+  return normalizeExtensions(extensions);
 }
 
 async function getInstalledExtensions(
