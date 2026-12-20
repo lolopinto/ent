@@ -11,6 +11,7 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 
 ### Changed
 
+- Environment settings override YAML runtime targets for generation and startup. PostgreSQL field conversions work with either driver, pg parsers are pool-local and unsupported native parser and query timeout settings now fail explicitly. `getSQLState` reads driver errors and transaction cleanup preserves the original failure (#2068).
 - Release `tsent` v0.3.12 and `auto_schema` 0.0.44 for format 2 PostgreSQL snapshots. Existing snapshots can refresh without an application migration (#2063).
 - PostgreSQL `schema.sql` now preserves installed versions unless explicitly pinned and uses the replay server's defaults and dependencies for unpinned installs. Pin the version when generating seed changes from an Ent-managed extension's tables (#2062).
 - Release `@snowtop/ent` 0.2.17 with custom-query privacy fixes, safer JSON member handling, redacted diagnostics and patched file discovery dependencies (#2061).
