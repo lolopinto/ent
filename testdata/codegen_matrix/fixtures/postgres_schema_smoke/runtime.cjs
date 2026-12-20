@@ -31,8 +31,14 @@ async function run() {
   for (const [input, expected] of [
     [{ title: "supplied date", scheduled: "2026-02-11" }, "2026-02-11"],
     [{ title: "trigger date" }, "2026-02-12"],
+    [{ title: "explicit null", scheduled: null }, "2026-02-12"],
   ]) {
-    const reminder = await CreateReminder.create(viewer, input).saveX();
+    const action = CreateReminder.create(viewer, input);
+    const partial =
+      await action.builder.orchestrator.getPossibleUnsafeEntForPrivacy();
+    assert.equal(partial.scheduled, input.scheduled);
+    assert.equal(partial.labels, undefined);
+    const reminder = await action.saveX();
     assert.equal(reminder.scheduled, expected);
     assert.deepEqual(reminder.labels, ["trigger"]);
   }
@@ -52,6 +58,31 @@ async function run() {
   assert.deepEqual(defaulted.ranks, []);
   assert.deepEqual(defaulted.prefs, { theme: "light" });
   assert.equal(defaulted.category, "general");
+
+  // Reusing a defaulted struct must preserve omissions and explicit nulls.
+  for (const [title, prefs] of [
+    ["copy", defaulted.prefs],
+    ["nullable", { theme: "dark", detail: null, history: null }],
+  ]) {
+    const copy = await Create.create(viewer, {
+      ...fields,
+      title,
+      prefs,
+    }).saveX();
+    assert.deepEqual(copy.prefs, prefs);
+  }
+
+  // This row predates the required author field on revisions.
+  await db.getPool().query(
+    `UPDATE matrix_pg_search_documents SET prefs =
+       '{"theme":"light","history":[{"title":"original"}]}'::jsonb WHERE id = $1`,
+    [defaulted.id],
+  );
+  const older = await SearchDocument.loadX(viewer, defaulted.id);
+  assert.deepEqual(older.prefs, {
+    theme: "light",
+    history: [{ title: "original" }],
+  });
 
   const create = (title) => Create.create(viewer, { ...fields, title });
   const first = await create("one").saveX();

@@ -3,6 +3,7 @@ import {
   DateType,
   IntegerListType,
   StructType,
+  StructTypeAsList,
   EnumType,
   EntSchema,
   StringType,
@@ -18,7 +19,26 @@ const SearchDocumentSchema = new EntSchema({
     prefs: StructType({
       tsType: "DocumentPrefs",
       serverDefault: { theme: "light" },
-      fields: { theme: StringType() },
+      fields: {
+        theme: StringType(),
+        note: StringType({ nullable: true }),
+        detail: StructType({
+          tsType: "DocumentDetail",
+          nullable: true,
+          fields: { text: StringType() },
+        }),
+        history: StructTypeAsList({
+          tsType: "DocumentRevision",
+          nullable: true,
+          fields: {
+            title: StringType(),
+            author: StructType({
+              tsType: "RevisionAuthor",
+              fields: { fullName: StringType() },
+            }),
+          },
+        }),
+      },
     }),
     body: StringType({
       nullable: true,
