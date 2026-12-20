@@ -3,7 +3,12 @@ import { createServer, Server } from "node:http";
 import express from "express";
 import { GraphQLObjectType, GraphQLSchema, GraphQLString } from "graphql";
 import supertest from "supertest";
-import { expectQueryFromRoot, queryRootConfig } from "./index";
+import {
+  cleanupGraphQLTestAgent,
+  cleanupGraphQLTestAgents,
+  expectQueryFromRoot,
+  queryRootConfig,
+} from "./index";
 
 const schema = new GraphQLSchema({
   query: new GraphQLObjectType({
@@ -50,6 +55,14 @@ test.each([
   expect(bindings).toEqual(["127.0.0.1", "127.0.0.1", "127.0.0.1"]);
   const cookie = kind === "session" ? "session=abc" : undefined;
   expect(cookies).toEqual([undefined, cookie, cookie]);
+  if (kind === "session") {
+    expect(servers.size).toBe(1);
+    for (const server of servers) {
+      expect(server.listening).toBe(true);
+    }
+    await cleanupGraphQLTestAgent(agent);
+    await cleanupGraphQLTestAgent(agent);
+  }
   for (const server of servers) {
     expect(server.listening).toBe(false);
   }
@@ -100,6 +113,7 @@ test.each([
   await Promise.all([query(), agent.get("/health").expect(200)]);
   await Promise.all([agent.get("/health").expect(200), query()]);
   await query();
+  await cleanupGraphQLTestAgent(agent);
 });
 
 test("a caller's IPv6 listener never directs GraphQL to an IPv4 peer", async () => {
@@ -131,6 +145,12 @@ test("a caller's IPv6 listener never directs GraphQL to an IPv4 peer", async () 
       ]),
     ).rejects.toThrow("127.0.0.1");
     if (process.versions.bun) {
+      await expect(
+        expectQueryFromRoot({ ...config, bunTest: () => supertest(ipv6) }, [
+          "",
+          "world",
+        ]),
+      ).rejects.toThrow("loopback");
       await expect(
         expectQueryFromRoot(
           {
@@ -168,18 +188,25 @@ test("the supplied HTTP server runs its connection hooks and owns the request", 
 test.each([
   "HTTP",
   "GraphQL",
-])("a fresh external agent handles mixed requests with %s first", async (first) => {
+])("a fresh external agent on loopback handles mixed requests with %s first", async (first) => {
   const app = express();
   app.get("/health", (_req, res) => res.sendStatus(200));
   app.post("/graphql", (_req, res) => res.json({ data: { hello: "world" } }));
-  const agent = supertest.agent(app);
-  const health = () => agent.get("/health").expect(200);
-  const query = () =>
-    expectQueryFromRoot({ ...config, test: agent }, ["", "world"]);
-  const results = await Promise.all(
-    first === "HTTP" ? [health(), query()] : [query(), health()],
-  );
-  expect(results[first === "HTTP" ? 1 : 0]).toBe(agent);
+  const server = createServer(app);
+  await once(server.listen(0, "127.0.0.1"), "listening");
+  try {
+    const agent = supertest.agent(server);
+    const health = () => agent.get("/health").expect(200);
+    const query = () =>
+      expectQueryFromRoot({ ...config, test: agent }, ["", "world"]);
+    const results = await Promise.all(
+      first === "HTTP" ? [health(), query()] : [query(), health()],
+    );
+    expect(results[first === "HTTP" ? 1 : 0]).toBe(agent);
+    expect(server.listening).toBe(true);
+  } finally {
+    server.close();
+  }
 });
 
 if (!process.versions.bun) {
@@ -241,5 +268,227 @@ test("plain clients accept an Express app, a loopback server or an explicit URL"
     }
   } finally {
     server.close();
+  }
+});
+
+test("two plain clients can share one server without leaking a listener", async () => {
+  const server = createServer((_req, res) => {
+    res.setHeader("Content-Type", "application/json");
+    res.end(JSON.stringify({ data: { hello: "world" } }));
+  });
+  const clients = [supertest(server), supertest(server)];
+  try {
+    const results = await Promise.allSettled(
+      clients.map((test) =>
+        expectQueryFromRoot({ ...config, test }, ["", "world"]),
+      ),
+    );
+    expect(server.listening).toBe(false);
+    expect(results.map((r) => r.status)).toEqual(["fulfilled", "fulfilled"]);
+  } finally {
+    if (server.listening) {
+      server.close();
+    }
+  }
+});
+
+test("a session agent supports an HTTP request started one promise later", async () => {
+  const agent = await expectQueryFromRoot(
+    {
+      ...config,
+      init(app) {
+        app.get("/health", (_req, res) => res.sendStatus(200));
+      },
+      test: (app) => supertest.agent(app),
+    },
+    ["", "world"],
+  );
+  await Promise.all([
+    expectQueryFromRoot({ ...config, test: agent }, ["", "world"]),
+    Promise.resolve().then(() => agent.get("/health").expect(200)),
+  ]);
+  await cleanupGraphQLTestAgent(agent);
+});
+
+test("a wildcard session agent cannot bypass the supplied Express server", async () => {
+  let requests = 0;
+  const app = express();
+  app.post("/graphql", (_req, res) => {
+    requests++;
+    res.json({ data: { hello: "world" } });
+  });
+  const server = createServer(app);
+  await once(server.listen(0), "listening");
+  try {
+    await expect(
+      expectQueryFromRoot({ ...config, test: supertest.agent(server) }, [
+        "",
+        "world",
+      ]),
+    ).rejects.toThrow("127.0.0.1");
+    expect(requests).toBe(0);
+    expect(server.listening).toBe(true);
+  } finally {
+    server.close();
+  }
+});
+
+if (!process.versions.bun) {
+  test("a plain HTTP/2 client keeps its transport", async () => {
+    let version: string | undefined;
+    const client = supertest(
+      (
+        req: import("node:http2").Http2ServerRequest,
+        res: import("node:http2").Http2ServerResponse,
+      ) => {
+        version = req.httpVersion;
+        res.setHeader("Content-Type", "application/json");
+        res.end(JSON.stringify({ data: { hello: "world" } }));
+      },
+      { http2: true },
+    );
+    await expectQueryFromRoot({ ...config, test: client }, ["", "world"]);
+    expect(version).toBe("2.0");
+  });
+
+  test("mixed requests cannot bypass an Express server's header limit", async () => {
+    const app = express();
+    let graphqlRequests = 0;
+    let connections = 0;
+    app.get("/health", (_req, res) => res.sendStatus(200));
+    app.post("/graphql", (_req, res) => {
+      graphqlRequests++;
+      res.json({ data: { hello: "world" } });
+    });
+    const server = createServer({ maxHeaderSize: 1024 }, app);
+    server.on("connection", () => connections++);
+    const agent = supertest.agent(server);
+    const headers = { "x-large": "x".repeat(2048) };
+    await Promise.all([
+      agent.get("/health").expect(200),
+      expect(
+        expectQueryFromRoot({ ...config, test: agent, headers }, ["", "world"]),
+      ).rejects.toThrow("127.0.0.1"),
+    ]);
+    expect(graphqlRequests).toBe(0);
+    expect(connections).toBe(1);
+    expect(server.listening).toBe(false);
+  });
+}
+
+// Bun can reuse the helper imported by a previous test file.
+if (process.versions.bun) {
+  afterAll(cleanupGraphQLTestAgents);
+}
+let suiteServer: Server | undefined;
+test("a factory session stays on its original server until suite teardown", async () => {
+  const server = createServer((_req, res) => {
+    res.setHeader("Content-Type", "application/json");
+    res.end(JSON.stringify({ data: { hello: "world" } }));
+  });
+  suiteServer = server;
+  const client = await expectQueryFromRoot(
+    {
+      ...config,
+      test: () => supertest.agent(server),
+    },
+    ["", "world"],
+  );
+  const address = server.address();
+  expect(address).toMatchObject({ address: "127.0.0.1" });
+  await client.get("/health").expect(200);
+  expect(server.address()).toEqual(address);
+});
+afterAll(() => {
+  if (suiteServer) {
+    expect(suiteServer.listening).toBe(false);
+  }
+});
+
+test("a failed first query releases a factory session before returning", async () => {
+  const server = createServer((_req, res) => {
+    res.setHeader("Content-Type", "application/json");
+    res.end(JSON.stringify({ data: { hello: "different" } }));
+  });
+  await expect(
+    expectQueryFromRoot({ ...config, test: () => supertest.agent(server) }, [
+      "",
+      "world",
+    ]),
+  ).rejects.toThrow();
+  expect(server.listening).toBe(false);
+});
+
+test("cleanup leaves a caller's prebound session server open", async () => {
+  const server = createServer((_req, res) => {
+    res.setHeader("Content-Type", "application/json");
+    res.end(JSON.stringify({ data: { hello: "world" } }));
+  });
+  await once(server.listen(0, "127.0.0.1"), "listening");
+  try {
+    const client = await expectQueryFromRoot(
+      { ...config, test: () => supertest.agent(server) },
+      ["", "world"],
+    );
+    await cleanupGraphQLTestAgent(client);
+    expect(server.listening).toBe(true);
+  } finally {
+    server.close();
+  }
+});
+
+if (!process.versions.bun) {
+  test("a session factory wrapping the app preserves server settings", async () => {
+    let server: Server | undefined;
+    let connections = 0;
+    const client = await expectQueryFromRoot(
+      {
+        ...config,
+        test: (app) => {
+          server = createServer({ maxHeaderSize: 1024 }, app);
+          server.on("connection", () => connections++);
+          return supertest.agent(server);
+        },
+      },
+      ["", "world"],
+    );
+    try {
+      const headers = { "x-large": "x".repeat(2048) };
+      await expect(
+        expectQueryFromRoot({ ...config, test: client, headers }, [
+          "",
+          "world",
+        ]),
+      ).rejects.toThrow("Content-Type");
+      expect(connections).toBe(2);
+    } finally {
+      await cleanupGraphQLTestAgent(client);
+    }
+    expect(server?.listening).toBe(false);
+  });
+}
+
+test("a failed listener startup cleans up and permits a retry", async () => {
+  const server = createServer((_req, res) => {
+    res.setHeader("Content-Type", "application/json");
+    res.end(JSON.stringify({ data: { hello: "world" } }));
+  });
+  server.once("listening", () =>
+    server.emit("error", new Error("startup failed")),
+  );
+  try {
+    await expect(
+      expectQueryFromRoot({ ...config, server }, ["", "world"]),
+    ).rejects.toThrow("startup failed");
+    expect(server.listening).toBe(false);
+    await expectQueryFromRoot({ ...config, test: supertest(server) }, [
+      "",
+      "world",
+    ]);
+    expect(server.listening).toBe(false);
+  } finally {
+    if (server.listening) {
+      server.close();
+    }
   }
 });
