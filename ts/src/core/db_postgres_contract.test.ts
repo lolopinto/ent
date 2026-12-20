@@ -1,7 +1,7 @@
 import DB, { Dialect } from "./db";
 import { Eq, sensitiveValue } from "./clause";
 import { ContextCache } from "./context";
-import { loadRows } from "./ent";
+import { buildInsertQuery, buildUpdateQuery, loadRows } from "./ent";
 import { ObjectLoaderFactory } from "./loaders";
 import { TempDB, getSchemaTable } from "../testutils/db/temp_db";
 import {
@@ -32,7 +32,7 @@ beforeAll(async () => {
     CREATE TABLE json_keys (id int, body jsonb);
     INSERT INTO json_keys VALUES (1, '{"tenant":1}'), (2, to_jsonb('{"tenant":1}'::text));
     INSERT INTO json_keys VALUES (3, NULL), (4, '{}'), (5, '{"tenant":null}'),
-      (6, '{"logValue":"field"}'), (7, '[1,2]'), (8, 'null');
+      (6, '{"logValue":"field"}'), (7, '[1,2]'), (8, 'null'), (9, '{"tenant":"ABC"}');
     CREATE TABLE public.marker (source text);
     INSERT INTO public.marker VALUES ('public');
     CREATE TABLE ent_feature.marker (source text);
@@ -406,6 +406,93 @@ test("a cached equality lookup distinguishes the JSON binding type", async () =>
   expect(typed.instanceKey()).not.toBe(
     Eq("body", documentKey, undefined, "json").instanceKey(),
   );
+});
+
+test("plain object equality never shares a cached result with a different document", async () => {
+  connect();
+  const context = {
+    cache: new ContextCache(),
+    getViewer: () => new LoggedOutViewer(),
+  };
+  const lookup = (value: unknown) =>
+    loadRows({ ...jsonKeys, context, clause: Eq("body", value) });
+  expect(await lookup({})).toEqual([{ id: 4 }]);
+  expect(await lookup(sensitiveValue({ tenant: null }))).toEqual([{ id: 5 }]);
+  expect(await lookup({ tenant: 1 })).toEqual([{ id: 1 }]);
+  expect(Eq("body", { tenant: 1 }).instanceKey()).not.toBe(
+    Eq("body", documentKey).instanceKey(),
+  );
+  expect(Eq("body", ["x", "y"]).instanceKey()).not.toBe(
+    Eq("body", ["x,y"]).instanceKey(),
+  );
+});
+
+test("unique JSON keys use the field format and preserve loader filters", async () => {
+  connect();
+  const field = StructType({
+    tsType: "Key",
+    fields: {
+      tenantId: StringType({ storageKey: "tenant", toUpperCase: true }),
+    },
+  });
+  const factory = (id: number) =>
+    new ObjectLoaderFactory({
+      ...jsonKeys,
+      key: "body",
+      clause: Eq("id", id),
+    });
+  const ctx = {
+    cache: new ContextCache(),
+    getViewer: () => new LoggedOutViewer(),
+  };
+  for (const context of [undefined, ctx]) {
+    expect(
+      await factory(9)
+        .createLoader(context)
+        .loadUnique({ tenantId: "abc" }, field),
+    ).toEqual({ id: 9 });
+    expect(
+      await factory(4)
+        .createLoader(context)
+        .loadUnique({ tenantId: "abc" }, field),
+    ).toBeNull();
+    expect(
+      await factory(2)
+        .createLoader(context)
+        .loadUnique(documentKey, JSONBType()),
+    ).toEqual({ id: 2 });
+  }
+});
+
+test("typed insert, update and comparison share JSON encoding and redaction", async () => {
+  const db = connect();
+  const jsonColumns = new Map([["body", "jsonb" as const]]);
+  const options = {
+    tableName: "json_keys",
+    fields: { body: [8, 9] },
+    fieldsToLog: { body: "masked" },
+    jsonColumns,
+  };
+  const [insert, values, logged] = buildInsertQuery(options, "RETURNING body");
+  const clause = Eq("body", [8, 9], undefined, "jsonb");
+  expect(values).toEqual(clause.values());
+  expect(logged).toEqual(["masked"]);
+  expect((await db.getPool().query(insert, values)).rows).toEqual([
+    { body: [8, 9] },
+  ]);
+  const [update, edits, logs] = buildUpdateQuery(
+    {
+      ...options,
+      fields: { body: [9, 8] },
+      whereClause: Eq("body", sensitiveValue([8, 9]), undefined, "jsonb"),
+    },
+    "RETURNING body",
+  );
+  expect(edits).toEqual(["[9,8]", "[8,9]"]);
+  expect(logs).toEqual(["masked", "***"]);
+  expect((await db.getPool().query(update, edits)).rows).toEqual([
+    { body: [9, 8] },
+  ]);
 });
 
 test("cached JSONB lookups distinguish omitted keys from explicit nulls", async () => {
