@@ -1,0 +1,68 @@
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import DB, { Dialect } from "./db";
+import { TempDB } from "../testutils/db/temp_db";
+
+const previous = process.env.DB_CONNECTION_STRING;
+beforeEach(() => {
+  delete process.env.DB_CONNECTION_STRING;
+});
+afterEach(async () => {
+  if (previous !== undefined) {
+    process.env.DB_CONNECTION_STRING = previous;
+  }
+  await DB.instance?.endPool();
+});
+
+function open(file = "") {
+  DB.initDB({ connectionString: "sqlite:///" + file });
+  return DB.getInstance().getSQLiteClient();
+}
+
+test("single row queries work without parameters and report missing rows", () => {
+  const db = open();
+  expect(db.db.memory).toBe(true);
+  expect(db.querySync("SELECT 1 AS n")).toEqual({ rowCount: 1, rows: [{ n: 1 }] });
+  expect(db.querySync("SELECT 1 WHERE 0")).toEqual({ rowCount: 0, rows: [] });
+  expect(db.querySync("SELECT 1 WHERE ?", [false])).toEqual({ rowCount: 0, rows: [] });
+});
+
+test("bound values retain their types and synchronous writes roll back", () => {
+  const db = open();
+  db.execSync("CREATE TABLE entries (active INTEGER, at TEXT, note TEXT)");
+  const date = new Date("2026-01-01T00:00:00Z");
+  const values = [true, date, null];
+  const insert = () => db.execSync("INSERT INTO entries VALUES (?, ?, ?)", values);
+  expect(insert().rowCount).toBe(1);
+  expect(values).toEqual([true, date, null]);
+  expect(() => db.runInTransaction(() => {
+    insert();
+    throw new Error("abort");
+  })).toThrow("abort");
+  expect(db.queryAllSync("SELECT * FROM entries WHERE active=?", [true])).toEqual({
+    rows: [{ active: 1, at: date.toISOString(), note: null }], rowCount: 1,
+  });
+  expect(db.execSync("UPDATE entries SET active=0 WHERE active=0").rowCount).toBe(0);
+});
+
+test("file databases use WAL and TempDB shares the chosen SQLite adapter", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "ent-sqlite-"));
+  const path = join(dir, "app.db");
+  try {
+    const db = open(path);
+    const fixture = new TempDB({dialect: Dialect.SQLite, sqliteConnString: "sqlite:///" + path});
+    await fixture.beforeAll();
+    try {
+      fixture.getSqliteClient().exec("CREATE TABLE users (id INTEGER)");
+      expect(db.querySync("PRAGMA journal_mode").rows[0].journal_mode).toBe("wal");
+      expect(db.querySync("SELECT COUNT(*) AS n FROM users").rows[0].n).toBe(0);
+    } finally {
+      await db.close();
+      await fixture.afterAll();
+    }
+    expect(existsSync(path)).toBe(false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
