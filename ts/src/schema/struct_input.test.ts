@@ -72,6 +72,34 @@ test.each([
   expect(await f.valid(input)).toBe(false);
 });
 
+test.each([
+  { detail: null },
+  { contacts: null },
+  {},
+])("nested structs retain nullable input %j when formatted", async (fields) => {
+  const f = StructType({
+    tsType: "Profile",
+    fields: {
+      label: StringType(),
+      detail: StructType({
+        tsType: "Detail",
+        nullable: true,
+        fields: { name: StringType() },
+      }),
+      contacts: StructTypeAsList({
+        tsType: "Contact",
+        nullable: true,
+        fields: { name: StringType() },
+      }),
+    },
+  });
+  const input = { label: "user", ...fields };
+  expect(await f.valid(input)).toBe(true);
+  expect(f.format(input, true)).toStrictEqual(input);
+  expect(f.format(input)).toBe(JSON.stringify(input));
+  expect(await f.valid({ ...input, label: null })).toBe(false);
+});
+
 test("global structs adapt literal records between scalar and list fields", async () => {
   setGlobalSchema({
     fields: {
