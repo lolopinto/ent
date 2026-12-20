@@ -40,7 +40,7 @@ func (s *dbSchema) checkExtensionLocations() error {
             JOIN pg_catalog.pg_namespace n ON n.oid=e.extnamespace
             WHERE lower(e.extname)=lower($1)`, ext.Name).Scan(&actual, &oid)
 		if errors.Is(err, sql.ErrNoRows) {
-			mode, err := devschema.Resolve(nil, devschema.Options{})
+			mode, err := devschema.Resolve(nil, devschema.Options{SchemaPath: s.cfg.GetRootPathToConfigs()})
 			if err != nil {
 				return err
 			}

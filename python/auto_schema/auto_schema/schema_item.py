@@ -1,59 +1,49 @@
-import re
 from contextlib import contextmanager
 from contextvars import ContextVar
+from copy import copy
 
 import sqlalchemy as sa
 from sqlalchemy.sql.schema import Index
 from sqlalchemy.types import UserDefinedType
 
-from .extension_types import resolve_extension_type
+from .extension_types import qualify_extension_reference
 
 
-# Legacy revisions store unqualified type names and index operator classes.
-# Resolve only structured DDL on the migration connection, never raw SQL.
-_migration_types: ContextVar[tuple[sa.Connection, sa.MetaData] | None] = ContextVar(
+_migration_types: ContextVar[tuple[sa.Connection, dict[str | None, list[str]]] | None] = ContextVar(
     "migration_types", default=None,
 )
 
 
-def _qualify_index(connection, index, extensions):
-    options = index.dialect_options["postgresql"]
-    for column, opclass in list(options["ops"].items()):
-        if not re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_$]*", opclass):
-            continue
-        schema = connection.execute(sa.text("""
-            SELECT DISTINCT n.nspname
-            FROM pg_catalog.pg_opclass o
-            JOIN pg_catalog.pg_am a ON a.oid = o.opcmethod
-            JOIN pg_catalog.pg_namespace n ON n.oid = o.opcnamespace
-            JOIN pg_catalog.pg_depend d ON d.objid = o.oid
-              AND d.classid = 'pg_catalog.pg_opclass'::regclass AND d.deptype = 'e'
-              AND d.refclassid = 'pg_catalog.pg_extension'::regclass
-            JOIN pg_catalog.pg_extension e ON e.oid = d.refobjid
-            WHERE o.opcname = :name AND a.amname = :method
-              AND lower(e.extname) = ANY(:extensions)
-        """), {"name": opclass.lower(), "method": (options["using"] or "btree").lower(),
-               "extensions": extensions}).scalar_one_or_none()
-        if schema:
-            quoted = connection.dialect.identifier_preparer.quote_identifier(schema)
-            options["ops"] = {**options["ops"], column: f"{quoted}.{opclass}"}
-
-
 @contextmanager
-def legacy_extension_ddl(connection, metadata):
+def extension_ddl(connection, metadata, previous_locations):
     extensions = [ext["name"].lower() for ext in metadata.info.get("db_extensions", {}).get("public", [])]
-
     if not extensions or connection.dialect.name != "postgresql":
         yield
         return
 
+    # Legacy revisions used bare names. Only branch replay also supplies
+    # historical namespaces. Canonical migrations perform the moves themselves.
+    locations = {None: extensions, **previous_locations}
+
     def qualify_index(conn, clause, multiparams, params, execution_options):
         if isinstance(clause, sa.schema.CreateIndex):
-            _qualify_index(conn, clause.element, extensions)
+            options = clause.element.dialect_options["postgresql"]
+            method = (options["using"] or "btree").lower()
+            ops = {
+                col: qualify_extension_reference(conn, locations, name, method=method)
+                for col, name in options["ops"].items()
+            }
+            if ops != options["ops"]:
+                # Keep the original index reusable outside this migration.
+                clause = copy(clause)
+                clause.element = copy(clause.element)
+                clause.element.dialect_options = {
+                    **clause.element.dialect_options, "postgresql": {**options, "ops": ops},
+                }
         return clause, multiparams, params
 
     sa.event.listen(connection, "before_execute", qualify_index, retval=True)
-    token = _migration_types.set((connection, metadata))
+    token = _migration_types.set((connection, locations))
     try:
         yield
     finally:
@@ -69,12 +59,9 @@ class CustomSQLAlchemyType(UserDefinedType):
 
     def get_col_spec(self, **kw) -> str:
         migration = _migration_types.get()
-        if migration and "." not in self.type_name.split("(", 1)[0]:
-            connection, metadata = migration
-            resolved = resolve_extension_type(connection, metadata, self.type_name, for_ddl=True)
-            if resolved:
-                quoted = connection.dialect.identifier_preparer.quote_identifier(resolved.schema)
-                return f"{quoted}.{self.type_name}"
+        if migration:
+            connection, locations = migration
+            return qualify_extension_reference(connection, locations, self.type_name)
         return self.type_name
 
     def __repr__(self) -> str:

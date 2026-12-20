@@ -3,3 +3,6 @@
 !Dockerfile
 !Dockerfile.tmpl
 !check-node-version.sh
+!install-bun.sh
+!swc-tools/package.json
+!swc-tools/package-lock.json

@@ -84,10 +84,6 @@ class Runner(object):
         config.schema_name = self.schema_name
         config.include_public = self.include_public
 
-        sql = self.args.get('sql', None)
-        if sql is not None and sql.lower() != 'true':
-            config.output_buffer = open(sql, 'w')
-
         self.mc = MigrationContext.configure(
             connection=self.connection,
             opts=Runner.get_opts(),
@@ -536,9 +532,12 @@ class Runner(object):
     def explicit_revision(self, message):
         return self.cmd.revision(message, autogenerate=False)
 
-    def upgrade(self, revision='heads', sql=False):
-        result = self.cmd.upgrade(revision, sql)
-        return result
+    def upgrade(self, revision='heads', sql=False, *, file=None):
+        if sql and file is None:
+            destination = sql if isinstance(sql, str) else self.args.get("sql")
+            if isinstance(destination, str) and destination.lower() != "true":
+                file = destination
+        return self.cmd.upgrade(revision, sql=bool(sql), file=file)
 
     def downgrade(self, revision, delete_files):
         self.cmd.downgrade(revision, delete_files=delete_files)
@@ -946,7 +945,4 @@ class Runner(object):
 
 
     def progressive_sql(self, file=None):
-        if file is not None:
-            config.output_buffer = open(file, 'w')
-
-        self.upgrade('base:heads', sql=True)
+        self.upgrade('base:heads', sql=True, file=file)

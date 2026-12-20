@@ -23,7 +23,8 @@ function isSensitive(val: any): val is SensitiveValue {
   return (
     val !== null &&
     typeof val === "object" &&
-    (val as SensitiveValue).logValue !== undefined
+    typeof val.logValue === "function" &&
+    typeof val.value === "function"
   );
 }
 
@@ -64,7 +65,17 @@ class simpleClause<T extends Data, K = keyof T> implements Clause<T, K> {
     private value: any,
     private op: string,
     private opts?: simpleClauseOptions<T, K>,
-  ) {}
+  ) {
+    // Bind and cache the same document. Both drivers treat native arrays as
+    // PostgreSQL arrays, and string interpolation loses object keys.
+    const raw = rawValue(value);
+    this.boundValue =
+      opts?.jsonType && raw !== null && typeof raw === "object"
+        ? JSON.stringify(raw)
+        : raw;
+  }
+
+  private readonly boundValue: any;
 
   clause(idx: number, alias?: string): string {
     const nullClause = this.nullClause();
@@ -74,7 +85,7 @@ class simpleClause<T extends Data, K = keyof T> implements Clause<T, K> {
     if (DB.getDialect() === Dialect.Postgres) {
       return `${renderCol(this.col, this.opts?.overrideAlias, alias)} ${
         this.op
-      } ${postgresPlaceholder(idx, rawValue(this.value), this.opts?.jsonType)}`;
+      } ${postgresPlaceholder(idx, this.boundValue, this.opts?.jsonType)}`;
     }
     return `${renderCol(this.col, this.opts?.overrideAlias, alias)} ${
       this.op
@@ -82,7 +93,7 @@ class simpleClause<T extends Data, K = keyof T> implements Clause<T, K> {
   }
 
   private nullClause() {
-    if (!this.opts?.handleNull || this.value !== null) {
+    if (!this.opts?.handleNull || this.boundValue !== null) {
       return;
     }
     return this.opts.handleNull;
@@ -97,10 +108,7 @@ class simpleClause<T extends Data, K = keyof T> implements Clause<T, K> {
     if (nullClause) {
       return nullClause.values();
     }
-    if (isSensitive(this.value)) {
-      return [this.value.value()];
-    }
-    return [this.value];
+    return [this.boundValue];
   }
 
   logValues(): any[] {
@@ -119,10 +127,10 @@ class simpleClause<T extends Data, K = keyof T> implements Clause<T, K> {
     if (nullClause) {
       return nullClause.instanceKey();
     }
-    const value = rawValue(this.value);
+    const value = this.boundValue;
     const column = renderCol(this.col, this.opts?.overrideAlias);
     // A typed document and its untyped JSON string can match different rows.
-    if (this.opts?.jsonType && typeof value === "string") {
+    if (this.opts?.jsonType) {
       return JSON.stringify([column, this.op, this.opts.jsonType, value]);
     }
     return `${column}${this.op}${value}`;
