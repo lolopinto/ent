@@ -88,11 +88,18 @@ class TestPostgresDevSchema(object):
         table = sa.Table("chunks", metadata, sa.Column(
             "embedding", schema_item.CustomSQLAlchemyType(prefix + "vector(6)"),
         ))
-        for method in ("hnsw", "ivfflat"):
-            sa.Index(
-                method + "_idx", table.c.embedding, postgresql_using=method,
-                postgresql_ops={"embedding": '"extensions".vector_cosine_ops'},
-            )
+        # Older pgvector releases only provide IVFFlat. L2 is its default
+        # operator class, which SQLAlchemy omits from reflected indexes.
+        methods = conn.scalars(sa.text(
+            "SELECT amname FROM pg_am WHERE amname IN ('ivfflat', 'hnsw')"
+        )).all()
+        assert "ivfflat" in methods
+        for method in methods:
+            for metric in ("cosine", "l2"):
+                sa.Index(
+                    f"{method}_{metric}_idx", table.c.embedding, postgresql_using=method,
+                    postgresql_ops={"embedding": f'"extensions".vector_{metric}_ops'},
+                )
         r = new_test_runner(
             metadata, prev_runner=setup, args_override={"db_schema": "ent_feature"},
         )

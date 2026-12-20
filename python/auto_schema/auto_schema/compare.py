@@ -972,16 +972,17 @@ def _compare_indexes(autogen_context: AutogenContext,
             raw = all_conn_indexes.get(name, {})
             meta_signature = _get_index_signature(index, raw)
             conn_signature = _get_index_signature(conn_indexes[name], raw)
-            # SQLAlchemy omits operator-class namespaces. Compare and render
-            # the actual namespace when the metadata asks for a qualified opclass.
-            for col, namespace in raw.get("operator_schemas", {}).items():
-                expected = meta_signature["postgresql_ops"].get(col, "")
-                if "." in expected:
-                    preparer = autogen_context.connection.dialect.identifier_preparer
-                    quote = preparer.quote_identifier if expected.startswith('"') else preparer.quote
-                    conn_signature["postgresql_ops"][col] = (
-                        f'{quote(namespace)}.{raw["postgresql_ops"][col]}'
-                    )
+            # SQLAlchemy omits namespaces and default operator classes (e.g.
+            # IVFFlat L2). Consult the catalog for explicitly requested classes.
+            for col, expected in meta_signature["postgresql_ops"].items():
+                actual = raw.get("operator_classes", {}).get(col)
+                if actual:
+                    namespace, opclass = actual
+                    if "." in expected:
+                        preparer = autogen_context.connection.dialect.identifier_preparer
+                        quote = preparer.quote_identifier if expected.startswith('"') else preparer.quote
+                        opclass = f"{quote(namespace)}.{opclass}"
+                    conn_signature["postgresql_ops"][col] = opclass
 
             predicates_differ = _index_predicates_differ(
                 autogen_context, index, conn_indexes[name],
@@ -1128,9 +1129,12 @@ def _get_raw_db_indexes(autogen_context: AutogenContext, conn_table: sa.Table | 
         column_name = row_dict.get('column_name')
         operator_class = row_dict.get('operator_class')
         if column_name and operator_class:
-            payload['postgresql_ops'][column_name] = operator_class
+            if not row_dict.get('operator_default'):
+                payload['postgresql_ops'][column_name] = operator_class
             if row_dict.get('operator_schema'):
-                payload.setdefault('operator_schemas', {})[column_name] = row_dict['operator_schema']
+                payload.setdefault('operator_classes', {})[column_name] = (
+                    row_dict['operator_schema'], operator_class,
+                )
 
     for row in _get_db_index_storage_rows(
         autogen_context.connection,
@@ -1172,10 +1176,8 @@ def _get_db_index_key_rows(
                 key_parts.ord AS key_position,
                 pg_get_indexdef(i.indexrelid, key_parts.ord::int, false) AS key_definition,
                 attr.attname AS column_name,
-                CASE
-                    WHEN opc.opcdefault THEN NULL
-                    ELSE opc.opcname
-                END AS operator_class,
+                opc.opcname AS operator_class,
+                opc.opcdefault AS operator_default,
                 opns.nspname AS operator_schema
             FROM pg_index AS i
             JOIN pg_class AS idx

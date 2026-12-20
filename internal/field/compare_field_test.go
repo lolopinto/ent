@@ -35,7 +35,7 @@ func TestCompareUnequalNonEntFieldType(t *testing.T) {
 func TestQualifyingExtensionField(t *testing.T) {
 	field := func(ext, typ string) map[string]*Field {
 		return map[string]*Field{"embedding": {
-			FieldName: "embedding", dbExtension: ext, dbTypeOverride: typ,
+			FieldName: "embedding", dbName: "embedding", dbExtension: ext, dbTypeOverride: typ,
 		}}
 	}
 	old := field("vector", "vector(6)")
@@ -43,6 +43,9 @@ func TestQualifyingExtensionField(t *testing.T) {
 	changes, err := compareFieldMap(old, qualified)
 	require.NoError(t, err)
 	require.Len(t, changes, 1)
+	require.Equal(t, ExtensionTypeQualification{
+		Column: "embedding", Before: "vector(6)", After: `"Shared ""Vectors""".vector(6)`,
+	}, changes[0].ExtraInfo)
 
 	for _, next := range []map[string]*Field{
 		field("vector", `"extensions".vector(7)`),

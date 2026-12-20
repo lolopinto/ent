@@ -137,6 +137,12 @@ func addsExtensionSchema(old, next *Field) bool {
 	return match != nil && match[1] == old.dbTypeOverride
 }
 
+// ExtensionTypeQualification records a metadata-only change to generated
+// column declarations when the installed type already has this schema.
+type ExtensionTypeQualification struct {
+	Column, Before, After string
+}
+
 func compareFieldMap(m1, m2 map[string]*Field) ([]change.Change, error) {
 	var ret []change.Change
 
@@ -154,13 +160,16 @@ func compareFieldMap(m1, m2 map[string]*Field) ([]change.Change, error) {
 
 		} else {
 			if !FieldEqual(f1, f2) {
-				if f1.GetDbTypeForField() != f2.GetDbTypeForField() && !addsExtensionSchema(f1, f2) {
-					return nil, fmt.Errorf("changing the database type of a field isn't currently supported. you should drop field %s and add it back if you really want to do that", f1.FieldName)
+				mod := change.Change{Change: change.ModifyField, Name: k}
+				if f1.GetDbTypeForField() != f2.GetDbTypeForField() {
+					if !addsExtensionSchema(f1, f2) {
+						return nil, fmt.Errorf("changing the database type of a field isn't currently supported. you should drop field %s and add it back if you really want to do that", f1.FieldName)
+					}
+					mod.ExtraInfo = ExtensionTypeQualification{
+						Column: f2.GetDbColName(), Before: f1.dbTypeOverride, After: f2.dbTypeOverride,
+					}
 				}
-				ret = append(ret, change.Change{
-					Change: change.ModifyField,
-					Name:   k,
-				})
+				ret = append(ret, mod)
 			}
 		}
 	}
