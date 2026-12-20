@@ -132,38 +132,16 @@ export function resolveExtensions(
 export function getExtensionSearchPathSchemas(
   extensions: RuntimeDBExtension[],
 ): string[] {
-  const normalizedExtensions = normalizeExtensions(extensions);
-  const configuredExtensions = new Map(
-    normalizedExtensions.map((extension) => [extension.name, extension]),
-  );
-
-  const seen = new Set<string>();
-  const schemas: string[] = [];
-
-  function addSchemas(runtimeSchemas: string[]) {
-    for (const schema of runtimeSchemas) {
-      if (!schema || seen.has(schema)) {
-        continue;
+  // Registering parsers via an import must preserve the server's search path.
+  const schemas = new Set<string>();
+  for (const extension of normalizeExtensions(extensions)) {
+    for (const schema of extension.runtimeSchemas || []) {
+      if (schema) {
+        schemas.add(schema);
       }
-      seen.add(schema);
-      schemas.push(schema);
     }
   }
-
-  for (const extension of normalizedExtensions) {
-    addSchemas(extension.runtimeSchemas || []);
-  }
-
-  for (const handler of getRegisteredRuntimeHandlers()) {
-    const configured = configuredExtensions.get(handler.name);
-    addSchemas(
-      configured
-        ? configured.runtimeSchemas || []
-        : handler.runtimeSchemas || [],
-    );
-  }
-
-  return schemas;
+  return [...schemas];
 }
 
 export function buildExtensionSearchPath(
@@ -182,7 +160,9 @@ export function buildExtensionSearchPath(
   }
 
   const schemas = getExtensionSearchPathSchemas(extensions);
-  if (!schemas.length) {
+  // A public-only list is the default for extension helpers. Sending it as
+  // a startup option would replace a database or role's tenant search path.
+  if (!schemas.some((schema) => schema !== "public")) {
     return undefined;
   }
   if (!schemas.includes("public")) {
@@ -208,8 +188,9 @@ async function getInstalledExtensions(
       SELECT
         extname,
         extversion,
-        extnamespace::regnamespace::text AS install_schema
-      FROM pg_extension
+        ns.nspname AS install_schema
+      FROM pg_catalog.pg_extension ext
+      JOIN pg_catalog.pg_namespace ns ON ns.oid = ext.extnamespace
       WHERE extname = ANY($1::text[])
     `,
     [extensions.map((extension) => extension.name)],

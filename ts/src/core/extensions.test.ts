@@ -69,7 +69,18 @@ describe("extension search path", () => {
     ).toBe("ent_dev_feature,public");
   });
 
-  test("outside dev schemas, keep configured schemas and registered defaults", () => {
+  test("imports and public-only defaults leave the server path untouched", () => {
+    registerExtensionRuntime({ name: "vector", runtimeSchemas: ["public"] });
+    registerExtensionRuntime({ name: "custom", runtimeSchemas: ["addons"] });
+    expect(buildExtensionSearchPath({ enabled: false }, [])).toBeUndefined();
+    expect(
+      buildExtensionSearchPath({ enabled: false }, [
+        { name: "vector", runtimeSchemas: ["public"] },
+      ]),
+    ).toBeUndefined();
+  });
+
+  test("outside dev schemas, keep explicitly configured non-public schemas", () => {
     registerExtensionRuntime({ name: "postgis", runtimeSchemas: ["public"] });
     expect(
       buildExtensionSearchPath({ enabled: false }, [
@@ -202,7 +213,7 @@ describe("extension initialization", () => {
 
     expect(pool.query).toHaveBeenNthCalledWith(
       1,
-      expect.stringContaining("FROM pg_extension"),
+      expect.stringContaining("FROM pg_catalog.pg_extension"),
       [["postgis", "vector"]],
     );
     expect(pool.query).toHaveBeenNthCalledWith(

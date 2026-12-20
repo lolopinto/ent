@@ -23,8 +23,12 @@ beforeAll(async () => {
   await client.query("CREATE SCHEMA ent_feature");
   await client.query("CREATE TABLE public.public_only (id int)");
   await client.query("CREATE SCHEMA tenant_a");
+  // New connections should inherit this unless the app explicitly overrides it.
+  await client.query(
+    `ALTER DATABASE "${database.name}" SET search_path = tenant_a, public`,
+  );
   await client.query('CREATE SCHEMA "shared extensions"');
-  await client.query("CREATE EXTENSION hstore");
+  await client.query('CREATE EXTENSION hstore WITH SCHEMA "shared extensions"');
   await client.query(
     "CREATE TABLE tenant_a.records (source text DEFAULT 'tenant_a')",
   );
@@ -114,9 +118,17 @@ describe("production search path", () => {
     }
   });
 
-  test.each(["none", "configured", "registered"])(
-    "respects the tenant URL with %s extensions on " + driver,
-    async (extensions) => {
+  test.each([
+    ["database", "none"],
+    ["database", "configured"],
+    ["database", "registered"],
+    ["URL", "none"],
+    ["URL", "configured"],
+    ["URL", "registered"],
+    ["pool", "registered"],
+  ])(
+    "respects the %s tenant path with %s extensions on " + driver,
+    async (source, extensions) => {
       if (extensions === "registered") {
         // Importing pgvector registers this default without explicit config.
         registerExtensionRuntime({
@@ -127,13 +139,23 @@ describe("production search path", () => {
       const url = databaseURL();
       url.searchParams.set(
         "options",
-        "-c statement_timeout=2500 -c search_path=tenant_a",
+        source === "URL"
+          ? "-c statement_timeout=2500 -c search_path=tenant_a"
+          : "-c statement_timeout=2500",
       );
       DB.initDB({
         runtime: driver === "bun" ? "bun" : "node",
         postgresDriver: driver,
         connectionString: url.toString(),
-        cfg: { options: "-c search_path=public" },
+        cfg:
+          source === "database"
+            ? {}
+            : {
+                options:
+                  source === "pool"
+                    ? "-c search_path=tenant_a"
+                    : "-c search_path=public",
+              },
         devSchema: { enabled: true, schemaName: "ent_feature" },
         extensions:
           extensions === "configured"
@@ -142,12 +164,18 @@ describe("production search path", () => {
       });
       const db = DB.getInstance();
       database.trackRuntimeDB(db);
-      const { rows } = await db
-        .getPool()
-        .query(
-          "INSERT INTO records DEFAULT VALUES RETURNING source, current_setting('statement_timeout') AS timeout",
-        );
-      expect(rows).toEqual([{ source: "tenant_a", timeout: "2500ms" }]);
+      const { rows } = await db.getPool().query(
+        `INSERT INTO records DEFAULT VALUES RETURNING source,
+          current_setting('search_path') AS path,
+          current_setting('statement_timeout') AS timeout`,
+      );
+      expect(rows).toEqual([
+        {
+          source: "tenant_a",
+          path: source === "database" ? "tenant_a, public" : "tenant_a",
+          timeout: "2500ms",
+        },
+      ]);
     },
   );
 
@@ -162,7 +190,13 @@ describe("production search path", () => {
       postgresDriver: driver,
       connectionString: url.toString(),
       cfg: { options },
-      extensions: [{ name: "hstore", runtimeSchemas: ['"shared extensions"'] }],
+      extensions: [
+        {
+          name: "hstore",
+          installSchema: "shared extensions",
+          runtimeSchemas: ['"shared extensions"'],
+        },
+      ],
     });
     const db = DB.getInstance();
     database.trackRuntimeDB(db);

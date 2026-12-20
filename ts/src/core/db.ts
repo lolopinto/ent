@@ -278,9 +278,9 @@ function getBunSQLConstructor(): BunSQLConstructor {
   return SQL;
 }
 
-function withPgSearchPath(
+function withPgStartupOptions(
   config: PoolConfig,
-  searchPath: string,
+  searchPath: string | undefined,
   enforceDevSchema: boolean,
 ) {
   const options = [config.options];
@@ -303,15 +303,17 @@ function withPgSearchPath(
         (end < 0 ? "" : url.slice(end));
     }
   }
-  // PostgreSQL applies -c settings in order. Extension paths are defaults,
-  // while an active dev schema must take precedence over application options.
-  // PostgreSQL splits startup options on whitespace even inside SQL quotes.
-  const escapedPath = searchPath.replace(/[\\\s]/g, "\\$&");
-  const path = `-c search_path=${escapedPath}`;
-  if (enforceDevSchema) {
-    options.push(path);
-  } else {
-    options.unshift(path);
+  if (searchPath) {
+    // PostgreSQL applies -c settings in order. Extension paths are defaults,
+    // while an active dev schema must take precedence over application options.
+    // PostgreSQL splits startup options on whitespace even inside SQL quotes.
+    const escapedPath = searchPath.replace(/[\\\s]/g, "\\$&");
+    const path = `-c search_path=${escapedPath}`;
+    if (enforceDevSchema) {
+      options.push(path);
+    } else {
+      options.unshift(path);
+    }
   }
   return {
     ...config,
@@ -326,12 +328,12 @@ function createBunSQLConfig(
   enforceDevSchema: boolean,
 ): BunSQLConfig {
   const bunConfig: BunSQLConfig = {};
-  if (searchPath) {
-    if (enforceDevSchema) {
+  if (searchPath || config.options) {
+    if (enforceDevSchema && searchPath) {
       // This startup parameter also overrides a direct search_path in a Bun URL.
       bunConfig.connection = { search_path: searchPath };
     } else {
-      const merged = withPgSearchPath(config, searchPath, false);
+      const merged = withPgStartupOptions(config, searchPath, false);
       bunConfig.connection = { options: merged.options };
       config = merged;
     }
@@ -510,8 +512,8 @@ export default class DB {
         }
         this.q = new BunPostgres(sql, ready);
       } else {
-        if (searchPath) {
-          db.config = withPgSearchPath(
+        if (searchPath || db.config.options) {
+          db.config = withPgStartupOptions(
             db.config,
             searchPath,
             resolvedDevSchema.enabled,
