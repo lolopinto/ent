@@ -26,14 +26,20 @@
         const result = {} as {{.TSType}};
         {{range $field := .Fields -}}
           {{$key := printf "%q" $field.GetDbColName -}}
-          if (Object.prototype.hasOwnProperty.call(data, {{$key}})) {
-            {{ if $field.HasConvertFunction $cfg $schema -}}
+          {{$name := $field.TsFieldName $cfg -}}
+          {{ if $field.HasConvertFunction $cfg $schema -}}
+            if (Object.prototype.hasOwnProperty.call(data, {{$key}})) {
               const value = data[{{$key}}];
-              result.{{$field.TsFieldName $cfg}} = value == null ? value : {{$field.GetConvertMethod $cfg}}(value);
-            {{else -}}
-              result.{{$field.TsFieldName $cfg}} = data[{{$key}}];
-            {{end -}}
-          }
+              result.{{$name}} = value == null ? value : {{$field.GetConvertMethod $cfg}}(value);
+            }
+          {{else if ne $name $field.GetDbColName -}}
+            {{/* Keep the existing TypeScript alias even for an absent mapped scalar. */}}
+            result.{{$name}} = data[{{$key}}];
+          {{else -}}
+            if (Object.prototype.hasOwnProperty.call(data, {{$key}})) {
+              result.{{$name}} = data[{{$key}}];
+            }
+          {{end -}}
         {{end -}}
         return result;
       }
