@@ -1,0 +1,16 @@
+{
+  "name": "ent-swc-toolchain",
+  "private": true,
+  "scripts": {
+    "test": "sh test.sh"
+  },
+  "dependencies": {
+    "@swc/cli": "0.8.2",
+    "@swc/core": "1.15.8"
+  },
+  "overrides": {
+    "@swc/cli": {
+      "minimatch": "11.0.13"
+    }
+  }
+}
