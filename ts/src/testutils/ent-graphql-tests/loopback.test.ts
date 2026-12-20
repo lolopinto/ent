@@ -1,13 +1,10 @@
+import "./setup";
 import { once } from "node:events";
 import { createServer, Server } from "node:http";
 import express from "express";
 import { GraphQLObjectType, GraphQLSchema, GraphQLString } from "graphql";
 import supertest from "supertest";
-import {
-  cleanupGraphQLTestAgent,
-  cleanupGraphQLTestAgents,
-  expectQueryFromRoot,
-} from "./index";
+import { cleanupGraphQLTestAgent, expectQueryFromRoot } from "./index";
 
 const schema = new GraphQLSchema({
   query: new GraphQLObjectType({
@@ -62,7 +59,7 @@ test("GraphQL refuses an ambiguous caller-owned wildcard listener", async () => 
       expectQueryFromRoot({ ...config, server }, ["", "world"]),
     ).rejects.toThrow("127.0.0.1");
     await expect(
-      expectQueryFromRoot({ ...config, test: supertest(server) }, [
+      expectQueryFromRoot({ ...config, server, test: supertest(server) }, [
         "",
         "world",
       ]),
@@ -114,7 +111,7 @@ test("two plain clients can share one server without leaking a listener", async 
   try {
     const results = await Promise.allSettled(
       clients.map((test) =>
-        expectQueryFromRoot({ ...config, test }, ["", "world"]),
+        expectQueryFromRoot({ ...config, server, test }, ["", "world"]),
       ),
     );
     expect(server.listening).toBe(false);
@@ -170,26 +167,22 @@ test("a wildcard session agent cannot bypass the supplied Express server", async
 if (!process.versions.bun) {
   test("a plain HTTP/2 client keeps its transport", async () => {
     let version: string | undefined;
-    const client = supertest(
-      (
-        req: import("node:http2").Http2ServerRequest,
-        res: import("node:http2").Http2ServerResponse,
-      ) => {
-        version = req.httpVersion;
-        res.setHeader("Content-Type", "application/json");
-        res.end(JSON.stringify({ data: { hello: "world" } }));
-      },
-      { http2: true },
-    );
-    await expectQueryFromRoot({ ...config, test: client }, ["", "world"]);
+    const { createServer } = await import("node:http2");
+    const server = createServer((req, res) => {
+      version = req.httpVersion;
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify({ data: { hello: "world" } }));
+    });
+    const client = supertest(server, { http2: true });
+    await expectQueryFromRoot({ ...config, server, test: client }, [
+      "",
+      "world",
+    ]);
+    expect(server.listening).toBe(false);
     expect(version).toBe("2.0");
   });
 }
 
-// Bun can reuse the helper imported by a previous test file.
-if (process.versions.bun) {
-  afterAll(cleanupGraphQLTestAgents);
-}
 let suiteServer: Server | undefined;
 test("a factory session stays on its original server until suite teardown", async () => {
   const server = createServer((_req, res) => {
@@ -213,4 +206,35 @@ afterAll(() => {
   if (suiteServer) {
     expect(suiteServer.listening).toBe(false);
   }
+});
+
+test("a plain client's server stays initialized until the query completes", async () => {
+  const events: string[] = [];
+  let data: string | null = "world";
+  const server = createServer((_req, res) => {
+    events.push("request");
+    res.setHeader("Content-Type", "application/json");
+    res.end(JSON.stringify({ data: { hello: data } }));
+  });
+  server.on("listening", () => events.push("listening"));
+  server.on("close", () => {
+    events.push("close");
+    data = null;
+  });
+  const client = supertest(server);
+  await expectQueryFromRoot({ ...config, server, test: client }, ["", "world"]);
+  expect(events).toEqual(["listening", "request", "close"]);
+  expect(server.listening).toBe(false);
+});
+
+test("a plain client without a target fails before starting its server", async () => {
+  const server = createServer((_req, res) => res.end());
+  const events: string[] = [];
+  server.on("listening", () => events.push("listening"));
+  server.on("close", () => events.push("close"));
+  await expect(
+    expectQueryFromRoot({ ...config, test: supertest(server) }, ["", "world"]),
+  ).rejects.toThrow(/server.*plain Supertest/i);
+  expect(events).toEqual([]);
+  expect(server.listening).toBe(false);
 });

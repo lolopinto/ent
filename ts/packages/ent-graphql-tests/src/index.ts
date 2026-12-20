@@ -40,14 +40,9 @@ export async function cleanupGraphQLTestAgent(client: supertest.Agent) {
 // Preserve the original Bun cleanup API.
 export const cleanupBunGraphQLTestAgent = cleanupGraphQLTestAgent;
 
-// Jest loads a fresh module for each suite. Bun shares modules between files,
-// so suites sharing a module can also register this hook in their test setup.
+/** Release all sessions when called from a suite teardown hook. */
 export async function cleanupGraphQLTestAgents() {
   await Promise.all(Array.from(sessions.keys(), cleanupGraphQLTestAgent));
-}
-
-if (typeof afterAll === "function") {
-  afterAll(cleanupGraphQLTestAgents);
 }
 
 function server(config: queryConfig): Express {
@@ -161,21 +156,26 @@ function closeServer(srv: Server) {
   });
 }
 
-// A plain supertest(server) hides its server until .post() starts listening.
-// Serialize discovery through binding so another client cannot start a second
-// listener during that transition. Requests run concurrently after startup.
-let startup = Promise.resolve();
-function prepareShared<T>(start: () => Promise<T>) {
-  const result = startup.then(start);
-  startup = result.then(
-    () => {},
-    () => {},
-  );
-  return result;
+// Reserve a listener by server identity before awaiting its asynchronous bind.
+// Other queries can share that bind without delaying unrelated servers.
+const listeners = new WeakMap<
+  Server,
+  { ready: Promise<void>; users: number }
+>();
+
+async function bind(srv: Server) {
+  const ready = once(srv.listen(0, loopback), "listening");
+  try {
+    await ready;
+    loopbackPort(srv);
+  } catch (err) {
+    if (srv.listening) {
+      await closeServer(srv);
+    }
+    throw err;
+  }
 }
 
-// A server absent from this map that is already listening belongs to the caller.
-const listeners = new WeakMap<Server, { users: number }>();
 async function acquire(srv: Server): Promise<Cleanup | undefined> {
   let entry = listeners.get(srv);
   if (!entry) {
@@ -183,24 +183,27 @@ async function acquire(srv: Server): Promise<Cleanup | undefined> {
       loopbackPort(srv);
       return;
     }
-    const ready = once(srv.listen(0, loopback), "listening");
-    try {
-      await ready;
-      loopbackPort(srv);
-    } catch (err) {
-      if (srv.listening) {
-        await closeServer(srv);
+    const forget = () => {
+      if (listeners.get(srv) === entry) {
+        listeners.delete(srv);
       }
-      throw err;
-    }
-    entry = { users: 0 };
+    };
+    const ready = bind(srv).then(
+      () => {
+        srv.once("close", forget);
+      },
+      (error) => {
+        forget();
+        throw error;
+      },
+    );
+    entry = { ready, users: 0 };
     listeners.set(srv, entry);
-  } else {
-    loopbackPort(srv);
   }
   entry.users++;
+  await entry.ready;
   return async () => {
-    if (--entry.users === 0) {
+    if (--entry.users === 0 && listeners.get(srv) === entry) {
       listeners.delete(srv);
       await closeServer(srv);
     }
@@ -209,117 +212,98 @@ async function acquire(srv: Server): Promise<Cleanup | undefined> {
 
 interface PreparedRequest {
   client: supertest.Agent;
-  request: supertest.Test & { _server?: Server };
+  request: supertest.Test;
   cleanup?: Cleanup;
   session?: boolean;
 }
 
-async function onServer(srv: Server, make: () => PreparedRequest) {
-  const cleanup = await acquire(srv);
-  try {
-    const prepared = make();
-    const { request } = prepared;
-    if (typeof request.app !== "string" && request.app !== srv) {
-      if (request._server) {
-        await closeServer(request._server);
-      }
-      throw new Error("Supertest must use the supplied loopback server or URL");
-    }
-    return { ...prepared, cleanup };
-  } catch (err) {
-    await cleanup?.();
-    throw err;
-  }
-}
+// Only helper-created clients have a known target outside the public config.
+// Keep the default app separate from ordinary requests made on the return value.
+const targets = new WeakMap<supertest.Agent, Express | Server | string>();
 
-// Keep the original Test, including its HTTP/2 settings and any client defaults.
-// Supertest 7 sets _server only when this very Test started a temporary listener.
-async function plainRequest(
+async function post(
   client: supertest.Agent,
   path: string,
-): Promise<PreparedRequest> {
-  const request: PreparedRequest["request"] = client.post(path);
-  const srv = request.app;
-  if (typeof srv === "string") {
-    return { client, request };
-  }
-  if (!srv || typeof srv === "function") {
-    throw new Error("Cannot determine the Supertest server address");
-  }
-  if (request._server === srv) {
-    // Transfer cleanup from Test.end() to the last GraphQL user of this server.
-    delete request._server;
-    await closeServer(srv);
-    return onServer(srv, () => {
-      request.url = request.serverAddress(srv, path);
-      return { client, request };
-    });
-  }
-  return onServer(srv, () => ({ client, request }));
-}
-
-function clientRequest(
-  client: supertest.Agent,
-  path: string,
-  session: boolean,
+  target: Server | string,
 ) {
-  // Session agents expose the original server. Bind it once before returning
-  // the agent so ordinary requests can never take ownership of a pending bind.
-  const target = (client as { app?: Server | string }).app;
-  if (target && typeof target !== "string") {
-    return prepareShared(() =>
-      onServer(target, () => ({
-        client,
-        request: client.post(path),
-        session,
-      })),
-    );
+  const request: supertest.Test & { _server?: Server } = client.post(path);
+  if (request.app !== target) {
+    // A misconfigured client may have started a different server. Supertest 7
+    // sets _server only for a temporary listener started by this very Test.
+    if (request._server && request._server === request.app) {
+      await closeServer(request._server);
+    }
+    throw new Error("Supertest must use the supplied loopback server or URL");
   }
-  return prepareShared(() => plainRequest(client, path));
+  // Supertest requests are thenable. Wrap the request to avoid sending it here.
+  return { request };
 }
 
 async function prepareRequest(config: queryConfig): Promise<PreparedRequest> {
   const path = config.graphQLPath || "/graphql";
   const factory = config.test;
   if (factory && typeof factory !== "function") {
-    return clientRequest(factory, path, false);
+    return clientRequest(factory, path, config.server);
   }
   const app = config.server ?? server(config);
-  const bunTest = config.bunTest;
-  if (process.versions.bun && bunTest) {
+  if (process.versions.bun && config.bunTest) {
     const srv = typeof app === "function" ? createServer(app) : app;
-    return prepareShared(() =>
-      onServer(srv, () => {
-        factory?.(app);
-        const url = `http://${loopback}:${loopbackPort(srv)}`;
-        const client = bunTest({ app, url });
-        return { client, request: client.post(path), session: true };
-      }),
-    );
+    const cleanup = await acquire(srv);
+    try {
+      factory?.(app);
+      const url = `http://${loopback}:${loopbackPort(srv)}`;
+      const client = config.bunTest({ app, url });
+      const { request } = await post(client, path, url);
+      targets.set(client, url);
+      return { client, request, cleanup, session: true };
+    } catch (err) {
+      await cleanup?.();
+      throw err;
+    }
   }
+
   if (factory) {
     const client = factory(app);
     if (!client) {
       throw new Error("config.test must return a supertest agent");
     }
-    return clientRequest(client, path, true);
+    return clientRequest(client, path, config.server, true);
+  }
+  const client = supertest(app);
+  targets.set(client, app);
+  return clientRequest(client, path);
+}
+
+async function clientRequest(
+  client: supertest.Agent,
+  path: string,
+  supplied?: Server | string | Express,
+  fromFactory = false,
+): Promise<PreparedRequest> {
+  // A plain supertest(target) first reveals its target in .post(), which
+  // itself may call listen(0). Require it up front to avoid a bind/close cycle.
+  const known = targets.get(client);
+  const agentTarget = (client as { app?: Server | string }).app;
+  const target = known ?? agentTarget ?? supplied;
+  if (!target || (typeof target === "function" && !known)) {
+    throw new Error(
+      "Pass the same server or URL in config.server when using a plain Supertest client",
+    );
+  }
+  if (typeof target === "string") {
+    return { client, ...(await post(client, path, target)) };
   }
 
-  const client = supertest(app);
-  if (typeof app === "function") {
-    // Private listener, independent of ordinary requests on the return value.
-    const srv = createServer(app);
-    return onServer(srv, () => ({
-      client,
-      request: supertest(srv).post(path),
-    }));
+  const srv = typeof target === "function" ? createServer(target) : target;
+  const cleanup = await acquire(srv);
+  try {
+    const transport = typeof target === "function" ? supertest(srv) : client;
+    const { request } = await post(transport, path, srv);
+    return { client, request, cleanup, session: fromFactory && !!agentTarget };
+  } catch (err) {
+    await cleanup?.();
+    throw err;
   }
-  if (typeof app === "string") {
-    return { client, request: client.post(path) };
-  }
-  return prepareShared(() =>
-    onServer(app, () => ({ client, request: client.post(path) })),
-  );
 }
 
 function makeGraphQLRequest(
@@ -529,7 +513,8 @@ interface queryConfig {
   // to init express e.g. session, passport initialize etc
   init?: (app: Express) => void;
   /**
-   * Factory-created sessions stay open until cleanupGraphQLTestAgent or suite teardown.
+   * Import the setup entry point for suite cleanup or call cleanupGraphQLTestAgent.
+   * Supply server with a plain supertest(server) or supertest(url) client.
    * For external agents mixing HTTP and GraphQL, use a prebound loopback server or URL.
    */
   test?: supertest.Agent | ((express: Express) => supertest.Agent);

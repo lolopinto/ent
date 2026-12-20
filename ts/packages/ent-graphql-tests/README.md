@@ -21,7 +21,35 @@ try {
 }
 ```
 
-The helper registers suite cleanup when `afterAll` is available at import time. Bun can share a module across multiple test files. In that case register `afterAll(cleanupGraphQLTestAgents)` in each suite or in the Bun preload. Runners without teardown hooks should call `cleanupGraphQLTestAgent(agent)` explicitly. The existing `cleanupBunGraphQLTestAgent` name also works.
+## Suite cleanup
+
+The main module can be imported inside a test. To close factory-created sessions automatically, load the setup entry point when Jest defines the suite.
+
+```js
+// jest.config.js
+module.exports = {
+  setupFilesAfterEnv: ["jest-expect-message", "@snowtop/ent-graphql-tests/dist/setup"],
+};
+```
+
+You can also register `afterAll(cleanupGraphQLTestAgents)` in a suite or a Bun preload. Without a teardown hook, call `cleanupGraphQLTestAgent(agent)` explicitly. The existing `cleanupBunGraphQLTestAgent` name also works.
+
+## Supply a plain Supertest client
+
+Pass the same HTTP server or URL to `server` and `supertest`, including when the server is already listening. A plain client hides its target until request construction, which can itself start a listener. The helper rejects missing targets before constructing a request.
+
+```ts
+import { createServer } from "node:http";
+
+const server = createServer(app);
+const client = supertest(server);
+await expectQueryFromRoot(
+  { ...config, server, test: client },
+  ["", "world"],
+);
+```
+
+For an Express app alone, use `server: app` and omit `test`. For a custom transport, create the server explicitly. For example, use `http2.createServer(handler)` with `supertest(server, { http2: true })`. Clients returned by the helper already have a known target.
 
 ## Supply an external agent
 
