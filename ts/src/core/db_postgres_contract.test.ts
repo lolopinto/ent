@@ -261,6 +261,7 @@ test("an explicit PostgreSQL storage type overrides a JSONB field's logical type
     schema,
     new Map([["point", { x: 1, y: 2 }]]),
     WriteOperation.Insert,
+    null,
   ).saveX();
   const result = await reader.query("SELECT point::text AS value FROM tickets");
   expect(result.rows).toEqual([{ value: "(1,2)" }]);

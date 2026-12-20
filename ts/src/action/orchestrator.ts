@@ -1380,8 +1380,8 @@ export class Orchestrator<
       let dbKey = this.getStorageKey(fieldName);
 
       if (
-        field.type.dbType === DBType.JSON ||
-        field.type.dbType === DBType.JSONB
+        !field.type.postgresType &&
+        (field.type.dbType === DBType.JSON || field.type.dbType === DBType.JSONB)
       ) {
         this.jsonColumns ??= new Map();
         this.jsonColumns.set(
