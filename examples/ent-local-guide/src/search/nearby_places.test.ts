@@ -8,13 +8,13 @@ jest.mock("@snowtop/ent", () => {
 
 import { buildQueryData, loadRows } from "@snowtop/ent";
 import { geoPoint } from "@snowtop/ent-postgis";
-import globalSchema from "src/schema/global_schema";
+import config from "src/ent.config";
 import { nearbyPlaces } from "src/search/nearby_places";
 import { Place } from "src/ent/place";
 
 describe("local guide nearby search", () => {
-  test("declares postgis in the example global schema", () => {
-    expect(globalSchema.dbExtensions).toEqual([
+  test("declares postgis in ent.config.ts", () => {
+    expect(config.extensions).toEqual([
       {
         name: "postgis",
         provisionedBy: "ent",

@@ -1,4 +1,3 @@
-globalSchemaPath: global_schema.ts
 codegen:
   relativeImports: true
   schemaSQLFilePath: "src/schema/schema.sql"
