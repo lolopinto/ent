@@ -170,7 +170,6 @@ def _render_db_extension(extension: dict) -> str:
         "provisioned_by",
         "version",
         "install_schema",
-        "runtime_schemas",
         "drop_cascade",
     ]
     parts = []

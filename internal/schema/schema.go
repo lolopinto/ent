@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -808,18 +809,19 @@ func normalizeDBExtensionName(name string) string {
 	return strings.ToLower(strings.TrimSpace(name))
 }
 
-func (s *Schema) hasDeclaredDBExtension(name string) bool {
+func (s *Schema) DBExtension(name string) *input.DBExtension {
 	key := normalizeDBExtensionName(name)
-	if key == "" {
-		return false
-	}
 	for _, extension := range s.dbExtensions {
 		if normalizeDBExtensionName(extension.Name) == key {
-			return true
+			return extension
 		}
 	}
-	return false
+	return nil
 }
+
+// Type modifiers and array suffixes belong to the type, never the namespace.
+var extensionType = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_$]*(\([a-zA-Z0-9_, +.-]+\))?(\[\])*$`)
+var extensionOperatorClass = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_$]*$`)
 
 func (s *Schema) validateFieldMetadata(nodeName string, inputField *input.Field) error {
 	if inputField == nil || inputField.Type == nil {
@@ -839,8 +841,17 @@ func (s *Schema) validateFieldMetadata(nodeName string, inputField *input.Field)
 		if extension == "" {
 			return fmt.Errorf("db extension for field %s on %s cannot be empty", inputField.Name, nodeName)
 		}
-		if !s.hasDeclaredDBExtension(extension) {
+		declared := s.DBExtension(extension)
+		if declared == nil {
 			return fmt.Errorf("field %s on %s requires db extension %s to be declared in the global schema", inputField.Name, nodeName, extension)
+		}
+		if typ.PostgresType != "" {
+			if declared.InstallSchema == "" {
+				return fmt.Errorf("field %s on %s requires installSchema for db extension %s", inputField.Name, nodeName, extension)
+			}
+			if !extensionType.MatchString(typ.PostgresType) {
+				return fmt.Errorf("field %s on %s requires an unqualified extension type", inputField.Name, nodeName)
+			}
 		}
 		if entconfig.IsSQLiteDialect() {
 			return fmt.Errorf("field %s on %s requires postgres db extension %s and is only supported on postgres", inputField.Name, nodeName, extension)
@@ -886,8 +897,17 @@ func (s *Schema) validateIndexMetadata(index *input.Index, validColumn func(stri
 		if extension == "" {
 			return fmt.Errorf("db extension cannot be empty for %s", context)
 		}
-		if !s.hasDeclaredDBExtension(extension) {
+		declared := s.DBExtension(extension)
+		if declared == nil {
 			return fmt.Errorf("%s requires db extension %s to be declared in the global schema", context, extension)
+		}
+		if len(index.Ops) > 0 && declared.InstallSchema == "" {
+			return fmt.Errorf("%s requires installSchema for db extension %s", context, extension)
+		}
+		for _, op := range index.Ops {
+			if !extensionOperatorClass.MatchString(op) {
+				return fmt.Errorf("%s requires an unqualified extension operator class", context)
+			}
 		}
 		if entconfig.IsSQLiteDialect() {
 			return fmt.Errorf("%s requires postgres db extension %s and is only supported on postgres", context, extension)
@@ -943,6 +963,9 @@ func (s *Schema) validateDBExtensions(extensions []*input.DBExtension) error {
 		if extension.InstallSchema != "" && strings.TrimSpace(extension.InstallSchema) == "" {
 			return fmt.Errorf("install schema for extension %s cannot be empty", extension.Name)
 		}
+		if strings.ContainsRune(extension.InstallSchema, '\x00') || len(extension.InstallSchema) > 63 {
+			return fmt.Errorf("invalid install schema for extension %s", extension.Name)
+		}
 		if extension.Version != "" && strings.TrimSpace(extension.Version) == "" {
 			return fmt.Errorf("version for extension %s cannot be empty", extension.Name)
 		}
@@ -954,18 +977,6 @@ func (s *Schema) validateDBExtensions(extensions []*input.DBExtension) error {
 				"provisionedBy for extension %s must be ent or external",
 				extension.Name,
 			)
-		}
-
-		seenSchemas := make(map[string]bool)
-		for _, schemaName := range extension.RuntimeSchemas {
-			trimmed := strings.TrimSpace(schemaName)
-			if trimmed == "" {
-				return fmt.Errorf("runtime schema for extension %s cannot be empty", extension.Name)
-			}
-			if seenSchemas[trimmed] {
-				return fmt.Errorf("duplicate runtime schema %s for extension %s", schemaName, extension.Name)
-			}
-			seenSchemas[trimmed] = true
 		}
 	}
 

@@ -140,24 +140,29 @@ import { PgVectorExtension } from "@snowtop/ent-pgvector";
 
 const globalSchema: GlobalSchema = {
   dbExtensions: [
-    PostGISExtension(),
-    PgVectorExtension({ provisionedBy: "external" }),
+    PostGISExtension({ installSchema: "public" }),
+    PgVectorExtension({ provisionedBy: "external", installSchema: "extensions" }),
   ],
 };
 
 export default globalSchema;
 ```
 
-Each entry supports the following options:
+Use `name` for the PostgreSQL extension name. `provisionedBy` defaults to
+`"ent"` for database-level migrations. Set `"external"` when the database
+service or DBA supplies the installation. `version` is an optional exact pin.
+`dropCascade` enables `CASCADE` when a database-level downgrade drops the
+extension. Check dependent objects before enabling it.
 
-* `name`: the Postgres extension name, for example `postgis` or `vector`.
-* `provisionedBy`: who owns the extension lifecycle. The default is `"ent"`, which lets migrations create, upgrade, move, and drop the extension as needed. Set `"external"` when the database service or DBA installs the extension and Ent should only validate that it already exists.
-* `version`: optional version pin for migrations and validation.
-* `installSchema`: optional install schema for extensions that support schema moves.
-* `runtimeSchemas`: schemas that should be part of the runtime `search_path` when extension types or functions live outside the app schema. Most packages default this to `["public"]`.
-* `dropCascade`: whether downgrade should use `CASCADE` when dropping the extension.
-
-Use `provisionedBy: "external"` for hosted Postgres setups where `CREATE EXTENSION` is not allowed but the extension is already present. Ent will not try to install or move it, and `auto_schema` will fail if the required extension, version, or install schema is missing.
+Set `installSchema` to the raw schema name for any generated extension-backed
+type or operator class. Codegen quotes the identifier and checks installed
+objects against the declared extension. A location mismatch stops generation.
+Branch migrations validate the shared installation and leave its lifecycle to
+the database owner. Codegen writes the same declarations to
+`src/schema/.ent/extensions.json`. [Include this file in your deployment](/docs/advanced-topics/configuration#db-extensions-at-runtime)
+so query helpers use `installSchema` automatically. Remove `runtimeSchemas` and follow the
+[PostgreSQL upgrade guide](/docs/advanced-topics/configuration#upgrading-existing-postgresql-projects)
+for runtime setup, existing revisions and verification.
 
 ### Standalone SQL snapshots
 

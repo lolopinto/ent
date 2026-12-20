@@ -12,7 +12,7 @@ describe("semantic notes search", () => {
       {
         name: "vector",
         provisionedBy: "ent",
-        runtimeSchemas: ["public"],
+        installSchema: "public",
         dropCascade: false,
       },
     ]);
@@ -29,7 +29,7 @@ describe("semantic notes search", () => {
     );
 
     expect(queryData.query).toBe(
-      "SELECT id, note_id, workspace_id, ordinal, content, embedding <=> $1::vector AS distance, 1 - (embedding <=> $2::vector) AS similarity FROM note_chunks WHERE workspace_id = $3 AND embedding IS NOT NULL AND embedding <=> $4::vector < $5 ORDER BY embedding <=> $6::vector ASC LIMIT 3",
+      "SELECT id, note_id, workspace_id, ordinal, content, embedding OPERATOR(\"public\".<=>) $1::\"public\".vector AS distance, 1 - (embedding OPERATOR(\"public\".<=>) $2::\"public\".vector) AS similarity FROM note_chunks WHERE workspace_id = $3 AND embedding IS NOT NULL AND embedding OPERATOR(\"public\".<=>) $4::\"public\".vector < $5 ORDER BY embedding OPERATOR(\"public\".<=>) $6::\"public\".vector ASC LIMIT 3",
     );
     expect(queryData.values).toEqual([
       "[0.12,0.3,0.44,0.08,0.19,0.71]",

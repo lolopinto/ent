@@ -54,7 +54,7 @@ sa.Table("places", metadata,
     sa.Column("website", sa.Text(), nullable=True),
     sa.Column("category", sa.Text(), nullable=False),
     sa.Column("creator_id", postgresql.UUID(), nullable=False),
-    sa.Column("location", auto_schema.schema_item.CustomSQLAlchemyType("geography(Point,4326)"), nullable=False),
+    sa.Column("location", auto_schema.schema_item.CustomSQLAlchemyType("\"public\".geography(Point,4326)"), nullable=False),
     sa.PrimaryKeyConstraint("id", name="places_id_pkey"),
     sa.UniqueConstraint("slug", name="places_unique_slug"),
     sa.Index("places_location_gist", "location", postgresql_using="gist"),
@@ -123,7 +123,7 @@ metadata.info["edges"] = {
 
 metadata.info["db_extensions"] = {
   'public': [
-    {"name":"postgis", "provisioned_by":"ent", "version":None, "install_schema":None, "runtime_schemas":["public"], "drop_cascade":False},
+    {"name":"postgis", "provisioned_by":"ent", "version":None, "install_schema":"public", "drop_cascade":False},
     ],
 }
 

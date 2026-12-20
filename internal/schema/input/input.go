@@ -80,12 +80,11 @@ type GlobalSchema struct {
 }
 
 type DBExtension struct {
-	Name           string   `json:"name,omitempty"`
-	ProvisionedBy  string   `json:"provisionedBy,omitempty"`
-	Version        string   `json:"version,omitempty"`
-	InstallSchema  string   `json:"installSchema,omitempty"`
-	RuntimeSchemas []string `json:"runtimeSchemas,omitempty"`
-	DropCascade    bool     `json:"dropCascade"`
+	Name          string `json:"name,omitempty"`
+	ProvisionedBy string `json:"provisionedBy,omitempty"`
+	Version       string `json:"version,omitempty"`
+	InstallSchema string `json:"installSchema,omitempty"`
+	DropCascade   bool   `json:"dropCascade"`
 }
 
 type DBType string

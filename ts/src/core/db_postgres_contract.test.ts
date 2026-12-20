@@ -1,3 +1,4 @@
+import { TypeOverrides } from "pg";
 import DB, { Dialect, getSQLState } from "./db";
 import { TempDB, getSchemaTable } from "../testutils/db/temp_db";
 import {
@@ -213,9 +214,10 @@ test("dev path wins over URL options without losing unrelated settings", async (
 });
 
 test("an extension in public cannot implicitly opt into public fallback", async () => {
+  await tdb.getPostgresClient().query("CREATE EXTENSION hstore SCHEMA public");
   const db = connect({
     devSchema: { enabled: true, schemaName: "ent_feature" },
-    extensions: [{ name: "plpgsql", runtimeSchemas: ["public"] }],
+    extensions: [{ name: "hstore", installSchema: "public" }],
   });
   const { rows } = await db
     .getPool()
@@ -287,3 +289,123 @@ if (driver === "bun") {
     ).toThrow(/query_timeout.*statement_timeout/);
   });
 }
+
+// A JSON string containing the document text is a different JSONB value.
+test.each([false, true])(
+  "JSONB conflict reloads the document with a competing string=%s",
+  async (competing) => {
+    connect();
+    class Lookup extends User {}
+    class RecordKey extends User {}
+    const schema = getBuilderSchemaFromFields(
+      {
+        tenant: StringType(),
+        payload: JSONBType({ storageKey: "body" }),
+      },
+      competing ? Lookup : RecordKey,
+    );
+    const table = getSchemaTable(schema, Dialect.Postgres);
+    await tdb.create(table);
+    await tdb
+      .getPostgresClient()
+      .query(`ALTER TABLE ${table.name} ADD UNIQUE (tenant, body)`);
+    const upsert = (payload: unknown) => {
+      const action = new SimpleAction(
+        new LoggedOutViewer(),
+        schema,
+        new Map<string, any>([
+          ["tenant", "shared"],
+          ["payload", payload],
+        ]),
+        WriteOperation.Insert,
+        null,
+      );
+      action.builder.orchestrator.setOnConflictOptions({
+        onConflictCols: ["tenant", "body"],
+      });
+      return action.saveX();
+    };
+    const payload = { theme: "dark" };
+    const first = await upsert(payload);
+    if (competing) {
+      const other = await upsert(JSON.stringify(payload));
+      expect(other.id).not.toBe(first.id);
+    }
+    const reloaded = await upsert(payload);
+    expect(reloaded.id).toBe(first.id);
+    expect(reloaded.data.body).toEqual(payload);
+  },
+);
+
+test("URL session values override pool settings even with a dev schema", async () => {
+  const url = new URL("postgres://localhost:5432/" + tdb.getDB());
+  url.username = process.env.POSTGRES_USER || "";
+  url.password = process.env.POSTGRES_PASSWORD || "";
+  url.searchParams.set("application_name", "explicit");
+  url.searchParams.set("statement_timeout", "100");
+  url.searchParams.set("lock_timeout", "678");
+  url.searchParams.set("idle_in_transaction_session_timeout", "12345");
+  const db = connect({
+    connectionString: url.toString(),
+    cfg: {
+      fallback_application_name: "fallback",
+      statement_timeout: 0,
+      lock_timeout: 89,
+      idle_in_transaction_session_timeout: 11111,
+    },
+    devSchema: { enabled: true, schemaName: "ent_feature" },
+  });
+  const { rows } = await db.getPool().query(`SELECT current_schema() AS schema,
+    current_setting('application_name') AS app,
+    current_setting('statement_timeout') AS timeout,
+    current_setting('lock_timeout') AS lock_timeout,
+    current_setting('idle_in_transaction_session_timeout') AS idle`);
+  expect(rows[0]).toEqual({
+    schema: "ent_feature",
+    app: "explicit",
+    timeout: "100ms",
+    lock_timeout: "678ms",
+    idle: "12345ms",
+  });
+  await expect(db.getPool().query("SELECT pg_sleep(0.25)")).rejects.toThrow(
+    /statement timeout/,
+  );
+});
+
+if (driver === "pg") {
+  test("pool defaults respect caller parsers without borrowing unrelated overrides", async () => {
+    const types = new TypeOverrides();
+    types.setTypeParser(1082, (value) => "custom " + value);
+    types.setTypeParser(1009, () => ["custom text"]);
+    const db = connect({
+      db: {
+        host: "localhost",
+        database: tdb.getDB(),
+        user: process.env.POSTGRES_USER,
+        password: process.env.POSTGRES_PASSWORD,
+        types,
+      },
+    });
+    const { rows } = await db
+      .getPool()
+      .query(
+        "SELECT DATE '2024-01-02' AS day, ARRAY[DATE '2024-01-02'] AS days, ARRAY['a']::text[] AS labels",
+      );
+    expect(rows).toEqual([
+      {
+        day: "custom 2024-01-02",
+        days: ["2024-01-02"],
+        labels: ["custom text"],
+      },
+    ]);
+  });
+}
+
+test("a broken pipe is not a PostgreSQL SQLSTATE", () => {
+  const err = Object.assign(new Error("write EPIPE"), {
+    code: "EPIPE",
+    errno: -32,
+    syscall: "write",
+  });
+  expect(getSQLState(err)).toBeUndefined();
+});

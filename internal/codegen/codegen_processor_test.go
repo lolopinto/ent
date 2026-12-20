@@ -143,3 +143,47 @@ func TestForcePrettierSelectsPrettierFormatter(t *testing.T) {
 	require.False(t, cfg.HasPrettierConfig())
 	require.True(t, cfg.UsePrettierFormatter())
 }
+
+func TestRuntimeExtensionMetadata(t *testing.T) {
+	dir := t.TempDir()
+	cfg := &Config{absPathToRoot: dir, absPathToConfigs: filepath.Join(dir, "src", "schema")}
+	run := func(extensions ...*input.DBExtension) {
+		t.Helper()
+		model, err := schema.ParseFromInputSchema(&codegenapi.DummyConfig{}, &input.Schema{
+			Nodes: map[string]*input.Node{"Record": {Fields: []*input.Field{
+				{Name: "id", Type: &input.FieldType{DBType: input.UUID}, PrimaryKey: true},
+			}}},
+			GlobalSchema: &input.GlobalSchema{DBExtensions: extensions},
+		}, base.TypeScript)
+		require.NoError(t, err)
+		processor, err := NewCodegenProcessor(model, "", ProcessorConfig(cfg))
+		require.NoError(t, err)
+		require.NoError(t, processor.Run(nil, "", DisableFormat(), DisablePrompts()))
+	}
+	target := filepath.Join(cfg.absPathToConfigs, ".ent", "extensions.json")
+	run()
+	require.NoFileExists(t, target)
+	one := &input.DBExtension{Name: "vector", InstallSchema: `Shared "Types"`, Version: "0.8.0"}
+	two := &input.DBExtension{Name: "hstore", ProvisionedBy: "external", InstallSchema: "public"}
+	run(one, two)
+	contents, err := os.ReadFile(target)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"extensions":[
+        {"name":"hstore","installSchema":"public","provisionedBy":"external","dropCascade":false},
+        {"name":"vector","installSchema":"Shared \"Types\"","version":"0.8.0","provisionedBy":"ent","dropCascade":false}
+    ]}`, string(contents))
+	run(two, one)
+	again, err := os.ReadFile(target)
+	require.NoError(t, err)
+	require.Equal(t, contents, again)
+	cfg.SetDummyWrite(true)
+	run()
+	require.FileExists(t, target)
+	cfg.SetDummyWrite(false)
+	run(one)
+	data, err := os.ReadFile(target)
+	require.NoError(t, err)
+	require.NotContains(t, string(data), "hstore")
+	run()
+	require.NoFileExists(t, target)
+}

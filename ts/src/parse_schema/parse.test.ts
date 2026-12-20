@@ -46,7 +46,7 @@ test("global schema db extensions normalized", async () => {
       dbExtensions: [
         {
           name: "postgis",
-          runtimeSchemas: ["public"],
+          installSchema: "public",
         },
         {
           name: "vector",
@@ -61,14 +61,19 @@ test("global schema db extensions normalized", async () => {
     {
       name: "postgis",
       provisionedBy: "ent",
-      runtimeSchemas: ["public"],
+      installSchema: "public",
       dropCascade: false,
     },
     {
       name: "vector",
       provisionedBy: "external",
-      runtimeSchemas: [],
       dropCascade: true,
     },
   ]);
+});
+
+test("rejects obsolete extension search paths", async () => {
+  await expect(parseSchema({}, {
+    dbExtensions: [{ name: "example", runtimeSchemas: ["addons"] }],
+  })).rejects.toThrow("Remove runtimeSchemas");
 });
