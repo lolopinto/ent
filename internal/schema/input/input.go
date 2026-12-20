@@ -127,7 +127,8 @@ type FieldType struct {
 	// required when DBType == DBType.List
 	// also sometimes used when DBType == JSON or JSONB for json that we store as json(b) in the db but represent as lists
 	// in graphql and typescript
-	ListElemType *FieldType `json:"listElemType,omitempty"`
+	ListElemType     *FieldType `json:"listElemType,omitempty"`
+	NullableContents bool       `json:"nullableContents,omitempty"`
 	// required when DBType == DBType.Enum || DBType.StringEnum
 	Values               []string          `json:"values,omitempty"`
 	EnumMap              map[string]string `json:"enumMap,omitempty"`
@@ -580,7 +581,7 @@ func (f *Field) GetEntType(nodeName string) (enttype.TSType, error) {
 		if f.Type.ListElemType == nil {
 			return nil, fmt.Errorf("list elem type for list is nil")
 		}
-		elemType, err := getTypeFor(nodeName, f.Name, f.Type.ListElemType, false, nil, f.DisableBase64Encode)
+		elemType, err := getTypeFor(nodeName, f.Name, f.Type.ListElemType, f.Type.NullableContents, nil, f.DisableBase64Encode)
 		if err != nil {
 			return nil, err
 		}

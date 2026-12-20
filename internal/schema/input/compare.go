@@ -150,6 +150,7 @@ func fieldTypeEqual(existing, fieldType *FieldType) bool {
 	}
 
 	return existing.DBType == fieldType.DBType &&
+		existing.NullableContents == fieldType.NullableContents &&
 		fieldTypeEqual(existing.ListElemType, fieldType.ListElemType) &&
 		change.StringListEqual(existing.Values, fieldType.Values) &&
 		change.StringMapEqual(existing.EnumMap, fieldType.EnumMap) &&

@@ -677,5 +677,11 @@ function commonTests() {
 }
 
 test("list nullability is independent of element nullability", async () => {
-  expect(await DateListType({ nullable: true }).valid(["2026-01-02", null])).toBe(false);
+  expect(
+    await DateListType({ nullable: true }).valid(["2026-01-02", null]),
+  ).toBe(false);
+  const days = DateListType({ nullableContents: true });
+  expect(await days.valid(["2026-01-02", null])).toBe(true);
+  expect(await days.valid([undefined])).toBe(false);
+  expect(days.format(["2026-01-02", null], true)).toEqual(["2026-01-02", null]);
 });

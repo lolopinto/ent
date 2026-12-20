@@ -27,6 +27,19 @@ win over the environment. Defaults are Node and pg. Run codegen after changing
 targets to refresh generated GraphQL modules. The launcher setting does not
 start your application. Run the application with the selected runtime.
 
+## Generated entity reads
+
+Run `tsent codegen --write-all` when upgrading. Creation privacy runs before
+triggers and database defaults. Check for missing values on the preview from
+`getPossibleUnsafeEntForPrivacy()`. If you override a generated constructor,
+forward the optional third argument (`EntReadMode`) to `super`.
+
+Loaded entities require the fields declared by their schema, including nested
+JSON keys. Backfill older documents or mark an optional key `nullable: true`
+before regenerating. Use `DateListType({ nullableContents: true })` for a list
+with nullable dates. Its TypeScript type is `(string | null)[]` and its GraphQL
+type is `[Date]!`. Set `nullable: true` separately if the list itself can be null.
+
 ## Releases
 
 v0.2.0 is currently in beta. Changelogs:

@@ -148,11 +148,23 @@ export declare type Data = {
   [key: string]: any;
 };
 
+// Creation policies run before triggers and database defaults have filled the row.
+export type EntReadMode = "load" | "createPrivacy";
+export type PrivacyEnt<T extends Ent> = {
+  [K in keyof T]:
+    | T[K]
+    | (K extends "viewer" | "nodeType"
+        ? never
+        : T[K] extends (...args: any[]) => unknown
+          ? never
+          : null | undefined);
+};
+
 export interface EntConstructor<
   TEnt extends Ent,
   TViewer extends Viewer = Viewer,
 > {
-  new (viewer: TViewer, data: Data): TEnt;
+  new (viewer: TViewer, data: Data, mode?: EntReadMode): TEnt;
 }
 
 export type ID = string | number;

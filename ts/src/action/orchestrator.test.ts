@@ -3003,7 +3003,11 @@ function commonTests() {
 
   test("insert privacy constructs a preview before all fields exist", async () => {
     class PreviewUser extends User {
-      constructor(viewer: Viewer, data: Data, readonly mode: string = "load") {
+      constructor(
+        viewer: Viewer,
+        data: Data,
+        readonly mode: string = "load",
+      ) {
         super(viewer, data);
       }
     }
@@ -3014,7 +3018,8 @@ function commonTests() {
       WriteOperation.Insert,
       null,
     );
-    const preview = await action.builder.orchestrator.getPossibleUnsafeEntForPrivacy();
+    const preview =
+      await action.builder.orchestrator.getPossibleUnsafeEntForPrivacy();
     expect(preview).toMatchObject({ firstName: "Arya", mode: "createPrivacy" });
   });
 

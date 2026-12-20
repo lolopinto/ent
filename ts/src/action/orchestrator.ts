@@ -4,6 +4,7 @@ import {
   Ent,
   Viewer,
   LoadEntOptions,
+  PrivacyEnt,
   PrivacyError,
   PrivacyPolicy,
   CreateRowOptions,
@@ -803,7 +804,7 @@ export class Orchestrator<
     }
 
     // we create an unsafe ent to be used for privacy policies
-    return new this.options.builder.ent(viewerToUse, rowToUse);
+    return new this.options.builder.ent(viewerToUse, rowToUse, "createPrivacy");
   }
 
   private getSQLStatementOperation(): SQLStatementOperation {
@@ -832,7 +833,7 @@ export class Orchestrator<
 
   // if you're doing custom privacy within an action and want to
   // get either the unsafe ent or the existing ent that's being edited
-  async getPossibleUnsafeEntForPrivacy(): Promise<TEnt> {
+  async getPossibleUnsafeEntForPrivacy(): Promise<PrivacyEnt<TEnt>> {
     if (this.actualOperation !== WriteOperation.Insert) {
       return this.existingEnt!;
     }
