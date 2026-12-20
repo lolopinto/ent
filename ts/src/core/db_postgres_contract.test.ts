@@ -415,7 +415,11 @@ test("cached JSONB lookups distinguish omitted keys from explicit nulls", async 
     getViewer: () => new LoggedOutViewer(),
   };
   const lookup = (value: unknown) =>
-    loadRows({ ...jsonKeys, context, clause: Eq("body", value, undefined, "jsonb") });
+    loadRows({
+      ...jsonKeys,
+      context,
+      clause: Eq("body", value, undefined, "jsonb"),
+    });
   expect(await lookup({})).toEqual([{ id: 4 }]);
   expect(await lookup(sensitiveValue({ tenant: null }))).toEqual([{ id: 5 }]);
   expect(await lookup({ tenant: 1 })).toEqual([{ id: 1 }]);
@@ -427,10 +431,12 @@ test("redacted SQL null stays distinct from a JSON null", async () => {
   expect(await loadRows({ ...jsonKeys, clause })).toEqual([{ id: 3 }]);
   expect(clause.values()).toEqual([]);
   expect(clause.logValues()).toEqual([]);
-  expect(await loadRows({
-    ...jsonKeys,
-    clause: Eq("body", "null", undefined, "jsonb"),
-  })).toEqual([{ id: 8 }]);
+  expect(
+    await loadRows({
+      ...jsonKeys,
+      clause: Eq("body", "null", undefined, "jsonb"),
+    }),
+  ).toEqual([{ id: 8 }]);
 });
 
 test("a JSON property called logValue is ordinary data", async () => {
