@@ -4,6 +4,8 @@ import { loadConfig } from "./config";
 import { Eq, sensitiveValue } from "./clause";
 import { convertDBDateList, convertNullableDBDateList } from "./convert";
 import { ContextCache } from "./context";
+import { setLogLevels, clearLogLevels } from "./logger";
+import { MockLogs } from "../testutils/mock_log";
 import { buildInsertQuery, buildUpdateQuery, loadRows } from "./ent";
 import { ObjectLoaderFactory } from "./loaders";
 import { TempDB, getSchemaTable } from "../testutils/db/temp_db";
@@ -320,7 +322,7 @@ test.each([false, true])(
     const schema = getBuilderSchemaFromFields(
       {
         tenant: StringType(),
-        payload: JSONBType({ storageKey: "body" }),
+        payload: JSONBType({ storageKey: "body", sensitive: true }),
       },
       competing ? Lookup : RecordKey,
     );
@@ -360,9 +362,24 @@ test.each([false, true])(
       const other = await upsert(JSON.stringify(payload));
       expect(other.id).not.toBe(first.id);
     }
-    const reloaded = await upsert(payload);
-    expect(reloaded.id).toBe(first.id);
-    expect(reloaded.data.body).toEqual(payload);
+    const logs = new MockLogs();
+    logs.mock();
+    setLogLevels("query");
+    try {
+      const reloaded = await upsert(payload);
+      expect(reloaded.id).toBe(first.id);
+      expect(reloaded.data.body).toEqual(payload);
+    } finally {
+      clearLogLevels();
+      logs.restore();
+    }
+    const reload = logs.logs.find(
+      ({ query }) => query?.startsWith("SELECT") && query.includes("body ="),
+    );
+    expect(reload.values).toEqual([
+      "shared",
+      "*".repeat(JSON.stringify(payload).length),
+    ]);
     // A loader's tenant predicate adds a parameter after the conflict key.
     expect((await upsert(payload, "shared")).id).toBe(first.id);
     await expect(upsert(payload, "other")).rejects.toThrow(
