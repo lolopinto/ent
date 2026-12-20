@@ -244,6 +244,29 @@ test("an explicit URL takes precedence over PGDATABASE", async () => {
   }
 });
 
+test("an explicit PostgreSQL storage type overrides a JSONB field's logical type", async () => {
+  connect();
+  // Like PostGIS points, the field exposes a structured value but formats
+  // a different physical type. Use a built-in type to keep CI self-contained.
+  class Ticket extends User {}
+  const point = JSONBType();
+  point.type.postgresType = "point";
+  point.format = (val) => `(${val.x},${val.y})`;
+  const schema = getBuilderSchemaFromFields({ point }, Ticket);
+  await tdb.create(getSchemaTable(schema, Dialect.Postgres));
+  const reader = tdb.getPostgresClient();
+  await reader.query("ALTER TABLE tickets ALTER COLUMN point TYPE point USING NULL::point");
+  await new SimpleAction(
+    new LoggedOutViewer(),
+    schema,
+    new Map([["point", { x: 1, y: 2 }]]),
+    WriteOperation.Insert,
+    null,
+  ).saveX();
+  const result = await reader.query("SELECT point::text AS value FROM tickets");
+  expect(result.rows).toEqual([{ value: "(1,2)" }]);
+});
+
 test("reports the database SQLSTATE on the original driver error", async () => {
   const db = connect();
   const { getSQLState } = require("./db");
