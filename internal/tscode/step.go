@@ -1299,7 +1299,9 @@ func getBaseFuncs(s *schema.Schema, imps *tsimport.Imports) template.FuncMap {
 		// Create privacy checks construct an entity before the database has
 		// supplied defaults. Convert only the values that are already present.
 		if f.DefaultValue() != nil {
-			return fmt.Sprintf("%s === undefined ? undefined : %s", val, ret), nil
+			// Pass through the raw Data property like an unconverted field.
+			// A literal undefined here widens every required property under strictNullChecks.
+			return fmt.Sprintf("%s === undefined ? %s : %s", val, val, ret), nil
 		}
 		return ret, nil
 	}

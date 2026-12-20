@@ -44,7 +44,7 @@ func TestPostgresServerDefaultsAndEnumConverters(t *testing.T) {
 	}
 	for _, name := range []string{"day", "tags", "meta"} {
 		t.Run(name, func(t *testing.T) {
-			require.Regexp(t, "data[.]"+name+" === undefined [?] undefined : (entConvert|convert)", generated("item_base.ts"))
+			require.Regexp(t, "data[.]"+name+" === undefined [?] data[.]"+name+" : (entConvert|convert)", generated("item_base.ts"))
 		})
 	}
 	t.Run("List", func(t *testing.T) {
