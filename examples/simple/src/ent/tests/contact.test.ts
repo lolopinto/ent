@@ -135,7 +135,7 @@ test("create contact with explicit attachments", async () => {
   expect(contact.attachments).toMatchObject([
     {
       fileId: file.id,
-      date: d.toISOString(),
+      date: d,
       note: "test",
       dupeFileId: file.id,
       creatorId: user.id,
@@ -143,7 +143,7 @@ test("create contact with explicit attachments", async () => {
     },
     {
       fileId: file2.id,
-      date: d.toISOString(),
+      date: d,
       note: "test",
       dupeFileId: file2.id,
     },

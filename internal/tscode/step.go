@@ -1328,15 +1328,18 @@ func getBaseFuncs(s *schema.Schema, imps *tsimport.Imports) template.FuncMap {
 		if converted != "value" {
 			decoder = ", value => " + converted
 		}
-		ret := fmt.Sprintf("readField(%s, %q, %s, %s%s)", val, f.GetDbColName(), mode, fieldReadOptions(f, cfg), decoder)
-		// User converters still receive explicit nulls, but never missing fields.
+		// User converters run inside the read contract so missing required fields
+		// cannot bypass validation.
 		if user := f.GetUserConvert(); user != nil && user.Function != "" {
 			if _, err := imps.UseMaybe(user.Function); err != nil {
 				return "", err
 			}
-			ret = fmt.Sprintf("%s === undefined ? %s : %s(%s)", val, val, user.Function, ret)
+			if decoder == "" {
+				decoder = ", undefined"
+			}
+			decoder += ", " + user.Function
 		}
-		return ret, nil
+		return fmt.Sprintf("readField(%s, %q, %s, %s%s)", val, f.GetDbColName(), mode, fieldReadOptions(f, cfg), decoder), nil
 	}
 
 	m["fieldLoadedInBaseClass"] = func(s *schema.Schema, f *field.Field) bool {

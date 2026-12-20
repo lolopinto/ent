@@ -33,3 +33,16 @@ test("checks decoded and nested values against the stored shape", () => {
   ).toThrow(/days/);
   expect(readField("0", "count", "createPrivacy", {}, Number)).toBe(0);
 });
+
+test("user converters receive nulls without bypassing the read contract", () => {
+  const transform = jest.fn(() => "empty");
+  const read = (raw: unknown) =>
+    readField(raw, "key", "load", { nullable: true }, undefined, transform);
+  expect(read(undefined)).toBeUndefined();
+  expect(transform).not.toHaveBeenCalled();
+  expect(read(null)).toBe("empty");
+  expect(transform).toHaveBeenCalledWith(null);
+  expect(() =>
+    readField(undefined, "key", "load", {}, undefined, transform),
+  ).toThrow(/key/);
+});

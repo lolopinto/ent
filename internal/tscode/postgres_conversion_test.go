@@ -69,7 +69,7 @@ func TestPostgresPartialEntityAndEnumConverters(t *testing.T) {
 	}
 	t.Run("custom converter receives explicit null", func(t *testing.T) {
 		require.NotContains(t, generated("item_base.ts"), "data.required_custom === undefined ? data.required_custom")
-		require.Contains(t, generated("item_base.ts"), `data.custom === undefined ? data.custom : customDate(readField(data.custom, "custom", mode, {nullable: true}, value => entConvertNullableDBDate(value)))`)
+		require.Contains(t, generated("item_base.ts"), `readField(data.custom, "custom", mode, {nullable: true}, value => entConvertNullableDBDate(value), customDate)`)
 	})
 	t.Run("partial structs", func(t *testing.T) {
 		cmd := exec.Command("node", "-r", "ts-node/register/transpile-only", "-e", `
