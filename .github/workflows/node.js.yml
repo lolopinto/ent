@@ -61,7 +61,7 @@ jobs:
       env:
         POSTGRES_PASSWORD: 'postgres'
         POSTGRES_USER: 'postgres'
-    - name: Set up Bun for PostgreSQL and session tests
+    - name: Set up Bun for Simple authentication tests
       if: startsWith(matrix.node-version, '24.')
       uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
       with:

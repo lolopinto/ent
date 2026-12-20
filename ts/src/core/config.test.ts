@@ -306,7 +306,7 @@ postgresDriver: jdbc
     ]);
   });
 
-  test("config object. extensions do not widen the dev schema search path", () => {
+  test("config object. extensions participate in search path", () => {
     const connStr = `postgres://postgres:postgres@localhost/postgres`;
 
     loadConfig({
@@ -329,7 +329,9 @@ postgresDriver: jdbc
     });
 
     const db = DB.getInstance();
-    expect(db.db.config.options).toBe("-c search_path=feature_branch");
+    expect(db.db.config.options).toBe(
+      "-c search_path=feature_branch,public,extensions",
+    );
   });
 
   test("env variable + config object", () => {

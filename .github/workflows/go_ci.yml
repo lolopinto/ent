@@ -30,19 +30,6 @@ jobs:
           # Maps tcp port 5432 on service container to the host
           - 5432:5432
 
-      pgvector:
-        image: pgvector/pgvector:pg16@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30
-        env:
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: ent_semantic_notes
-        options: >-
-          --health-cmd "pg_isready -U postgres -d ent_semantic_notes"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-        ports:
-          - 54330:5432
-
     steps:
     - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       with:
@@ -114,26 +101,3 @@ jobs:
           git diff --exit-code HEAD -- src/ent/generated/types.ts src/schema/schema.py
         done
         npm test -- ./src/ent/tests/edge_types.test.ts
-
-    - name: Test isolated pgvector migrations and Semantic Notes search
-      env:
-        POSTGRES_TEST_DB: ent_semantic_notes
-        POSTGRES_PORT: '54330'
-        POSTGRES_USER: postgres
-        POSTGRES_PASSWORD: postgres
-      run: |
-        npm ci --prefix ts/packages/ent-pgvector
-        npm test --prefix ts/packages/ent-pgvector -- --runInBand
-        npm ci --prefix examples/ent-semantic-notes
-        url="postgresql://$POSTGRES_USER:$POSTGRES_PASSWORD@localhost:$POSTGRES_PORT/$POSTGRES_TEST_DB"
-        python -m pip install pytest==9.0.3
-        (cd python/auto_schema && DB_CONNECTION_STRING="$url" python -m pytest -q \
-          tests/dev_schema_test.py -k pgvector_type_and_index_comparison)
-        psql "$url" -v ON_ERROR_STOP=1 -c 'CREATE SCHEMA extensions; CREATE EXTENSION vector WITH SCHEMA extensions'
-        for fallback in false true; do
-          export POSTGRES_TEST_SCHEMA="ent_search_$fallback" POSTGRES_TEST_INCLUDE_PUBLIC="$fallback"
-          (cd python/auto_schema && LOCAL_AUTO_SCHEMA=true python auto_schema/cli/__init__.py \
-            -s "$GITHUB_WORKSPACE/examples/ent-semantic-notes/src/schema" -e "$url" \
-            --db_schema="$POSTGRES_TEST_SCHEMA" --db_schema_include_public="$fallback" -u head)
-          npm test --prefix examples/ent-semantic-notes -- --runInBand
-        done

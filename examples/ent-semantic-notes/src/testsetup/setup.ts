@@ -18,13 +18,6 @@ beforeAll(() => {
       sslmode: "disable",
     },
     extensions: [PgVectorExtension()],
-    devSchema: process.env.POSTGRES_TEST_SCHEMA
-      ? {
-          enabled: true,
-          schemaName: process.env.POSTGRES_TEST_SCHEMA,
-          includePublic: process.env.POSTGRES_TEST_INCLUDE_PUBLIC === "true",
-        }
-      : undefined,
   });
 });
 

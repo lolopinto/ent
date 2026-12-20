@@ -11,7 +11,6 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 
 ### Changed
 
-- PostgreSQL dev schemas now ignore all extension `runtimeSchemas`. Set `includePublic: true` to allow fallback to `public`. Qualify extension types and functions in other schemas (#2064).
 - The Passport test session initializer now rejects production use. Simple requires separate production JWT and session secrets and `TRUSTED_PROXIES` for HTTPS terminated at a proxy. Run RSVP and Todo migrations as a separate release step (#2064).
 - Release `tsent` v0.3.12 and `auto_schema` 0.0.44 for format 2 PostgreSQL snapshots. Existing snapshots can refresh without an application migration (#2063).
 - PostgreSQL `schema.sql` now preserves installed versions unless explicitly pinned and uses the replay server's defaults and dependencies for unpinned installs. Pin the version when generating seed changes from an Ent-managed extension's tables (#2062).
@@ -26,11 +25,8 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 
 ### Fixed
 
-- Preserve PostgreSQL database, role, URL and pool search paths on Node and Bun when extension packages are imported or use their public-only defaults (#2064).
-- Support schema-qualified pgvector fields, indexes and distance queries. Online dev-schema migrations resolve declared extension types without adding shared schemas to the search path (#2064).
 - Use the JWT secret supplied to Simple’s `createApp` for both login mutations and token verification, including when multiple apps run in the same process (#2064).
 - Preserve Simple’s edge IDs across repeated `npm run codegen` runs starting from an empty PostgreSQL database (#2064).
-- Apply the PostgreSQL dev-schema search path on every Bun SQL connection and preserve it when a node-postgres URL supplies `options`. Bun now honors the database in the URL even when `PGDATABASE` is set (#2064).
 - Preserve GraphQL test selections whose field names overlap with JavaScript object properties (#2064).
 - Update file discovery to use patched versions of `glob` and `minimatch`, and refresh the RSVP frontend and documentation dependencies to address security advisories (#2060).
 - Preserve Ent-managed PostgreSQL extensions and external seed baselines in `schema.sql`. Reject unverifiable dependencies and incompatible preinstalled extensions, and support the snapshot-format transition during incremental codegen. Keep CLI snapshot stdout replayable and return a nonzero status on failure (#2057).

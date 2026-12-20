@@ -1,7 +1,6 @@
 import {
   type Clause,
   BaseField,
-  DB,
   type DBExtension,
   DBType,
   type Field,
@@ -19,16 +18,11 @@ export type VectorLike = number[] | Float32Array | Float64Array;
 
 export type VectorMetric = "l2" | "cosine" | "inner_product" | "l1";
 
-export interface VectorSchemaOptions {
-  /** PostgreSQL schema containing the pgvector extension, as a raw identifier. */
-  schema?: string;
-}
-
-export interface VectorFieldOptions extends FieldOptions, VectorSchemaOptions {
+export interface VectorFieldOptions extends FieldOptions {
   dimensions: number;
 }
 
-export interface VectorExpressionOptions extends VectorSchemaOptions {
+export interface VectorExpressionOptions {
   metric?: VectorMetric;
   key?: string;
 }
@@ -48,7 +42,7 @@ export interface NearestNeighborOptions extends VectorOrderByOptions {
   fieldAlias?: string;
 }
 
-export interface HNSWIndexOptions extends VectorSchemaOptions {
+export interface HNSWIndexOptions {
   name: string;
   column: string;
   metric?: VectorMetric;
@@ -58,7 +52,7 @@ export interface HNSWIndexOptions extends VectorSchemaOptions {
   efConstruction?: number;
 }
 
-export interface IVFFlatIndexOptions extends VectorSchemaOptions {
+export interface IVFFlatIndexOptions {
   name: string;
   column: string;
   metric?: VectorMetric;
@@ -117,14 +111,8 @@ function hashString(value: string): string {
   return (hash >>> 0).toString(16);
 }
 
-function vectorKey(
-  prefix: string,
-  column: string,
-  metric: VectorMetric,
-  vector: string,
-  schema?: string,
-) {
-  return `${schemaPrefix(schema)}${prefix}:${column}:${metric}:${vector.length}:${hashString(vector)}`;
+function vectorKey(prefix: string, column: string, metric: VectorMetric, vector: string) {
+  return `${prefix}:${column}:${metric}:${vector.length}:${hashString(vector)}`;
 }
 
 function validatePositiveInteger(value: number, name: string) {
@@ -192,60 +180,12 @@ export function parseVectorLiteral(value: string | null | undefined): number[] |
   });
 }
 
-function schemaPrefix(schema?: string): string {
-  if (schema === undefined) {
-    return "";
-  }
-  if (schema === "" || schema.includes("\0")) {
-    throw new Error(
-      "pgvector schema must be a non-empty PostgreSQL identifier",
-    );
-  }
-  return `"${schema.replace(/"/g, '""')}".`;
+function getOperator(metric?: VectorMetric): string {
+  return VECTOR_OPERATORS[normalizeMetric(metric)];
 }
 
-// A database may have pgvector installed outside every application search path.
-// Resolve once per DB instance so replacing the pool cannot reuse another DB's schema.
-const vectorSchemas = new WeakMap<DB, string>();
-
-export async function getVectorSchema(db = DB.getInstance()): Promise<string> {
-  const cached = vectorSchemas.get(db);
-  if (cached) {
-    return cached;
-  }
-  const { rows } = await db.getPool().query(
-    `SELECT ns.nspname AS schema
-       FROM pg_catalog.pg_extension AS ext
-       JOIN pg_catalog.pg_namespace AS ns ON ns.oid = ext.extnamespace
-      WHERE ext.extname = 'vector'`,
-  );
-  const schema = rows[0]?.schema;
-  if (!schema) {
-    throw new Error("pgvector extension is not installed");
-  }
-  vectorSchemas.set(db, schema);
-  return schema;
-}
-
-function distanceSQL(
-  column: string,
-  metric: VectorMetric,
-  idx: number,
-  schema?: string,
-): string {
-  const prefix = schemaPrefix(schema);
-  const operator = VECTOR_OPERATORS[metric];
-  const op = prefix ? `OPERATOR(${prefix}${operator})` : operator;
-  return `${column} ${op} $${idx}::${prefix}vector`;
-}
-
-export function getVectorOperatorClass(
-  metric?: VectorMetric,
-  schema?: string,
-): string {
-  return (
-    schemaPrefix(schema) + VECTOR_OPERATOR_CLASSES[normalizeMetric(metric)]
-  );
+export function getVectorOperatorClass(metric?: VectorMetric): string {
+  return VECTOR_OPERATOR_CLASSES[normalizeMetric(metric)];
 }
 
 function buildDistanceExpression(
@@ -256,10 +196,9 @@ function buildDistanceExpression(
   const metric = normalizeMetric(options?.metric);
   const serialized = serializeVector(vector);
   return ParameterizedExpression(
-    options?.key ??
-      vectorKey("distance", column, metric, serialized, options?.schema),
+    options?.key ?? vectorKey("distance", column, metric, serialized),
     (idx, alias) =>
-      distanceSQL(renderColumn(column, alias), metric, idx, options?.schema),
+      `${renderColumn(column, alias)} ${getOperator(metric)} $${idx}::vector`,
     [serialized],
   );
 }
@@ -270,11 +209,10 @@ class WithinDistanceClause implements Clause {
     private vector: string,
     private maxDistance: number,
     private metric: Exclude<VectorMetric, "inner_product">,
-    private schema?: string,
   ) {}
 
   clause(idx: number, alias?: string): string {
-    return `${distanceSQL(renderColumn(this.column, alias), this.metric, idx, this.schema)} < $${idx + 1}`;
+    return `${renderColumn(this.column, alias)} ${getOperator(this.metric)} $${idx}::vector < $${idx + 1}`;
   }
 
   columns(): never[] {
@@ -290,7 +228,7 @@ class WithinDistanceClause implements Clause {
   }
 
   instanceKey(): string {
-    return `${vectorKey("within", this.column, this.metric, this.vector, this.schema)}:<${this.maxDistance}`;
+    return `${vectorKey("within", this.column, this.metric, this.vector)}:<${this.maxDistance}`;
   }
 }
 
@@ -299,14 +237,14 @@ export class VectorField extends BaseField implements Field {
   dimensions: number;
   hideFromGraphQL = true;
 
-  constructor(dimensions: number, schema?: string) {
+  constructor(dimensions: number) {
     super();
     validatePositiveInteger(dimensions, "dimensions");
     this.dimensions = dimensions;
     this.type = {
       dbType: DBType.String,
       type: "number[]",
-      postgresType: `${schemaPrefix(schema)}vector(${dimensions})`,
+      postgresType: `vector(${dimensions})`,
       dbExtension: VECTOR_EXTENSION_NAME,
     };
   }
@@ -326,8 +264,8 @@ export class VectorField extends BaseField implements Field {
 }
 
 export function VectorType(options: VectorFieldOptions): VectorField {
-  const { dimensions, schema, ...fieldOptions } = options;
-  const field = new VectorField(dimensions, schema);
+  const { dimensions, ...fieldOptions } = options;
+  const field = new VectorField(dimensions);
   return Object.assign(field, fieldOptions);
 }
 
@@ -390,9 +328,9 @@ export function maxInnerProduct(
   const serialized = serializeVector(vector);
   return ParameterizedExpression(
     options?.key ??
-      `${vectorKey("max_inner_product", column, "inner_product", serialized, options?.schema)}:* -1`,
+      `${vectorKey("max_inner_product", column, "inner_product", serialized)}:* -1`,
     (idx, alias) =>
-      `(${distanceSQL(renderColumn(column, alias), "inner_product", idx, options?.schema)}) * -1`,
+      `(${renderColumn(column, alias)} ${getOperator("inner_product")} $${idx}::vector) * -1`,
     [serialized],
   );
 }
@@ -405,22 +343,18 @@ export function cosineSimilarity(
   const serialized = serializeVector(vector);
   return ParameterizedExpression(
     options?.key ??
-      `${vectorKey("cosine_similarity", column, "cosine", serialized, options?.schema)}:1-`,
+      `${vectorKey("cosine_similarity", column, "cosine", serialized)}:1-`,
     (idx, alias) =>
-      `1 - (${distanceSQL(renderColumn(column, alias), "cosine", idx, options?.schema)})`,
+      `1 - (${renderColumn(column, alias)} ${getOperator("cosine")} $${idx}::vector)`,
     [serialized],
   );
 }
-
-type DistanceMetric = Exclude<VectorMetric, "inner_product">;
 
 export function withinDistance(
   column: string,
   vector: VectorLike,
   maxDistance: number,
-  options:
-    | DistanceMetric
-    | (VectorSchemaOptions & { metric?: DistanceMetric }) = "l2",
+  metric: Exclude<VectorMetric, "inner_product"> = "l2",
 ): Clause {
   if (!Number.isFinite(maxDistance)) {
     throw new Error("maxDistance must be a finite number");
@@ -429,8 +363,7 @@ export function withinDistance(
     column,
     serializeVector(vector),
     maxDistance,
-    typeof options === "string" ? options : options.metric ?? "l2",
-    typeof options === "string" ? undefined : options.schema,
+    metric,
   );
 }
 
@@ -501,7 +434,7 @@ export function HNSWIndex(options: HNSWIndexOptions): Index {
     columns: [options.column],
     indexType: "hnsw",
     ops: {
-      [options.column]: getVectorOperatorClass(metric, options.schema),
+      [options.column]: getVectorOperatorClass(metric),
     },
     indexParams,
     dbExtension: VECTOR_EXTENSION_NAME,
@@ -518,7 +451,7 @@ export function IVFFlatIndex(options: IVFFlatIndexOptions): Index {
     columns: [options.column],
     indexType: "ivfflat",
     ops: {
-      [options.column]: getVectorOperatorClass(metric, options.schema),
+      [options.column]: getVectorOperatorClass(metric),
     },
     indexParams: {
       lists: options.lists,

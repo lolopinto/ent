@@ -743,53 +743,6 @@ func checkDBFilesInfo(cfg *codegen.Config) *dbFileInfo {
 	}
 }
 
-// A qualified reference to an already-installed extension can update both
-// generated files without a revision. Match only the changed column prefixes
-// reported by field comparison and keep checking the rest of each line.
-func onlyExtensionQualifiersChanged(processor *codegen.Processor, before, after string, python bool) bool {
-	type prefixChange struct{ old, new string }
-	var prefixes []prefixChange
-	for _, changes := range processor.ChangeMap {
-		for _, change := range changes {
-			q, ok := change.ExtraInfo.(field.ExtensionTypeQualification)
-			if !ok {
-				continue
-			}
-			if python {
-				format := "    sa.Column(%q, auto_schema.schema_item.CustomSQLAlchemyType(%q)"
-				prefixes = append(prefixes, prefixChange{
-					fmt.Sprintf(format, q.Column, q.Before), fmt.Sprintf(format, q.Column, q.After),
-				})
-			} else {
-				for _, name := range []string{q.Column, `"` + strings.ReplaceAll(q.Column, `"`, `""`) + `"`} {
-					prefix := "    " + name + " "
-					prefixes = append(prefixes, prefixChange{prefix + q.Before, prefix + q.After})
-				}
-			}
-		}
-	}
-	if len(prefixes) == 0 {
-		return false
-	}
-	oldLines, newLines := strings.Split(before, "\n"), strings.Split(after, "\n")
-	if len(oldLines) != len(newLines) {
-		return false
-	}
-lines:
-	for i, line := range oldLines {
-		if line == newLines[i] {
-			continue
-		}
-		for _, prefix := range prefixes {
-			if rest, ok := strings.CutPrefix(line, prefix.old); ok && prefix.new+rest == newLines[i] {
-				continue lines
-			}
-		}
-		return false
-	}
-	return true
-}
-
 func compareDbFilesInfo(processor *codegen.Processor, before, after *dbFileInfo) error {
 	// TODO we need a different way to handle this
 	if processor.Config.WriteAllFiles() {
@@ -809,8 +762,7 @@ func compareDbFilesInfo(processor *codegen.Processor, before, after *dbFileInfo)
 	// time is not enough. we need to check the contents of the files
 	// should this be a prompt????
 	if after.schemaPy.exists && before.schemaPy.exists &&
-		string(before.schemaPy.contents) != string(after.schemaPy.contents) &&
-		!onlyExtensionQualifiersChanged(processor, string(before.schemaPy.contents), string(after.schemaPy.contents), true) {
+		string(before.schemaPy.contents) != string(after.schemaPy.contents) {
 		return fmt.Errorf("schema.py changed when no version files changed. there's an ent db error. you should file a bug report about what you were trying to do. it's probably unsupported")
 	}
 
@@ -819,9 +771,6 @@ func compareDbFilesInfo(processor *codegen.Processor, before, after *dbFileInfo)
 		// format. Keep rejecting same-format drift, unknown versions and downgrades.
 		const prefix = "-- ent schema snapshot format: "
 		oldSQL, newSQL := string(before.schemaSql.contents), string(after.schemaSql.contents)
-		if onlyExtensionQualifiersChanged(processor, oldSQL, newSQL, false) {
-			return nil
-		}
 		hasFormat := func(sql, version string) bool {
 			line, _, ok := strings.Cut(sql, "\n")
 			return ok && strings.TrimSuffix(line, "\r") == prefix+version

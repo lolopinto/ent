@@ -4,38 +4,8 @@ import (
 	"testing"
 
 	"github.com/lolopinto/ent/internal/codegen"
-	"github.com/lolopinto/ent/internal/field"
-	"github.com/lolopinto/ent/internal/schema/change"
 	"github.com/stretchr/testify/require"
 )
-
-func TestIncrementalExtensionTypeQualification(t *testing.T) {
-	info := func(py, sql string) *dbFileInfo {
-		return &dbFileInfo{
-			schemaPy:      &fileInfo{exists: true, contents: []byte(py)},
-			schemaSql:     &fileInfo{exists: true, contents: []byte(sql)},
-			versionsCount: 1, useVersionsInfo: true,
-		}
-	}
-	before := info(`    sa.Column("embedding", auto_schema.schema_item.CustomSQLAlchemyType("vector(6)"), nullable=True),`, `    embedding vector(6),`)
-	after := info(`    sa.Column("embedding", auto_schema.schema_item.CustomSQLAlchemyType("\"extensions\".vector(6)"), nullable=True),`, `    embedding "extensions".vector(6),`)
-	processor := &codegen.Processor{Config: &codegen.Config{}}
-	require.ErrorContains(t, compareDbFilesInfo(processor, before, after), "schema.py changed")
-	processor.ChangeMap = change.ChangeMap{"Chunk": {{
-		Change: change.ModifyField,
-		ExtraInfo: field.ExtensionTypeQualification{
-			Column: "embedding", Before: "vector(6)", After: `"extensions".vector(6)`,
-		},
-	}}}
-	require.NoError(t, compareDbFilesInfo(processor, before, after))
-	sql := after.schemaSql.contents
-	after.schemaSql.contents = []byte(`    embedding "extensions".vector(6) NOT NULL,`)
-	require.ErrorContains(t, compareDbFilesInfo(processor, before, after), "schema.sql changed")
-	after.schemaSql.contents = append(sql, "\nSELECT 1;"...)
-	require.ErrorContains(t, compareDbFilesInfo(processor, before, after), "schema.sql changed")
-	after.schemaPy.contents = append(after.schemaPy.contents, "\nunrelated"...)
-	require.ErrorContains(t, compareDbFilesInfo(processor, before, after), "schema.py changed")
-}
 
 func TestIncrementalSnapshotFormatTransition(t *testing.T) {
 	const header = "-- ent schema snapshot format: 1\n"

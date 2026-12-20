@@ -57,9 +57,7 @@ func (db *DBConfig) GetSQLAlchemyDatabaseURIgo() string {
 	if db.Dialect == "postgres" {
 		// Omit an unspecified mode so libpq can honor PGSSLMODE and its defaults.
 		explicitSSLMode := db.SslMode != "" && !(db.sslModeDefaulted && db.SslMode == "disable")
-		// psycopg2 rejects a search_path URL parameter. auto_schema receives
-		// the resolved schema and public fallback via its own CLI flags.
-		return db.getConnectionStr("postgresql+psycopg2", explicitSSLMode, false)
+		return db.getConnectionStr("postgresql+psycopg2", explicitSSLMode, true)
 	}
 	return db.connString
 }

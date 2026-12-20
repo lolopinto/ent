@@ -80,6 +80,9 @@ class Runner(object):
                 self.connection,
                 self.schema_name,
                 self.include_public,
+                extension_schemas=Runner.get_extension_search_path_schemas(
+                    self.metadata
+                ),
             )
         config.schema_name = self.schema_name
         config.include_public = self.include_public
@@ -179,6 +182,7 @@ class Runner(object):
         schema_name,
         include_public=False,
         touch_registry=True,
+        extension_schemas: list[str] | None = None,
     ):
         if not schema_name:
             return
@@ -206,6 +210,7 @@ class Runner(object):
         search_path = cls._search_path_sql(
             schema_name,
             include_public=include_public,
+            extension_schemas=extension_schemas,
         )
         connection.execute(sa.text(f"SET search_path TO {search_path}"))
         if touch_registry:
@@ -216,10 +221,24 @@ class Runner(object):
         cls,
         schema_name: str,
         include_public=False,
+        extension_schemas: list[str] | None = None,
     ) -> str:
-        # Match the runtime. Extension defaults must not override dev isolation.
-        path = cls._quote_ident(schema_name)
-        return f"{path}, public" if include_public and schema_name != "public" else path
+        if include_public is None:
+            include_public = False
+
+        search_path_parts = [cls._quote_ident(schema_name)]
+        seen = {schema_name}
+        for schema in extension_schemas or []:
+            if schema in seen:
+                continue
+            seen.add(schema)
+            if schema == "public":
+                search_path_parts.append("public")
+            else:
+                search_path_parts.append(cls._quote_ident(schema))
+        if include_public and "public" not in seen:
+            search_path_parts.append("public")
+        return ", ".join(search_path_parts)
 
     @classmethod
     @contextmanager
@@ -238,6 +257,7 @@ class Runner(object):
         runtime_search_path = cls._search_path_sql(
             config.schema_name,
             include_public=config.include_public,
+            extension_schemas=cls.get_extension_search_path_schemas(config.metadata),
         )
         connection.execute(sa.text(f"SET search_path TO {compare_search_path}"))
         try:
@@ -325,6 +345,7 @@ class Runner(object):
                 connection,
                 schema,
                 include_public,
+                extension_schemas=cls.get_extension_search_path_schemas(metadata),
             )
 
         mc = MigrationContext.configure(
@@ -897,6 +918,9 @@ class Runner(object):
                 self.schema_name,
                 self.include_public,
                 touch_registry=False,
+                extension_schemas=Runner.get_extension_search_path_schemas(
+                    self.metadata
+                ),
             )
 
         inspector = sa.inspect(connection)
