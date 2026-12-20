@@ -1,6 +1,6 @@
 # ent-local-guide
 
-Example schema and query module that uses `dbExtensions` plus
+Example schema and query module that uses `src/ent.config.ts` and
 `@snowtop/ent-postgis` to model places, reviews, favorites, and nearby place
 search.
 
@@ -16,9 +16,8 @@ This example expects PostgreSQL with PostGIS available. The included
 installed so `npm run upgrade` can create the extension and schema objects
 together. Run `npm run db:up` before using `npm run codegen` or `npm run upgrade`
 from this repo checkout. The focused Jest test proves the generated nearby-search
-SQL shape. Runtime setup is explicit in `src/testsetup/setup.ts`, which passes
-`PostGISExtension()` to `loadConfig()` instead of relying on generated runtime
-state.
+SQL shape. Runtime setup is explicit in `src/testsetup/setup.ts`, which imports the
+same config used by codegen and calls `loadConfig(config)` before building queries.
 
 `PostGISExtension()` defaults to `managed: true`, which means Ent owns the
 extension lifecycle. Set `managed: false` when PostGIS is provisioned outside

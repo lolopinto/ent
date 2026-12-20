@@ -1,4 +1,4 @@
-import { DB } from "@snowtop/ent";
+import { DB, loadConfig } from "@snowtop/ent";
 import {
   GeographyPointType,
   GeometryPointType,
@@ -12,6 +12,17 @@ import {
   selectDistance,
   toEWKT,
 } from "./postgis";
+
+beforeEach(() => {
+  loadConfig({ extensions: [{ name: "postgis", installSchema: "public" }] });
+});
+
+test("queries require an installation or an explicit schema", () => {
+  loadConfig({ extensions: [] });
+  expect(() => distance("location", geoPoint(1, 2))).toThrow("ent.config.ts");
+  expect(distance("location", geoPoint(1, 2), { schema: "shared" }).clause(1)).toContain('"shared".');
+  expect(DB.instance).toBeUndefined();
+});
 
 describe("PostGIS extension helper", () => {
   test("defaults to database-managed provisioning", () => {
@@ -58,7 +69,7 @@ describe("PostGIS point fields", () => {
 });
 
 describe("PostGIS query helpers", () => {
-  test("distance expression renders using geography helpers by default", () => {
+  test("distance expression renders using configured geography helpers", () => {
     const expression = distance("location", geoPoint(-122.4, 37.78));
 
     expect(expression.clause(1, "p")).toBe(
@@ -77,17 +88,10 @@ describe("PostGIS query helpers", () => {
   });
 
   test("uses the configured installation for spatial functions", () => {
-    const previous = DB.instance;
-    try {
-      DB.instance = {
-        db: { extensions: [PostGISExtension({ installSchema: "addons" })] },
-      } as DB;
-      expect(distance("point", geoPoint(1, 2)).clause(1)).toBe(
-        '"addons".ST_Distance(point, "addons".ST_GeogFromText($1))',
-      );
-    } finally {
-      DB.instance = previous;
-    }
+    loadConfig({ extensions: [{ name: "postgis", installSchema: "addons" }] });
+    expect(distance("point", geoPoint(1, 2)).clause(1)).toBe(
+      '"addons".ST_Distance(point, "addons".ST_GeogFromText($1))',
+    );
   });
 
   test("quotes a shared schema for both the predicate and constructor", () => {
