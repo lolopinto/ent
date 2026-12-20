@@ -227,7 +227,13 @@ You can force-enable or disable this behavior with `ENT_DEV_SCHEMA_ENABLED` (use
 
 ### DB extensions at runtime
 
-Extension packages such as `@snowtop/ent-postgis` and `@snowtop/ent-pgvector` register their type parsers and default runtime schemas when they are imported. Ent batches those registrations into a single type lookup query at startup, so multiple extensions do not each issue their own `pg_type` query.
+Importing `@snowtop/ent-postgis` or `@snowtop/ent-pgvector` registers type parsers.
+Ent looks up their types in one startup query. Outside dev-schema mode, imports and
+the default `runtimeSchemas: ["public"]` leave PostgreSQL's database and role search
+paths intact. An explicitly configured list containing a non-public schema sets a
+startup path with `public` appended if absent. URL or pool `options` can override
+that list. For tenant databases, qualify extension references or set the full path
+in PostgreSQL and leave `runtimeSchemas` at its default.
 
 If you want fail-fast runtime validation, version checks, or non-default runtime schemas, pass `extensions` to `loadConfig`:
 
@@ -253,3 +259,38 @@ Runtime config is optional when the package defaults are enough. It is recommend
 * you want startup to fail if a required extension is missing or at the wrong version
 * the extension is installed outside `public`
 * you need extra schemas in `search_path` outside dev-schema mode
+
+### pgvector outside the application schema
+
+When pgvector is installed in a shared schema such as `extensions`, pass its raw
+schema name to `@snowtop/ent-pgvector`. The helpers quote that name for the field
+type, index operator class, casts and distance operators.
+
+```ts
+import {
+  getVectorSchema, HNSWIndex, nearestNeighbor, VectorType, withinDistance,
+} from "@snowtop/ent-pgvector";
+
+// In a schema definition
+const embedding = VectorType({ dimensions: 6, schema: "extensions" });
+const index = HNSWIndex({
+  name: "chunks_embedding_idx", column: "embedding", schema: "extensions",
+});
+
+// In an async query after loading the DB config
+const schema = await getVectorSchema();
+const options = { schema, metric: "cosine" as const };
+const nearest = nearestNeighbor("embedding", vector, options);
+const filter = withinDistance("embedding", vector, 0.35, options);
+```
+
+`getVectorSchema()` caches the installed schema per DB instance. Restart the app
+after moving the extension. If the name is fixed, you can pass it directly.
+
+Declare `PgVectorExtension()` in the global schema. During online dev-schema
+upgrades, `auto_schema` resolves unqualified custom column types in existing
+revisions using the declared extensions and the PostgreSQL catalog. This keeps
+other extension-schema tables off the search path. Use explicit schema names
+for standalone SQL snapshots, index operator classes and offline migrations.
+The target database must have the extension in that schema before using those
+references.

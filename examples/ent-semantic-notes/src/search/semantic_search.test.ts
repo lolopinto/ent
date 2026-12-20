@@ -47,6 +47,7 @@ describe("semantic notes search", () => {
       .mockResolvedValue([{ id: "chunk-1" }] as never);
 
     const options = {
+      vectorSchema: "extensions",
       workspaceID: "workspace-1",
       embedding: [0.12, 0.3, 0.44, 0.08, 0.19, 0.71],
       limit: 2,

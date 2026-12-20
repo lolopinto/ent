@@ -1,4 +1,4 @@
-import { IDViewer } from "@snowtop/ent";
+import { DB, IDViewer } from "@snowtop/ent";
 import type { NoteChunkCreateInput } from "src/ent/note_chunk/actions/create_note_chunk_action";
 import CreateNoteAction from "src/ent/note/actions/create_note_action";
 import NoteAddSavedByAction from "src/ent/note/actions/note_add_saved_by_action";
@@ -17,6 +17,14 @@ function uniqueSuffix() {
 
 describe("semantic notes search integration", () => {
   dbTest("creates semantic notes data and returns workspace-scoped nearest chunks", async () => {
+    if (process.env.POSTGRES_TEST_SCHEMA) {
+      const { rows } = await DB.getInstance().getPool().query("SHOW search_path");
+      const expected = [process.env.POSTGRES_TEST_SCHEMA];
+      if (process.env.POSTGRES_TEST_INCLUDE_PUBLIC === "true") {
+        expected.push("public");
+      }
+      expect(rows[0].search_path).toBe(expected.join(","));
+    }
     const suffix = uniqueSuffix();
     const queryEmbedding = [1, 0, 0, 0, 0, 0];
 

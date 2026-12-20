@@ -154,7 +154,7 @@ Each entry supports the following options:
 * `provisionedBy`: who owns the extension lifecycle. The default is `"ent"`, which lets migrations create, upgrade, move, and drop the extension as needed. Set `"external"` when the database service or DBA installs the extension and Ent should only validate that it already exists.
 * `version`: optional version pin for migrations and validation.
 * `installSchema`: optional install schema for extensions that support schema moves.
-* `runtimeSchemas`: schemas that should be part of the runtime `search_path` when extension types or functions live outside the app schema. Most packages default this to `["public"]`. Dev schemas ignore this list, including explicitly configured non-public schemas. Qualify their types and functions with the schema name. Set `includePublic: true` only to allow fallback to `public`.
+* `runtimeSchemas` controls the extension search path outside dev schemas. The default `["public"]` preserves the server's search path. An explicit non-public list can replace a database or role setting. Dev schemas ignore this list. Use [qualified pgvector helpers](/docs/advanced-topics/configuration#pgvector-outside-the-application-schema) for shared extensions. Set `includePublic: true` only to allow fallback to `public`.
 * `dropCascade`: whether downgrade should use `CASCADE` when dropping the extension.
 
 Use `provisionedBy: "external"` for hosted Postgres setups where `CREATE EXTENSION` is not allowed but the extension is already present. Ent will not try to install or move it, and `auto_schema` will fail if the required extension, version, or install schema is missing.
