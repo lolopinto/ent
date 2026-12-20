@@ -18,7 +18,7 @@ var squashInfo squashArgs
 
 var squashCmd = &cobra.Command{
 	Use:     "squash",
-	Short:   "squash last N revs of the db into one or squash all revs into one to clean up migration files",
+	Short:   "combine canonical migrations into one revision with dev schemas disabled",
 	Example: `tsent squash 2\n tsent squash all --message "squash all"`,
 	Args:    cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
