@@ -48,8 +48,6 @@ export interface GlobalSchema {
 
   // for enum and other fields
   fields?: FieldMap;
-
-  dbExtensions?: DBExtension[];
 }
 
 // we may eventually support more properties but for now, minimal field properties

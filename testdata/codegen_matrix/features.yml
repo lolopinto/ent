@@ -307,7 +307,7 @@ features:
   - id: schema.global_schema
     owns: [input.Schema.GlobalSchema]
     mode: explicit
-    rationale: Global schema changes generated edge tables, global fields, and DB extension metadata.
+    rationale: Global schema changes generated edge tables and global fields.
   - id: runtime.bun
     owns: []
     mode: explicit
@@ -425,7 +425,7 @@ features:
   - id: global.db_extensions
     owns: [input.GlobalSchema.DBExtensions]
     mode: explicit
-    rationale: DB extensions affect generated schema metadata and runtime extension config.
+    rationale: The schema reader passes ent.config.ts extensions to Go through the existing global schema input.
   - id: db_extension.metadata
     owns: [input.DBExtension.Name, input.DBExtension.ProvisionedBy, input.DBExtension.Version, input.DBExtension.InstallSchema, input.DBExtension.DropCascade]
     mode: representative

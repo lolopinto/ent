@@ -210,7 +210,7 @@ func TestFieldRequiresDeclaredDBExtension(t *testing.T) {
 	}
 
 	_, err := parseFromInputSchema(inputSchema, base.TypeScript)
-	require.EqualError(t, err, "field point on Location requires db extension postgis to be declared in the global schema")
+	require.EqualError(t, err, "field point on Location requires db extension postgis to be declared in ent.config.ts")
 }
 
 func TestFieldWithDeclaredDBExtension(t *testing.T) {

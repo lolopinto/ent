@@ -1,4 +1,4 @@
-import { buildQueryData, DB } from "@snowtop/ent";
+import { buildQueryData, DB, loadConfig } from "@snowtop/ent";
 import {
   HNSWIndex,
   IVFFlatIndex,
@@ -16,6 +16,17 @@ import {
   serializeVector,
   withinDistance,
 } from "./pgvector";
+
+beforeEach(() => {
+  loadConfig({ extensions: [{ name: "vector", installSchema: "public" }] });
+});
+
+test("queries require an installation or an explicit schema", () => {
+  loadConfig({ extensions: [] });
+  expect(() => l2Distance("v", [1])).toThrow("ent.config.ts");
+  expect(l2Distance("v", [1], { schema: "shared" }).clause(1)).toContain('"shared".');
+  expect(DB.instance).toBeUndefined();
+});
 
 describe("ent-pgvector", () => {
   test("PgVectorExtension uses ergonomic defaults", () => {
@@ -67,17 +78,10 @@ describe("ent-pgvector", () => {
   });
 
   test("uses the configured installation for all query references", () => {
-    const previous = DB.instance;
-    try {
-      DB.instance = {
-        db: { extensions: [PgVectorExtension({ installSchema: "addons" })] },
-      } as DB;
-      const distance = 'v OPERATOR("addons".<->) $1::"addons".vector';
-      expect(l2Distance("v", [1]).clause(1)).toBe(distance);
-      expect(withinDistance("v", [1], 2).clause(1)).toBe(distance + " < $2");
-    } finally {
-      DB.instance = previous;
-    }
+    loadConfig({ extensions: [{ name: "vector", installSchema: "addons" }] });
+    const distance = 'v OPERATOR("addons".<->) $1::"addons".vector';
+    expect(l2Distance("v", [1]).clause(1)).toBe(distance);
+    expect(withinDistance("v", [1], 2).clause(1)).toBe(distance + " < $2");
   });
 
   test("resolves pgvector per database and retries missing installations", async () => {
