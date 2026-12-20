@@ -170,27 +170,19 @@ export function buildExtensionSearchPath(
   resolvedDevSchema: ResolvedDevSchema,
   extensions: RuntimeDBExtension[],
 ): string | undefined {
-  const schemas: string[] = [];
-  if (resolvedDevSchema.enabled && resolvedDevSchema.schemaName) {
-    schemas.push(resolvedDevSchema.schemaName);
-  }
-  for (const schema of getExtensionSearchPathSchemas(extensions)) {
-    if (!schemas.includes(schema)) {
-      schemas.push(schema);
+  // Registered extensions must not widen the branch's search path.
+  if (resolvedDevSchema.enabled) {
+    const { schemaName, includePublic } = resolvedDevSchema;
+    if (!schemaName) {
+      throw new Error("An enabled dev schema requires a resolved schema name");
     }
+    return includePublic && schemaName !== "public"
+      ? `${schemaName},public`
+      : schemaName;
   }
-  if (
-    resolvedDevSchema.enabled &&
-    resolvedDevSchema.includePublic &&
-    !schemas.includes("public")
-  ) {
-    schemas.push("public");
-  }
-  if (
-    !resolvedDevSchema.enabled &&
-    schemas.length > 0 &&
-    !schemas.includes("public")
-  ) {
+
+  const schemas = getExtensionSearchPathSchemas(extensions);
+  if (schemas.length && !schemas.includes("public")) {
     schemas.push("public");
   }
   if (schemas.length === 0) {

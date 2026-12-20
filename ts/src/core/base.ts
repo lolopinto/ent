@@ -253,6 +253,8 @@ export interface CreateRowOptions extends DataOptions {
   // fields to be edited
   fields: Data;
   fieldsToLog?: Data;
+  // Formatted JSON is serialized text. Preserve its storage type until binding.
+  jsonColumns?: ReadonlyMap<string, "json" | "jsonb">;
   onConflict?: OnConflictOptions;
 }
 

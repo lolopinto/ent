@@ -46,7 +46,7 @@ describe("extension search path", () => {
     clearExtensionRuntimes();
   });
 
-  test("combines dev schema, configured schemas, and registered defaults", () => {
+  test("only adds public when explicitly requested for a dev schema", () => {
     registerExtensionRuntime({
       name: "postgis",
       runtimeSchemas: ["public"],
@@ -66,7 +66,7 @@ describe("extension search path", () => {
           },
         ],
       ),
-    ).toBe("ent_dev_feature,extensions,public");
+    ).toBe("ent_dev_feature,public");
   });
 
   test("returns undefined when nothing contributes to search path", () => {
@@ -80,7 +80,7 @@ describe("extension search path", () => {
     ).toBeUndefined();
   });
 
-  test("registered defaults participate without runtime config", () => {
+  test("registered defaults cannot add public to a dev schema", () => {
     registerExtensionRuntime({
       name: "postgis",
       runtimeSchemas: ["public"],
@@ -95,7 +95,7 @@ describe("extension search path", () => {
         },
         [],
       ),
-    ).toBe("ent_dev_feature,public");
+    ).toBe("ent_dev_feature");
   });
 });
 

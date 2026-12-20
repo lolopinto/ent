@@ -236,7 +236,10 @@ test("an explicit URL takes precedence over PGDATABASE", async () => {
       .query("SELECT current_database() AS name");
     expect(rows[0].name).toBe(tdb.getDB());
   } finally {
-    if (previous === undefined) delete process.env.PGDATABASE;
-    else process.env.PGDATABASE = previous;
+    if (previous === undefined) {
+      delete process.env.PGDATABASE;
+    } else {
+      process.env.PGDATABASE = previous;
+    }
   }
 });

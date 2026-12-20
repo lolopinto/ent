@@ -52,8 +52,10 @@ interface BunSQLConfig {
   password?: string;
   max?: number;
   tls?: boolean | Record<string, any>;
-  onconnect?: (client: BunSQLClientLike) => void | Promise<void>;
-  onclose?: (client: BunSQLClientLike, err?: Error) => void;
+  connection?: Record<string, string | number>;
+  connectionTimeout?: number;
+  idleTimeout?: number;
+  maxLifetime?: number;
 }
 
 interface BunSQLResult extends Array<QueryResultRow> {
@@ -279,15 +281,88 @@ function getBunSQLConstructor(): BunSQLConstructor {
   return SQL;
 }
 
+function withPgStartupOptions(
+  config: PoolConfig,
+  searchPath: string | undefined,
+  enforceDevSchema: boolean,
+) {
+  const options = [config.options];
+  const url = config.connectionString;
+  let connectionString = url;
+  // Merge URL and pool options before handing them to either driver. Otherwise
+  // pg discards the pool options and Bun discards the URL options.
+  if (url && url.includes("?")) {
+    const start = url.indexOf("?");
+    const end = url.indexOf("#", start);
+    const params = new URLSearchParams(
+      url.slice(start + 1, end < 0 ? undefined : end),
+    );
+    if (params.has("options")) {
+      options.push(...params.getAll("options"));
+      params.delete("options");
+      connectionString =
+        url.slice(0, start) +
+        (params.size ? `?${params}` : "") +
+        (end < 0 ? "" : url.slice(end));
+    }
+  }
+  if (searchPath) {
+    // PostgreSQL applies -c settings in order. Extension paths are defaults,
+    // while an active dev schema must take precedence over application options.
+    // PostgreSQL splits startup options on whitespace even inside SQL quotes.
+    const escapedPath = searchPath.replace(/[\\\s]/g, "\\$&");
+    const path = `-c search_path=${escapedPath}`;
+    if (enforceDevSchema) {
+      options.push(path);
+    } else {
+      options.unshift(path);
+    }
+  }
+  return {
+    ...config,
+    connectionString,
+    options: options.filter(Boolean).join(" "),
+  };
+}
+
 function createBunSQLConfig(
   config: PoolConfig,
-  searchPath?: string,
+  searchPath: string | undefined,
+  enforceDevSchema: boolean,
 ): BunSQLConfig {
-  const cfg = config as Database;
   const bunConfig: BunSQLConfig = {};
+  const connection: Record<string, string | number> = {};
+  // PostgreSQL applies startup parameters after options. Use a direct parameter
+  // to pin a dev schema, even when the URL also supplies search_path.
+  if (enforceDevSchema && searchPath) {
+    connection.search_path = searchPath;
+  }
+  if (config.options || (searchPath && !enforceDevSchema)) {
+    config = withPgStartupOptions(
+      config,
+      enforceDevSchema ? undefined : searchPath,
+      false,
+    );
+    if (config.options) {
+      connection.options = config.options;
+    }
+  }
+  const cfg = config as Database;
 
   if (config.connectionString) {
     bunConfig.url = config.connectionString;
+    // Bun can prefer PGDATABASE to the database in a URL. Keep an explicit
+    // target authoritative for both validation and application queries.
+    if (process.env.PGDATABASE) {
+      try {
+        const database = new URL(config.connectionString).pathname.slice(1);
+        if (database) {
+          bunConfig.database = decodeURIComponent(database);
+        }
+      } catch {
+        throw new Error("Invalid PostgreSQL database URL");
+      }
+    }
   } else {
     if (cfg.host) {
       bunConfig.hostname = cfg.host;
@@ -316,12 +391,32 @@ function createBunSQLConfig(
     bunConfig.tls = config.ssl as boolean | Record<string, any>;
   }
 
-  if (searchPath) {
-    bunConfig.onconnect = async (client) => {
-      await client.unsafe("SELECT set_config('search_path', $1, false)", [
-        searchPath,
-      ]);
-    };
+  const app = config.application_name ?? config.fallback_application_name;
+  if (app !== undefined) {
+    connection.application_name = app;
+  }
+  for (const key of [
+    "statement_timeout",
+    "lock_timeout",
+    "idle_in_transaction_session_timeout",
+  ] as const) {
+    const value = config[key];
+    if (typeof value === "number") {
+      connection[key] = value;
+    }
+  }
+  if (Object.keys(connection).length) {
+    bunConfig.connection = connection;
+  }
+  // Bun pool timeouts are in seconds. PostgreSQL session settings above use ms.
+  if (config.connectionTimeoutMillis != null) {
+    bunConfig.connectionTimeout = config.connectionTimeoutMillis / 1000;
+  }
+  if (config.idleTimeoutMillis != null) {
+    bunConfig.idleTimeout = config.idleTimeoutMillis / 1000;
+  }
+  if (config.maxLifetimeSeconds != null) {
+    bunConfig.maxLifetime = config.maxLifetimeSeconds;
   }
 
   return bunConfig;
@@ -374,10 +469,7 @@ function serializeBunValue(value: any): any {
   if (Array.isArray(value)) {
     return serializePostgresArray(value);
   }
-  if (isPlainObject(value)) {
-    return JSON.stringify(value);
-  }
-
+  // Bun binds objects directly for prepared JSON and JSONB parameters.
   return value;
 }
 
@@ -422,20 +514,13 @@ export default class DB {
       db.runtime = normalizeRuntimeMode(db.runtime);
       db.postgresDriver = postgresDriver;
 
-      if (postgresDriver === "pg" && searchPath) {
-        const option = `-c search_path=${searchPath}`;
-        db.config = {
-          ...db.config,
-          options: db.config.options
-            ? `${db.config.options} ${option}`
-            : option,
-        };
-      }
       const schemaName = resolvedDevSchema.schemaName;
 
       if (postgresDriver === "bun") {
         const SQL = getBunSQLConstructor();
-        const sql = new SQL(createBunSQLConfig(db.config, searchPath));
+        const sql = new SQL(
+          createBunSQLConfig(db.config, searchPath, resolvedDevSchema.enabled),
+        );
         const queryable = createBunQueryable(sql);
         const readyTasks: Promise<void>[] = [];
         if (resolvedDevSchema.enabled && schemaName) {
@@ -461,6 +546,13 @@ export default class DB {
         }
         this.q = new BunPostgres(sql, ready);
       } else {
+        if (searchPath || db.config.options) {
+          db.config = withPgStartupOptions(
+            db.config,
+            searchPath,
+            resolvedDevSchema.enabled,
+          );
+        }
         const pool = new Pool(db.config);
         const readyTasks: Promise<void>[] = [];
         if (resolvedDevSchema.enabled && schemaName) {
@@ -986,13 +1078,12 @@ interface PostgresQueryable {
 }
 
 async function validateDevSchema(pool: PostgresQueryable, schemaName: string) {
-  const res = await pool.query(
-    "SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = $1) AS ok",
-    [schemaName],
-  );
+  const res = await pool.query("SELECT current_schema() = $1 AS ok", [
+    schemaName,
+  ]);
   if (!res.rows?.[0]?.ok) {
     throw new Error(
-      `dev branch schema \"${schemaName}\" does not exist. Run auto_schema or migrations to create it.`,
+      `dev branch schema \"${schemaName}\" does not exist or is not the current schema. Check schema permissions and run migrations.`,
     );
   }
 }

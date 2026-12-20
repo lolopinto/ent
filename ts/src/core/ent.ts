@@ -1078,6 +1078,21 @@ function mutateRowSync(
   }
 }
 
+// Bind serialized documents as text first. A prepared json/jsonb parameter
+// otherwise tells Bun SQL to encode the already formatted string a second time.
+function postgresPlaceholder(
+  options: CreateRowOptions,
+  key: string,
+  idx: number,
+) {
+  const param = `$${idx}`;
+  const type = options.jsonColumns?.get(key);
+  if (!type || typeof options.fields[key] !== "string") {
+    return param;
+  }
+  return param + (type === "json" ? "::text::json" : "::text::jsonb");
+}
+
 export function buildInsertQuery(
   options: CreateRowOptions,
   suffix?: string,
@@ -1095,7 +1110,7 @@ export function buildInsertQuery(
       logValues.push(options.fieldsToLog[key]);
     }
     if (dialect === Dialect.Postgres) {
-      valsString.push(`$${idx}`);
+      valsString.push(postgresPlaceholder(options, key, idx));
     } else {
       valsString.push("?");
     }
@@ -1195,7 +1210,7 @@ export function buildUpdateQuery(
       // can't use clause because of IS NULL
       // valsString.push(clause.Eq(key, val).clause(idx));
       if (dialect === Dialect.Postgres) {
-        valsString.push(`${key} = $${idx}`);
+        valsString.push(`${key} = ${postgresPlaceholder(options, key, idx)}`);
       } else {
         valsString.push(`${key} = ?`);
       }
