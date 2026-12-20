@@ -25,6 +25,46 @@ win over the environment. Defaults are Node and pg. Run codegen after changing
 targets to refresh generated GraphQL modules. The launcher setting does not
 start your application. Run the application with the selected runtime.
 
+### SQLite
+
+Ent opens `sqlite:///app.db` with `bun:sqlite` on Bun and `better-sqlite3` on
+Node. The empty path `sqlite:///` opens an in-memory database. The two
+adapters share synchronous transactions and enable WAL for files.
+
+### Fetch GraphQL
+
+For a JSON POST endpoint on Bun, use the generated schema with the Fetch
+handler. Initialize your database before accepting requests.
+
+```ts
+import { loadConfig } from "@snowtop/ent";
+import { createGraphQLFetchHandler } from "@snowtop/ent/graphql";
+import schema from "./src/graphql/generated/schema";
+
+loadConfig();
+const graphql = createGraphQLFetchHandler({ schema });
+Bun.serve({
+  fetch(request) {
+    if (new URL(request.url).pathname === "/graphql") {
+      return graphql(request);
+    }
+    return new Response(null, { status: 404 });
+  },
+});
+```
+
+The handler accepts a standard Request and returns a Response on both runtimes.
+Requests start logged out. Supply `authenticate(context)` alongside `schema`
+to return a viewer or null. Read credentials from `context.request` and
+append cookies to `context.responseHeaders`. The context and cache are
+created per request. Use `buildFetchContext` from `@snowtop/ent/auth` to
+integrate with a different GraphQL transport.
+
+The generated Express server remains available for Node request middleware,
+Passport sessions and multipart uploads. A Fetch endpoint does not invoke
+registered Node authentication handlers. Custom resolvers that access
+Node request or response objects need an appropriate transport.
+
 ## Releases
 
 v0.2.0 is currently in beta. Changelogs:

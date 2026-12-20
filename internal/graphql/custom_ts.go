@@ -643,13 +643,14 @@ func buildFieldConfigFrom(builder fieldConfigBuilder, processor *codegen.Process
 
 	// fieldConfig can have connection
 	result := &fieldConfig{
-		Exported:         true,
-		Name:             builder.getName(),
-		Description:      field.Description,
-		Arg:              builder.getArg(),
-		ResolveMethodArg: builder.getResolveMethodArg(),
-		TypeImports:      builder.getTypeImports(processor, cd, s),
-		ArgImports:       argImports,
+		NeedsRequestContext: field.hasContextArgument(),
+		Exported:            true,
+		Name:                builder.getName(),
+		Description:         field.Description,
+		Arg:                 builder.getArg(),
+		ResolveMethodArg:    builder.getResolveMethodArg(),
+		TypeImports:         builder.getTypeImports(processor, cd, s),
+		ArgImports:          argImports,
 		// reserve and use them. no questions asked
 		ReserveAndUseImports: field.ExtraImports,
 		Args:                 builder.getArgs(s),
@@ -883,10 +884,11 @@ func getCustomGQLField(processor *codegen.Processor, cd *CustomData, field Custo
 		return nil, err
 	}
 	gqlField := &fieldType{
-		Name:               field.GraphQLName,
-		HasResolveFunction: false,
-		FieldImports:       imports,
-		Description:        field.Description,
+		NeedsRequestContext: field.hasContextArgument(),
+		Name:                field.GraphQLName,
+		HasResolveFunction:  false,
+		FieldImports:        imports,
+		Description:         field.Description,
 	}
 
 	var args []string

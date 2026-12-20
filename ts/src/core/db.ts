@@ -590,10 +590,7 @@ export default class DB {
         });
       }
     } else {
-      let sqlite = require("better-sqlite3");
-      const dbb = sqlite(db.filePath || "");
-      dbb.pragma("journal_mode = WAL");
-      this.q = new Sqlite(dbb);
+      this.q = new Sqlite(openSQLite(db.filePath));
     }
   }
 
@@ -745,30 +742,59 @@ export interface SyncClient extends Client, SyncQueryer {
   runInTransaction(cb: () => void): void;
 }
 
-// interfaces we provide to have strong typing here so as to not import
-// better-sqlite3. ideally, import type would be used but that seems
-// to have downstream issues when this library is used
+// Shared synchronous driver surface. Neither native driver's declaration
+// package is required by application code.
 interface SqliteRunResult {
   changes: number;
   lastInsertRowid: number;
 }
 
-interface SqliteDatabase {
-  memory: boolean;
-  exec(query: string): SqliteStatement;
+export interface SqliteDatabase {
+  readonly name: string;
+  readonly memory: boolean;
+  exec(query: string): unknown;
   prepare(query: string): SqliteStatement;
   close(): void;
   transaction(fn: (...params: any[]) => any): SqliteTransaction;
 }
 
 interface SqliteStatement {
-  get(...params: any): SqliteRunResult;
-  all(...params: any): SqliteRunResult[];
+  readonly reader: boolean;
+  get(...params: any): QueryResultRow | undefined | null;
+  all(...params: any): QueryResultRow[];
   run(...params: any): SqliteRunResult;
 }
 
 interface SqliteTransaction {
   (...params: any): void;
+}
+
+// Select by the running engine, independent of the codegen launcher target.
+// Keep both native modules lazy so PostgreSQL users need neither one.
+export function openSQLite(filePath = ""): SqliteDatabase {
+  let db: SqliteDatabase;
+  if (process.versions.bun) {
+    const { Database } = require("bun:sqlite");
+    const name = filePath || ":memory:";
+    const native = new Database(name, { strict: true });
+    db = {
+      name,
+      memory: name === ":memory:",
+      exec: (sql) => native.exec(sql),
+      prepare: (sql) => native.prepare(sql),
+      transaction: (fn) => native.transaction(fn),
+      close: () => native.close(),
+    };
+  } else {
+    db = require("better-sqlite3")(filePath);
+  }
+  try {
+    db.exec("PRAGMA journal_mode = WAL");
+    return db;
+  } catch (error) {
+    db.close();
+    throw error;
+  }
 }
 
 export class Sqlite implements Connection, SyncClient {
@@ -791,33 +817,26 @@ export class Sqlite implements Connection, SyncClient {
   }
 
   private convertValues(values: any[]) {
-    for (const key in values) {
-      let value = values[key];
-      if (value === true) {
-        values[key] = 1;
-      } else if (value === false) {
-        values[key] = 0;
-      } else if (value instanceof Date) {
-        values[key] = value.toISOString();
+    return values.map((value) => {
+      if (typeof value === "boolean") {
+        return Number(value);
       }
-    }
-    return values;
+      return value instanceof Date ? value.toISOString() : value;
+    });
   }
 
   querySync(query: string, values?: any[]): QueryResult<QueryResultRow> {
-    let r: SqliteRunResult;
-
-    if (values) {
-      r = this.db.prepare(query).get(this.convertValues(values));
-    } else {
-      // TODO querySync() with no values seems to do the wrong thing...
-      // e.g. querySync('select count(*) as count from table') returns nonsense
-      r = this.db.prepare(query).run();
+    const statement = this.db.prepare(query);
+    const params = values ? this.convertValues(values) : [];
+    if (!statement.reader) {
+      const result = statement.run(...params);
+      return { rowCount: result.changes, rows: [] };
     }
-    return {
-      rowCount: r === undefined ? 0 : 1,
-      rows: r ? [r] : [],
-    };
+    const row = statement.get(...params);
+    // better-sqlite3 returns undefined and bun:sqlite returns null.
+    return row == null
+      ? { rowCount: 0, rows: [] }
+      : { rowCount: 1, rows: [row] };
   }
 
   async queryAll(

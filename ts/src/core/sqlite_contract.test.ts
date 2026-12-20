@@ -23,9 +23,15 @@ function open(file = "") {
 test("single row queries work without parameters and report missing rows", () => {
   const db = open();
   expect(db.db.memory).toBe(true);
-  expect(db.querySync("SELECT 1 AS n")).toEqual({ rowCount: 1, rows: [{ n: 1 }] });
+  expect(db.querySync("SELECT 1 AS n")).toEqual({
+    rowCount: 1,
+    rows: [{ n: 1 }],
+  });
   expect(db.querySync("SELECT 1 WHERE 0")).toEqual({ rowCount: 0, rows: [] });
-  expect(db.querySync("SELECT 1 WHERE ?", [false])).toEqual({ rowCount: 0, rows: [] });
+  expect(db.querySync("SELECT 1 WHERE ?", [false])).toEqual({
+    rowCount: 0,
+    rows: [],
+  });
 });
 
 test("bound values retain their types and synchronous writes roll back", () => {
@@ -33,17 +39,25 @@ test("bound values retain their types and synchronous writes roll back", () => {
   db.execSync("CREATE TABLE entries (active INTEGER, at TEXT, note TEXT)");
   const date = new Date("2026-01-01T00:00:00Z");
   const values = [true, date, null];
-  const insert = () => db.execSync("INSERT INTO entries VALUES (?, ?, ?)", values);
+  const insert = () =>
+    db.execSync("INSERT INTO entries VALUES (?, ?, ?)", values);
   expect(insert().rowCount).toBe(1);
   expect(values).toEqual([true, date, null]);
-  expect(() => db.runInTransaction(() => {
-    insert();
-    throw new Error("abort");
-  })).toThrow("abort");
-  expect(db.queryAllSync("SELECT * FROM entries WHERE active=?", [true])).toEqual({
-    rows: [{ active: 1, at: date.toISOString(), note: null }], rowCount: 1,
+  expect(() =>
+    db.runInTransaction(() => {
+      insert();
+      throw new Error("abort");
+    }),
+  ).toThrow("abort");
+  expect(
+    db.queryAllSync("SELECT * FROM entries WHERE active=?", [true]),
+  ).toEqual({
+    rows: [{ active: 1, at: date.toISOString(), note: null }],
+    rowCount: 1,
   });
-  expect(db.execSync("UPDATE entries SET active=0 WHERE active=0").rowCount).toBe(0);
+  expect(
+    db.execSync("UPDATE entries SET active=0 WHERE active=0").rowCount,
+  ).toBe(0);
 });
 
 test("file databases use WAL and TempDB shares the chosen SQLite adapter", async () => {
@@ -51,11 +65,16 @@ test("file databases use WAL and TempDB shares the chosen SQLite adapter", async
   const path = join(dir, "app.db");
   try {
     const db = open(path);
-    const fixture = new TempDB({dialect: Dialect.SQLite, sqliteConnString: "sqlite:///" + path});
+    const fixture = new TempDB({
+      dialect: Dialect.SQLite,
+      sqliteConnString: "sqlite:///" + path,
+    });
     await fixture.beforeAll();
     try {
       fixture.getSqliteClient().exec("CREATE TABLE users (id INTEGER)");
-      expect(db.querySync("PRAGMA journal_mode").rows[0].journal_mode).toBe("wal");
+      expect(db.querySync("PRAGMA journal_mode").rows[0].journal_mode).toBe(
+        "wal",
+      );
       expect(db.querySync("SELECT COUNT(*) AS n FROM users").rows[0].n).toBe(0);
     } finally {
       await db.close();
@@ -65,4 +84,20 @@ test("file databases use WAL and TempDB shares the chosen SQLite adapter", async
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("query preserves DML affected counts and RETURNING rows", async () => {
+  const db = open();
+  db.execSync("CREATE TABLE entries (n INTEGER)");
+  db.execSync("INSERT INTO entries VALUES (1), (2)");
+  expect(
+    await db.query("UPDATE entries SET n = 3 WHERE n = ? RETURNING n", [2]),
+  ).toEqual({
+    rowCount: 1,
+    rows: [{ n: 3 }],
+  });
+  expect(await db.query("DELETE FROM entries")).toEqual({
+    rowCount: 2,
+    rows: [],
+  });
 });

@@ -1,7 +1,12 @@
 import { Client as PGClient } from "pg";
-import DB, { Sqlite, Dialect, Client, SyncClient } from "../../core/db";
-// this should only be used in tests so we expect to be able to import without shenanigans
-import sqlite, { Database as SqliteDatabase } from "better-sqlite3";
+import DB, {
+  Sqlite,
+  Dialect,
+  Client,
+  SyncClient,
+  openSQLite,
+  type SqliteDatabase,
+} from "../../core/db";
 import { loadConfig } from "../../core/config";
 import * as fs from "fs";
 import { ConstraintType, DBType, Field, getFields } from "../../schema";
@@ -542,7 +547,7 @@ export class TempDB {
         connString = process.env.DB_CONNECTION_STRING;
       }
       const filePath = connString.substr(10);
-      this.sqlite = sqlite(filePath);
+      this.sqlite = openSQLite(filePath);
     }
 
     if (this.setTables) {

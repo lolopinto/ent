@@ -1,7 +1,7 @@
 // The harness must resolve the package installed in this generated app.
 const assert = require("node:assert/strict");
 const { realpathSync } = require("node:fs");
-const { graphql } = require("graphql");
+const { createGraphQLFetchHandler } = require("@snowtop/ent/graphql");
 const {
   DB,
   IDViewer,
@@ -58,32 +58,39 @@ async function run() {
     );
   assert.deepEqual(rows, []);
 
-  const result = await graphql({
+  const handle = createGraphQLFetchHandler({
     schema,
-    source: `mutation Create($input: SearchDocumentCreateInput!) {
+    authenticate: () => viewer,
+  });
+  const response = await handle(
+    new Request("http://localhost/graphql", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        query: `mutation Create($input: SearchDocumentCreateInput!) {
       searchDocumentCreate(input: $input) {
         searchDocument { title publishedOn ranks prefs { theme } }
       }
     }`,
-    variableValues: {
-      input: {
-        ...fields,
-        title: "three",
-        publishedAt: fields.publishedAt.toISOString(),
-      },
-    },
-    contextValue: { getViewer: () => viewer },
-  });
-  assert.ifError(result.errors?.[0]);
-  assert.deepEqual(
-    JSON.parse(JSON.stringify(result.data.searchDocumentCreate.searchDocument)),
-    {
-      title: "three",
-      publishedOn: fields.publishedOn,
-      ranks: fields.ranks,
-      prefs: fields.prefs,
-    },
+        variables: {
+          input: {
+            ...fields,
+            title: "three",
+            publishedAt: fields.publishedAt.toISOString(),
+          },
+        },
+      }),
+    }),
   );
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.ifError(result.errors?.[0]);
+  assert.deepEqual(result.data.searchDocumentCreate.searchDocument, {
+    title: "three",
+    publishedOn: fields.publishedOn,
+    ranks: fields.ranks,
+    prefs: fields.prefs,
+  });
   console.log(
     "Completed PostgreSQL consumer",
     db.db.runtime,

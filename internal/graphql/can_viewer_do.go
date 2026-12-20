@@ -133,11 +133,11 @@ func getNewCanViewerDoClass(processor *codegen.Processor, ctx *canViewerDoContex
 	viewerImport := viewerInfo.GetImportPath()
 	viewerImportCopy := *viewerImport
 	viewerImportCopy.TypeOnly = true
-	requestCtxImport := tsimport.NewEntImportPath("RequestContext")
-	requestCtxImportCopy := *requestCtxImport
-	requestCtxImportCopy.TypeOnly = true
+	contextImport := tsimport.NewEntImportPath("Context")
+	contextImportCopy := *contextImport
+	contextImportCopy.TypeOnly = true
 	imports := []*tsimport.ImportPath{
-		&requestCtxImportCopy,
+		&contextImportCopy,
 		&viewerImportCopy,
 		tsimport.NewEntImportPath("applyPrivacyPolicy"),
 	}
@@ -226,7 +226,7 @@ func getNewCanViewerDoClass(processor *codegen.Processor, ctx *canViewerDoContex
 	if ctx.parent != nil {
 		classContents = fmt.Sprintf(`
 	class %s {
-		constructor(private context: RequestContext<%s>, private ent: %s) {}
+		constructor(private context: Context<%s>, private ent: %s) {}
 
 		%s
 	}
@@ -239,7 +239,7 @@ func getNewCanViewerDoClass(processor *codegen.Processor, ctx *canViewerDoContex
 	} else {
 		classContents = fmt.Sprintf(`
 	class %s {
-		constructor(private context: RequestContext<%s> ) {}
+		constructor(private context: Context<%s> ) {}
 
 		%s
 	}

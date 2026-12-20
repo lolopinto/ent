@@ -1,7 +1,7 @@
 import { GraphQLObjectType, GraphQLSchema, GraphQLString } from "graphql";
 import { IDViewer, LoggedOutViewer } from "../core/viewer";
-const { buildFetchContext } = require("../auth");
-const { createGraphQLFetchHandler } = require("./index");
+import { buildFetchContext } from "../auth";
+import { createGraphQLFetchHandler } from "./index";
 
 const schema = new GraphQLSchema({
   query: new GraphQLObjectType({
@@ -11,7 +11,10 @@ const schema = new GraphQLSchema({
         type: GraphQLString,
         args: { prefix: { type: GraphQLString } },
         resolve: (_root, { prefix }, ctx) => {
-          ctx.responseHeaders.set("x-request-id", ctx.request.headers.get("x-id"));
+          ctx.responseHeaders.set(
+            "x-request-id",
+            ctx.request.headers.get("x-id"),
+          );
           ctx.responseHeaders.append("set-cookie", "b=2; HttpOnly");
           return prefix + (ctx.getViewer().viewerID ?? "guest");
         },
@@ -22,7 +25,9 @@ const schema = new GraphQLSchema({
 
 function post(body: string, contentType = "application/json; charset=utf-8") {
   return new Request("http://localhost/graphql", {
-    method: "POST", body, headers: { "content-type": contentType, "x-id": "example" },
+    method: "POST",
+    body,
+    headers: { "content-type": contentType, "x-id": "example" },
   });
 }
 
@@ -49,26 +54,45 @@ test("Fetch GraphQL passes viewer, variables, selected operation, headers and co
       return new IDViewer("member", { context: ctx });
     },
   });
-  const response = await handle(post(JSON.stringify({
-    query: "query Ignored { who } query Me($p: String) { who(prefix: $p) }",
-    operationName: "Me", variables: { p: "hello " },
-  })));
+  const response = await handle(
+    post(
+      JSON.stringify({
+        query: "query Ignored { who } query Me($p: String) { who(prefix: $p) }",
+        operationName: "Me",
+        variables: { p: "hello " },
+      }),
+    ),
+  );
   expect(response.status).toBe(200);
   expect(response.headers.get("x-request-id")).toBe("example");
-  expect(response.headers.getSetCookie()).toEqual(["a=1; HttpOnly", "b=2; HttpOnly"]);
+  expect(response.headers.getSetCookie()).toEqual([
+    "a=1; HttpOnly",
+    "b=2; HttpOnly",
+  ]);
   expect(await response.json()).toEqual({ data: { who: "hello member" } });
 });
 
 test("rejects invalid envelopes before running authentication", async () => {
   let calls = 0;
   const handle = createGraphQLFetchHandler({
-    schema, authenticate: () => { calls++; return null; },
+    schema,
+    authenticate: () => {
+      calls++;
+      return null;
+    },
   });
   const get = await handle(new Request("http://localhost/graphql"));
   expect(get.status).toBe(405);
   expect(get.headers.get("allow")).toBe("POST");
   expect((await handle(post("{}", "text/plain"))).status).toBe(415);
-  for (const body of ["{", "null", "[]", "{}", '{"query":"{who}","variables":[]}', '{"query":"{who}","operationName":1}']) {
+  for (const body of [
+    "{",
+    "null",
+    "[]",
+    "{}",
+    '{"query":"{who}","variables":[]}',
+    '{"query":"{who}","operationName":1}',
+  ]) {
     expect((await handle(post(body))).status).toBe(400);
   }
   expect(calls).toBe(0);

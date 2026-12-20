@@ -385,6 +385,15 @@ func (cf *CustomField) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+func (cf CustomField) hasContextArgument() bool {
+	for _, arg := range cf.Args {
+		if arg.IsContextArg {
+			return true
+		}
+	}
+	return false
+}
+
 func (cf CustomField) hasCustomArgs() bool {
 	for _, arg := range cf.Args {
 		if !arg.IsContextArg {

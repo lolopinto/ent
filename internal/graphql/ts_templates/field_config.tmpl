@@ -39,13 +39,15 @@
   {{ end -}}
 {{ end -}}
 
+{{$contextType := "Context" -}}
+{{if $fieldConfig.NeedsRequestContext -}}{{$contextType = "RequestContext" -}}{{end -}}
 {{$prefix}}: {{useTypeImport "GraphQLFieldConfig"}}<
   undefined,
   {{ if ne $fieldConfig.Arg "" -}}
-    {{useTypeImport "RequestContext"}}<{{$viewerType}}>,
+    {{useTypeImport $contextType}}<{{$viewerType}}>,
     {{$fieldConfig.Arg}}
   {{ else }}
-    {{useTypeImport "RequestContext"}}<{{$viewerType}}>
+    {{useTypeImport $contextType}}<{{$viewerType}}>
   {{ end -}}
 > = {
   {{ if eq .Config.Runtime "bun" -}}
@@ -62,15 +64,15 @@
   {{ template "render_args.tmpl" (dict "Base" $baseObj "Args" $fieldConfig.Args) -}}
   {{if $fieldConfig.ReturnTypeHint -}}
     {{ if $fieldConfig.ResolveMethodArg -}}
-      resolve: async (_source, {{$fieldConfig.ResolveMethodArg}}, context:{{useTypeImport "RequestContext"}}<{{$viewerType}}>, _info: {{useTypeImport "GraphQLResolveInfo"}}): {{$fieldConfig.ReturnTypeHint}} => {
+      resolve: async (_source, {{$fieldConfig.ResolveMethodArg}}, context:{{useTypeImport $contextType}}<{{$viewerType}}>, _info: {{useTypeImport "GraphQLResolveInfo"}}): {{$fieldConfig.ReturnTypeHint}} => {
     {{ else -}}
-      resolve: async (_source, args: {{$fieldConfig.Arg}}, context:{{useTypeImport "RequestContext"}}<{{$viewerType}}>, _info: {{useTypeImport "GraphQLResolveInfo"}}): {{$fieldConfig.ReturnTypeHint}} => {
+      resolve: async (_source, args: {{$fieldConfig.Arg}}, context:{{useTypeImport $contextType}}<{{$viewerType}}>, _info: {{useTypeImport "GraphQLResolveInfo"}}): {{$fieldConfig.ReturnTypeHint}} => {
     {{end -}}
   {{ else -}}
     {{ if $fieldConfig.ResolveMethodArg -}}
-      resolve: async (_source, {{$fieldConfig.ResolveMethodArg}}, context:{{useTypeImport "RequestContext"}}<{{$viewerType}}>, _info: {{useTypeImport "GraphQLResolveInfo"}}) => {
+      resolve: async (_source, {{$fieldConfig.ResolveMethodArg}}, context:{{useTypeImport $contextType}}<{{$viewerType}}>, _info: {{useTypeImport "GraphQLResolveInfo"}}) => {
     {{else -}}
-      resolve: async (_source, args: {{$fieldConfig.Arg}}, context:{{useTypeImport "RequestContext"}}<{{$viewerType}}>, _info: {{useTypeImport "GraphQLResolveInfo"}}) => {
+      resolve: async (_source, args: {{$fieldConfig.Arg}}, context:{{useTypeImport $contextType}}<{{$viewerType}}>, _info: {{useTypeImport "GraphQLResolveInfo"}}) => {
     {{end -}}
   {{ end -}}
     {{range $line := $fieldConfig.FunctionContents -}}
