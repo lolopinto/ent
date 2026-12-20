@@ -675,3 +675,7 @@ function commonTests() {
     expect(convertJSON(ent.data.prefs_list)).toStrictEqual(prefsList);
   });
 }
+
+test("list nullability is independent of element nullability", async () => {
+  expect(await DateListType({ nullable: true }).valid(["2026-01-02", null])).toBe(false);
+});

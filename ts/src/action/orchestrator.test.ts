@@ -3001,6 +3001,23 @@ function commonTests() {
     expect(rows.every((row) => row.contact_id === contact.id)).toBe(true);
   });
 
+  test("insert privacy constructs a preview before all fields exist", async () => {
+    class PreviewUser extends User {
+      constructor(viewer: Viewer, data: Data, readonly mode: string = "load") {
+        super(viewer, data);
+      }
+    }
+    const action = new SimpleAction(
+      new LoggedOutViewer(),
+      getBuilderSchemaFromFields({ FirstName: StringType() }, PreviewUser),
+      new Map([["FirstName", "Arya"]]),
+      WriteOperation.Insert,
+      null,
+    );
+    const preview = await action.builder.orchestrator.getPossibleUnsafeEntForPrivacy();
+    expect(preview).toMatchObject({ firstName: "Arya", mode: "createPrivacy" });
+  });
+
   test("getPossibleUnsafeEntForPrivacy", async () => {
     const user = await createUser(
       new Map([
