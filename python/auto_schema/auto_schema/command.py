@@ -5,13 +5,14 @@ from alembic.config import Config
 from alembic import command
 from alembic.script import ScriptDirectory
 
-from . import runner
+from . import config, runner
 
 
 class Command(object):
 
     def __init__(self, connection, schema_path):
         alembic_cfg = Config()
+        self.branch = config.dev_schema()
         self.database_revisions_path = Path(schema_path) / "database_revisions.json"
         alembic_cfg.attributes["database_revisions"] = self.database_revisions_path
 
@@ -93,37 +94,21 @@ class Command(object):
     # Simulates running the `alembic downgrade` command
 
     def downgrade(self, revision='', delete_files=True):
-        # A rollback must not invalidate a shared revision manifest.
-        if self.database_revisions_path.exists():
+        # A branch owns its version rows, never the shared revision files.
+        if self.branch or self.database_revisions_path.exists():
             delete_files = False
-        paths = self._get_paths_to_delete(revision) if delete_files else []
+        paths = [rev.path for rev in self.downgrade_revisions(revision)] if delete_files else []
         command.downgrade(self.alembic_cfg, revision)
 
-        # if downgrade worked, delete files
-        location = self.alembic_cfg.get_main_option('version_locations')
+        # Delete only the exact files Alembic resolved, never prefix matches.
         for path in paths:
-            os.remove(os.path.join(location, path))
+            os.remove(path)
 
-    def _get_paths_to_delete(self, revision):
-        revs = list(self.get_script_directory().revision_map.iterate_revisions(
-            self.get_heads(), revision, select_for_downgrade=True
+    def downgrade_revisions(self, revision):
+        script = self.get_script_directory()
+        return list(script.revision_map.iterate_revisions(
+            script.get_heads(), revision, select_for_downgrade=True,
         ))
-
-        location = self.alembic_cfg.get_main_option('version_locations')
-
-        result = []
-        for _, _, filenames in os.walk(location):
-            for file in filenames:
-                for rev in revs:
-                    if rev.revision is not None:
-                        # This depends on file_template remaining as it current is in __init__
-                        # if that changes, we need a regex for this too
-                        if file.startswith(rev.revision):
-                            result.append(file)
-                            if len(result) == len(revs):
-                                return result
-                            break
-        return result
 
     def get_history(self):
         return list(self.get_script_directory().walk_revisions())
@@ -168,6 +153,8 @@ class Command(object):
     # Simulates running the `alembic edit` command
     # this should probably not be exposed at the moment?
     def edit(self, revision):
+        if self.branch:
+            raise ValueError("editing migration history requires database scope. Disable dev schemas first")
         command.edit(self.alembic_cfg, revision)
 
     def merge(self, revisions, message=None):

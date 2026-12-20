@@ -10,6 +10,7 @@ from alembic.util.langhelpers import Dispatcher
 from uuid import UUID
 from functools import wraps
 
+from .database_revisions import squash_extensions
 from .diff import Diff
 from .clause_text import get_clause_text
 from .clearable_string_io import ClearableStringIO
@@ -292,22 +293,9 @@ class Runner(object):
             if context.connection.dialect.name != 'postgresql':
                 return True
 
-            schema = metadata_column.table.schema
-            from .schema_item import resolve_extension_type
-            resolved = resolve_extension_type(
-                context.connection, metadata_column.table.metadata, metadata_type.type_name,
-            )
-            reflected_type = cls._get_reflected_postgres_column_type(
-                context.connection,
-                metadata_column.table.name,
-                metadata_column.name,
-                schema,
-            )
-            if reflected_type is None:
-                return True
-            return cls._normalize_postgres_type(reflected_type) != cls._normalize_postgres_type(
-                resolved.formatted if resolved else metadata_type.type_name
-            )
+            # Compare all custom PostgreSQL types in the column comparator.
+            # Alembic skips this hook entirely when reflection returns NullType.
+            return None
 
         # going from VARCHAR to Text is accepted && makes sense and we should accept that change.
         if isinstance(inspected_type, sa.VARCHAR) and isinstance(metadata_type, sa.Text):
@@ -326,10 +314,15 @@ class Runner(object):
 
     @classmethod
     def _get_reflected_postgres_column_type(cls, connection, table_name: str, column_name: str, schema: str | None):
-        row = connection.execute(
+        row = cls._postgres_column(connection, table_name, column_name, schema)
+        return row.type_name if row else None
+
+    @staticmethod
+    def _postgres_column(connection, table_name, column_name, schema):
+        return connection.execute(
             sa.text(
                 """
-                SELECT pg_catalog.format_type(a.atttypid, a.atttypmod) AS type_name
+                SELECT a.atttypid, a.atttypmod, pg_catalog.format_type(a.atttypid, a.atttypmod) AS type_name
                 FROM pg_catalog.pg_attribute AS a
                 JOIN pg_catalog.pg_class AS c ON c.oid = a.attrelid
                 JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
@@ -346,9 +339,6 @@ class Runner(object):
                 "schema_name": schema,
             },
         ).fetchone()
-        if row is None:
-            return None
-        return row._asdict().get("type_name")
 
     @classmethod
     def include_object(cls, object, name, type, reflected, compare_to):
@@ -476,9 +466,11 @@ class Runner(object):
         return config.connection
 
     def _migration_context(self):
+        opts = Runner.get_opts()
+        opts["ent_squash_extensions"] = self.cmd.alembic_cfg.attributes.get("ent_squash_extensions")
         self.mc = MigrationContext.configure(
             connection=self.connection,
-            opts=Runner.get_opts(),
+            opts=opts,
         )
         return self.mc
 
@@ -580,15 +572,20 @@ class Runner(object):
     def merge(self, revisions, message=None):
         self.cmd.merge(revisions, message=message)
 
-    def squash(self, squash, message=None, database=''):
+    def _check_squash(self):
+        if self.cmd.branch:
+            raise ValueError("squash requires database scope. Disable dev schemas first")
         if self.cmd.database_revisions_path.exists():
             raise ValueError("squash requires a reviewed replacement for database_revisions.json")
+
+    def squash(self, squash, message=None, database=''):
         if squash == 'all':
             self.squash_all(message, database=database)
         else:
             self.squash_n(squash)
             
     def squash_n(self, squash):
+        self._check_squash()
         squash = int(squash)
         if squash < 2:
             raise ValueError("squash needs to be an integer of at least 2")
@@ -598,14 +595,21 @@ class Runner(object):
         if len(heads) == 1:
             revision = heads[0]
 
-        # downgrade -2 and re-run upgrade
-        self.cmd.downgrade(f"-{squash}")
-
-        # generate a new revision
-        self.revision(revision=revision)
+        target = f"-{squash}"
+        # Work out ownership before any downgrade or revision deletion.
+        creates = squash_extensions(self.cmd, target, self.metadata)
+        plan = compare.plan_squash_extensions(self.connection, self.metadata, creates)
+        self.cmd.downgrade(target)
+        attrs = self.cmd.alembic_cfg.attributes
+        attrs["ent_squash_extensions"] = plan
+        try:
+            self.revision(revision=revision)
+        finally:
+            del attrs["ent_squash_extensions"]
         self.cmd.upgrade()
         
     def squash_all(self, message=None, database=''):
+        self._check_squash()
         heads = self.cmd.get_heads()
         if len(heads) > 1:
             raise ValueError("cannot squash_all when there are multiple heads")
@@ -614,8 +618,16 @@ class Runner(object):
         
         location = self.cmd.alembic_cfg.get_main_option('version_locations')
         
-        (migrations, connection, dialect, mc) = self.migrations_against_empty(database=database)
+        # Like a snapshot, a replacement baseline must provision every managed
+        # extension even if the comparison database already contains it.
+        migrations, connection, dialect, mc = self.migrations_against_empty(database=database, schema_sql=True)
+        try:
+            self._write_squash(message, revision, location, migrations, connection, dialect, mc)
+        finally:
+            connection.close()
+            connection.engine.dispose()
 
+    def _write_squash(self, message, revision, location, migrations, connection, dialect, mc):
         (custom_sql_upgrade_ops, custom_sql_downgrade_ops) = self._get_custom_sql(connection, dialect, as_ops=True)
         migrations.upgrade_ops.ops.extend(custom_sql_upgrade_ops)
 

@@ -1,12 +1,58 @@
-"""Database prerequisites for an Alembic command running in a branch."""
+"""Database-wide ownership for migration replay and history rewrites."""
 
-from contextlib import contextmanager
+import ast
 import json
+from contextlib import contextmanager
+from pathlib import Path
 
 from alembic.runtime.migration import MigrationContext
 import sqlalchemy as sa
 
 from . import compare
+
+
+def _extension_creations(script):
+    # Inspect generated declarations without executing migration Python or
+    # depending on its formatting. Never guess the owner of a dynamic call.
+    tree = ast.parse(Path(script.path).read_bytes(), filename=script.path)
+    for function in tree.body:
+        if not isinstance(function, ast.FunctionDef) or function.name != "upgrade":
+            continue
+        for node in ast.walk(function):
+            if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                    and node.func.attr == "create_db_extension"):
+                continue
+            arg = node.args[0] if node.args else next(
+                (kw.value for kw in node.keywords if kw.arg == "extension"), None,
+            )
+            try:
+                declaration = ast.literal_eval(arg)
+            except (ValueError, TypeError):
+                declaration = None
+            if not isinstance(declaration, dict) or not isinstance(declaration.get("name"), str):
+                raise ValueError(f"cannot squash dynamic extension declaration in revision {script.revision}")
+            yield declaration["name"].lower()
+
+
+def squash_extensions(command, target, metadata):
+    """Find managed installations the replacement revision must provision."""
+    managed = {
+        ext["name"].lower() for ext in metadata.info.get("db_extensions", {}).get("public", [])
+        if ext.get("provisioned_by") != "external"
+    }
+    if not managed:
+        return set()
+    removed = command.downgrade_revisions(target)
+    removed_ids = {s.revision for s in removed}
+    retained = [s for s in command.get_history() if s.revision not in removed_ids]
+    if not retained:
+        return managed
+    # An old downgrade may leave an extension installed. Only restore creates
+    # owned by this range, never add a DROP for an earlier revision's extension.
+    creates = {name for s in removed for name in _extension_creations(s)} & managed
+    if creates:
+        creates.difference_update(name for s in retained for name in _extension_creations(s))
+    return creates
 
 
 def _database_scripts(context, branch):
@@ -35,6 +81,9 @@ def _database_scripts(context, branch):
         connection=context.connection, opts={"version_table_schema": owner},
     )
     heads = canonical.get_current_heads()
+    # Alembic also resolves aliases and prefixes. Neither is a stored revision ID.
+    if invalid := set(heads) - scripts.keys():
+        raise ValueError(f'unknown canonical heads in schema "{owner}": {sorted(invalid)}')
     applied = {s.revision for s in context.script.iterate_revisions(heads, "base")} if heads else set()
     missing = set(revisions) - applied
     if missing:

@@ -211,6 +211,10 @@ Dev connections use the branch schema alone by default. With `includePublic: tru
 Node and Bun add `public` after the branch schema. This can redirect **writes as
 well as reads** when a branch table is missing. Keep fallback off for isolated
 writes. Migrations, comparison and Alembic history always use the branch alone.
+
+You can generate and replay application migrations on a branch. A branch
+downgrade rolls back the branch and keeps the revision files. Disable dev
+schemas before using [squash](cli.md#squash) or `tsent alembic edit`.
 Choose a dedicated schema name. `public` is reserved for normal database setup.
 
 If you want to disable dev schemas on certain branches (e.g. `main`/`master`), set
@@ -295,6 +299,21 @@ use an explicit `schema` option, then the resolved extension declaration, then
 `DB.getExtensionSchema("vector")` without opening a connection. Restart clients
 after changing the installation and regenerating metadata.
 
+### Comparing PostgreSQL extension types
+
+Ent resolves extension-owned types in the database being compared. It compares
+the type OID and modifier stored on the column. For example,
+`geography(Point)` and `geography(Point, 4326)` describe the same PostGIS
+column. Changing `VECTOR(6)` to `vector(7)` changes the dimension. Quote schema
+names when needed in handwritten SQL. Use unqualified type and operator class
+names in the global, node and edge field definitions.
+
+Type comparison uses read-only queries and needs no temporary tables. PostgreSQL
+17 and later parse the modifier with `to_regtypemod`. On PostgreSQL 14–16 the
+migration role must be able to execute the type's registered modifier input
+function when the declaration includes modifiers. This also applies to array
+elements. A permission error stops comparison.
+
 ### Database-wide revisions
 
 Application tables normally belong to each branch. Some projects also maintain a
@@ -325,9 +344,10 @@ not verify data, permissions, indexes or column types.
    history once per database. Keep the owner's history and the project revision
    files in sync.
 2. Enable the branch and run `tsent upgrade`. Before applying any revision, Ent
-   verifies the listed IDs are reachable from the owner's installed heads and
-   checks the declared resources, even for an already current branch. Unknown
-   IDs or missing prerequisites stop the command.
+   requires each stored owner head and each manifest entry to match a complete
+   local revision ID. Prefixes and aliases are rejected. Ent then verifies the
+   listed revisions are reachable from those heads and checks required
+   resources, even for an already current branch.
 3. Alembic records the same revision graph in the branch. It skips both directions
    of listed revisions. A branch rollback cannot undo shared work. With a manifest,
    downgrade retains revision files and squash requires a reviewed replacement

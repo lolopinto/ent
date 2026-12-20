@@ -4,33 +4,18 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/lolopinto/ent/ent/config"
 	"github.com/lolopinto/ent/internal/devschema"
-	"github.com/lolopinto/ent/internal/schema/input"
+	"github.com/lolopinto/ent/internal/schema"
 )
 
-// An empty access method denotes a type, otherwise the name is an operator class.
-type extensionReference struct {
-	extension    *input.DBExtension
-	name, method string
-}
-
-func (s *dbSchema) qualifyExtension(extension, value, method string) string {
-	if extension == "" {
-		return value
-	}
-	declared := s.schema.DBExtension(extension)
+func (s *dbSchema) useExtension(ref *schema.ExtensionReference) string {
 	if s.references == nil {
-		s.references = make(map[extensionReference]bool)
+		s.references = make(map[schema.ExtensionReference]bool)
 	}
-	name := value
-	if i := strings.IndexAny(name, "(["); i >= 0 {
-		name = name[:i]
-	}
-	s.references[extensionReference{declared, strings.ToLower(name), method}] = true
-	return `"` + strings.ReplaceAll(declared.InstallSchema, `"`, `""`) + `".` + value
+	s.references[*ref] = true
+	return ref.QualifiedName()
 }
 
 // Validate before writing schema.py. An object with the right spelling in the
@@ -71,8 +56,8 @@ func (s *dbSchema) checkExtensionLocations() error {
 			return fmt.Errorf("extension %s installed in %q, expected installSchema %q. Align the installation before generating", ext.Name, actual, ext.InstallSchema)
 		}
 		for ref := range s.references {
-			if ref.extension == ext {
-				if err := ref.validate(db, oid); err != nil {
+			if ref.Extension == ext {
+				if err := validateExtensionReference(ref, db, oid); err != nil {
 					return err
 				}
 			}
@@ -81,7 +66,7 @@ func (s *dbSchema) checkExtensionLocations() error {
 	return nil
 }
 
-func (ref extensionReference) validate(db *sql.DB, oid int64) error {
+func validateExtensionReference(ref schema.ExtensionReference, db *sql.DB, oid int64) error {
 	var owned bool
 	err := db.QueryRow(`SELECT EXISTS (
         SELECT FROM pg_catalog.pg_depend d
@@ -100,16 +85,16 @@ func (ref extensionReference) validate(db *sql.DB, oid int64) error {
                   AND o.opcname = $3 AND o.opcnamespace = n.oid
             ))
           )
-    )`, oid, ref.extension.InstallSchema, ref.name, ref.method).Scan(&owned)
+    )`, oid, ref.Extension.InstallSchema, ref.Name, ref.Method).Scan(&owned)
 	if err != nil {
 		return err
 	}
 	if !owned {
 		kind := "type"
-		if ref.method != "" {
-			kind = ref.method + " operator class"
+		if ref.Method != "" {
+			kind = ref.Method + " operator class"
 		}
-		return fmt.Errorf("extension %s does not own %s %s.%s", ref.extension.Name, kind, ref.extension.InstallSchema, ref.name)
+		return fmt.Errorf("extension %s does not own %s %s.%s", ref.Extension.Name, kind, ref.Extension.InstallSchema, ref.Name)
 	}
 	return nil
 }
