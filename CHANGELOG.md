@@ -17,7 +17,7 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 ### Changed
 
 - **Breaking for PostgreSQL extensions** — remove `runtimeSchemas` and declare `installSchema` for generated extension types and operator classes. Upgrade runtime, companion packages and migration tools together. Regenerate with `tsent codegen --write-all` and review the diff. See the [upgrade guide](docs/docs/advanced-topics/configuration.md#upgrading-existing-postgresql-projects) (#2066).
-- **Breaking for dev schemas** — provision shared extensions at database scope. Branch migrations validate installations and ignore `includePublic`. Reserve `public` for database setup and disable dev schemas for offline migration ranges (#2066).
+- **Breaking for dev schemas** — provision shared extensions at database scope. Branch migrations validate installations and ignore `includePublic`. Branch downgrades retain revision files. Reserve `public` for database setup and disable dev schemas for squash, revision editing and offline migration ranges (#2066).
 - Release `tsent` v0.3.12 and `auto_schema` 0.0.44 for format 2 PostgreSQL snapshots. Existing snapshots can refresh without an application migration (#2063).
 - PostgreSQL `schema.sql` now preserves installed versions unless explicitly pinned and uses the replay server's defaults and dependencies for unpinned installs. Pin the version when generating seed changes from an Ent-managed extension's tables (#2062).
 - Release `@snowtop/ent` 0.2.17 with custom-query privacy fixes, safer JSON member handling, redacted diagnostics and patched file discovery dependencies (#2061).
@@ -32,6 +32,8 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 ### Fixed
 
 - PostgreSQL actions preserve JSON and struct values on Bun SQL, including JSONB upserts. Connections honor explicit URL targets, dev schema isolation and session timeouts (#2067).
+- Preserve Ent-managed extension provisioning in squashed PostgreSQL history. Reject partial or unknown canonical revision IDs before branch replay (#2066).
+- Compare extension types using PostgreSQL's type identity and modifiers, including alternate spellings and vector dimensions. Validate extension declarations for derived and extra edge fields before generating SQL (#2066).
 - Keep PostgreSQL migration history and unqualified DDL in the branch schema. Exclude Ent's registry from comparisons and resolve legacy structured extension types and index classes during online branch replay (#2066).
 - Preserve tenant connection settings on Node and Bun. Qualify PostGIS functions and pgvector casts and operators without changing the application's search path (#2066).
 - Update file discovery to use patched versions of `glob` and `minimatch`, and refresh the RSVP frontend and documentation dependencies to address security advisories (#2060).

@@ -866,3 +866,43 @@ func TestGlobalEnumUsedInStruct(t *testing.T) {
 
 	assert.Equal(t, schema.GetGlobalEnums()["DayOfWeek"], schema.Enums["DayOfWeek"])
 }
+
+func TestExtensionBackedEdgeFields(t *testing.T) {
+	withPostgresDialect(t)
+	for _, derived := range []bool{false, true} {
+		feature := &input.Field{Name: "feature", Type: &input.FieldType{DBType: input.String, Type: "Feature", GraphQLType: "Feature", PostgresType: "VECTOR(6)", DBExtension: "vector"}}
+		extra := feature
+		if derived {
+			extra = &input.Field{Name: "source", Type: &input.FieldType{DBType: input.String}, DerivedFields: []*input.Field{feature}}
+		}
+		gs := &input.GlobalSchema{ExtraEdgeFields: []*input.Field{extra}}
+		model := &input.Schema{GlobalSchema: gs, Nodes: map[string]*input.Node{"User": {
+			Fields: []*input.Field{{Name: "id", Type: &input.FieldType{DBType: input.UUID}, PrimaryKey: true}},
+		}}}
+		_, err := parseFromInputSchema(model, base.TypeScript)
+		require.ErrorContains(t, err, "requires db extension vector to be declared")
+		gs.DBExtensions = []*input.DBExtension{{Name: "vector"}}
+		_, err = parseFromInputSchema(model, base.TypeScript)
+		require.ErrorContains(t, err, "requires installSchema")
+		gs.DBExtensions[0].InstallSchema = "Shared Addons"
+		feature.Type.PostgresType = "public.vector(6)"
+		_, err = parseFromInputSchema(model, base.TypeScript)
+		require.ErrorContains(t, err, "unqualified extension type")
+		feature.Type.PostgresType = "VECTOR(6)"
+		gs.EdgeIndices = []*input.Index{{Name: "edge_idx", IndexType: "hnsw", Columns: []string{"feature"}, Ops: map[string]string{"feature": "VECTOR_L2_OPS"}, DBExtension: "vector"}}
+		parsed, err := parseFromInputSchema(model, base.TypeScript)
+		require.NoError(t, err)
+		ref := parsed.OperatorClass(gs.EdgeIndices[0], "feature")
+		require.NotNil(t, ref)
+		require.Equal(t, "hnsw", ref.Method)
+		require.Equal(t, `"Shared Addons".vector_l2_ops`, ref.QualifiedName())
+		var found bool
+		for _, f := range parsed.ExtraEdgeFields() {
+			if f.FieldName == "feature" {
+				found = true
+				require.Equal(t, `"Shared Addons".vector(6)`, parsed.ExtensionType(f).QualifiedName())
+			}
+		}
+		require.True(t, found)
+	}
+}
