@@ -95,7 +95,7 @@ test.each([false, true])(
           visible: includePublic,
           app: "ent_test",
           timeout: "2500ms",
-          ...(driver === "pg" ? { lock_timeout: "1s" } : {}),
+          lock_timeout: "1s",
         });
       }
     } finally {
@@ -133,7 +133,6 @@ describe("production search path", () => {
         // Importing pgvector registers this default without explicit config.
         registerExtensionRuntime({
           name: "vector",
-          runtimeSchemas: ["public"],
         });
       }
       const url = databaseURL();
@@ -159,7 +158,7 @@ describe("production search path", () => {
         devSchema: { enabled: true, schemaName: "ent_feature" },
         extensions:
           extensions === "configured"
-            ? [{ name: "hstore", runtimeSchemas: ["public"] }]
+            ? [{ name: "hstore", installSchema: "shared extensions" }]
             : [],
       });
       const db = DB.getInstance();
@@ -180,7 +179,7 @@ describe("production search path", () => {
   );
 
   test.each([
-    [undefined, '"shared extensions",public'],
+    [undefined, "tenant_a, public"],
     ["--search_path=tenant_a", "tenant_a"],
   ])("extension defaults with pool options %s", async (options, expected) => {
     const url = databaseURL();
@@ -194,7 +193,6 @@ describe("production search path", () => {
         {
           name: "hstore",
           installSchema: "shared extensions",
-          runtimeSchemas: ['"shared extensions"'],
         },
       ],
     });

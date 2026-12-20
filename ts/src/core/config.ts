@@ -40,7 +40,6 @@ export interface RuntimeDBExtension {
   provisionedBy?: "ent" | "external";
   version?: string;
   installSchema?: string;
-  runtimeSchemas?: string[];
   dropCascade?: boolean;
 }
 

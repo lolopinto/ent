@@ -447,6 +447,7 @@ type dbSchema struct {
 	tableMap       map[string]*dbTable
 	cfg            codegenapi.Config
 	before         *dbFileInfo
+	references     map[extensionReference]bool
 }
 
 func (s *dbSchema) validateConstraintName(tableName string, constraint dbConstraint) error {
@@ -573,7 +574,7 @@ func (s *dbSchema) processConstraints(nodeData *schema.NodeData, columns []*dbCo
 			indexType:    index.IndexType,
 			concurrently: index.Concurrently,
 			where:        index.Where,
-			ops:          getIndexOps(index.Columns, cols, index.Ops),
+			ops:          s.getIndexOps(index, cols),
 			indexParams:  index.IndexParams,
 		}
 		if index.IndexType == "" {
@@ -603,13 +604,13 @@ func (s *dbSchema) addTable(table *dbTable) {
 	s.tableMap[table.TableName] = table
 }
 
-// this processes the schema and writes the schema.py file but doesn't
-// acutally make any changes to the db yet
 func (s *dbSchema) processSchema(cfg *codegen.Config) error {
 	if err := s.generateShemaTables(); err != nil {
 		return err
 	}
-
+	if err := s.checkExtensionLocations(); err != nil {
+		return err
+	}
 	return s.writeSchemaFile(cfg)
 }
 
@@ -743,53 +744,6 @@ func checkDBFilesInfo(cfg *codegen.Config) *dbFileInfo {
 	}
 }
 
-// A qualified reference to an already-installed extension can update both
-// generated files without a revision. Match only the changed column prefixes
-// reported by field comparison and keep checking the rest of each line.
-func onlyExtensionQualifiersChanged(processor *codegen.Processor, before, after string, python bool) bool {
-	type prefixChange struct{ old, new string }
-	var prefixes []prefixChange
-	for _, changes := range processor.ChangeMap {
-		for _, change := range changes {
-			q, ok := change.ExtraInfo.(field.ExtensionTypeQualification)
-			if !ok {
-				continue
-			}
-			if python {
-				format := "    sa.Column(%q, auto_schema.schema_item.CustomSQLAlchemyType(%q)"
-				prefixes = append(prefixes, prefixChange{
-					fmt.Sprintf(format, q.Column, q.Before), fmt.Sprintf(format, q.Column, q.After),
-				})
-			} else {
-				for _, name := range []string{q.Column, `"` + strings.ReplaceAll(q.Column, `"`, `""`) + `"`} {
-					prefix := "    " + name + " "
-					prefixes = append(prefixes, prefixChange{prefix + q.Before, prefix + q.After})
-				}
-			}
-		}
-	}
-	if len(prefixes) == 0 {
-		return false
-	}
-	oldLines, newLines := strings.Split(before, "\n"), strings.Split(after, "\n")
-	if len(oldLines) != len(newLines) {
-		return false
-	}
-lines:
-	for i, line := range oldLines {
-		if line == newLines[i] {
-			continue
-		}
-		for _, prefix := range prefixes {
-			if rest, ok := strings.CutPrefix(line, prefix.old); ok && prefix.new+rest == newLines[i] {
-				continue lines
-			}
-		}
-		return false
-	}
-	return true
-}
-
 func compareDbFilesInfo(processor *codegen.Processor, before, after *dbFileInfo) error {
 	// TODO we need a different way to handle this
 	if processor.Config.WriteAllFiles() {
@@ -809,8 +763,7 @@ func compareDbFilesInfo(processor *codegen.Processor, before, after *dbFileInfo)
 	// time is not enough. we need to check the contents of the files
 	// should this be a prompt????
 	if after.schemaPy.exists && before.schemaPy.exists &&
-		string(before.schemaPy.contents) != string(after.schemaPy.contents) &&
-		!onlyExtensionQualifiersChanged(processor, string(before.schemaPy.contents), string(after.schemaPy.contents), true) {
+		string(before.schemaPy.contents) != string(after.schemaPy.contents) {
 		return fmt.Errorf("schema.py changed when no version files changed. there's an ent db error. you should file a bug report about what you were trying to do. it's probably unsupported")
 	}
 
@@ -819,9 +772,6 @@ func compareDbFilesInfo(processor *codegen.Processor, before, after *dbFileInfo)
 		// format. Keep rejecting same-format drift, unknown versions and downgrades.
 		const prefix = "-- ent schema snapshot format: "
 		oldSQL, newSQL := string(before.schemaSql.contents), string(after.schemaSql.contents)
-		if onlyExtensionQualifiersChanged(processor, oldSQL, newSQL, false) {
-			return nil
-		}
 		hasFormat := func(sql, version string) bool {
 			line, _, ok := strings.Cut(sql, "\n")
 			return ok && strings.TrimSuffix(line, "\r") == prefix+version
@@ -1077,24 +1027,12 @@ func getPythonNullableString(val string) string {
 	return strconv.Quote(val)
 }
 
-func getPythonStringList(values []string) string {
-	if len(values) == 0 {
-		return "[]"
-	}
-	var parts []string
-	for _, value := range values {
-		parts = append(parts, strconv.Quote(value))
-	}
-	return fmt.Sprintf("[%s]", strings.Join(parts, ", "))
-}
-
 func getDBExtensionLine(extension *input.DBExtension) string {
 	kvPairs := []string{
 		getKVPair("name", strconv.Quote(extension.Name)),
 		getKVPair("provisioned_by", strconv.Quote(extension.ProvisionedBy)),
 		getKVPair("version", getPythonNullableString(extension.Version)),
 		getKVPair("install_schema", getPythonNullableString(extension.InstallSchema)),
-		getKVPair("runtime_schemas", getPythonStringList(extension.RuntimeSchemas)),
 		getKVPair("drop_cascade", getPythonBool(extension.DropCascade)),
 	}
 	return getKVDict(kvPairs)
@@ -1182,7 +1120,8 @@ func getInterfaceMapDict(m map[string]interface{}) string {
 	return getKVDict(kvPairs)
 }
 
-func getIndexOps(columnNames []string, cols []*dbColumn, ops map[string]string) map[string]string {
+func (s *dbSchema) getIndexOps(index *input.Index, cols []*dbColumn) map[string]string {
+	columnNames, ops := index.Columns, index.Ops
 	if len(ops) == 0 {
 		return nil
 	}
@@ -1195,8 +1134,13 @@ func getIndexOps(columnNames []string, cols []*dbColumn, ops map[string]string) 
 		}
 	}
 
+	method := strings.ToLower(string(index.IndexType))
+	if method == "" {
+		method = "btree"
+	}
 	ret := make(map[string]string)
 	for key, value := range ops {
+		value = s.qualifyExtension(index.DBExtension, value, method)
 		if col, ok := colMap[key]; ok {
 			ret[col] = value
 		} else {
@@ -1389,7 +1333,7 @@ func (s *dbSchema) addEdgeIndices(tableName string, columns []*dbColumn, constra
 			indexType:    index.IndexType,
 			concurrently: index.Concurrently,
 			where:        index.Where,
-			ops:          getIndexOps(index.Columns, cols, index.Ops),
+			ops:          s.getIndexOps(index, cols),
 			indexParams:  index.IndexParams,
 		}
 		if index.FullText != nil {
@@ -1405,6 +1349,10 @@ func (s *dbSchema) getColumnInfoForField(f *field.Field, nodeData *schema.NodeDa
 
 func (s *dbSchema) getColumnInfoForFieldWithTable(f *field.Field, tableName string, constraints *[]dbConstraint) *dbColumn {
 	dbType := f.GetDbTypeForField()
+	if typ := f.GetPostgresType(); typ != "" && f.GetDBExtension() != "" {
+		qualified := s.qualifyExtension(f.GetDBExtension(), typ, "")
+		dbType = fmt.Sprintf("auto_schema.schema_item.CustomSQLAlchemyType(%s)", strconv.Quote(qualified))
+	}
 	var extraParts []string
 	if f.Nullable() {
 		extraParts = append(extraParts, "nullable=True")

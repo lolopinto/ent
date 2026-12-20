@@ -1,6 +1,5 @@
 import { types as pgTypes, type Pool } from "pg";
 import {
-  buildExtensionSearchPath,
   clearExtensionRuntimes,
   initializeExtensions,
   registerExtensionRuntime,
@@ -21,109 +20,25 @@ describe("extension config resolution", () => {
         {
           name: "postgis",
           provisionedBy: "external",
-          runtimeSchemas: ["public"],
         },
       ]),
     ).toEqual([
       {
         name: "postgis",
         provisionedBy: "external",
-        runtimeSchemas: ["public"],
         dropCascade: false,
       },
       {
         name: "vector",
         provisionedBy: "ent",
-        runtimeSchemas: [],
         dropCascade: false,
       },
     ]);
   });
-});
 
-describe("extension search path", () => {
-  afterEach(() => {
-    clearExtensionRuntimes();
-  });
-
-  test("only explicit public fallback extends the dev search path", () => {
-    registerExtensionRuntime({
-      name: "postgis",
-      runtimeSchemas: ["public"],
-    });
-
-    expect(
-      buildExtensionSearchPath(
-        {
-          enabled: true,
-          schemaName: "ent_dev_feature",
-          includePublic: true,
-        },
-        [
-          {
-            name: "vector",
-            runtimeSchemas: ["extensions"],
-          },
-        ],
-      ),
-    ).toBe("ent_dev_feature,public");
-  });
-
-  test("imports and public-only defaults leave the server path untouched", () => {
-    registerExtensionRuntime({ name: "vector", runtimeSchemas: ["public"] });
-    registerExtensionRuntime({ name: "custom", runtimeSchemas: ["addons"] });
-    expect(buildExtensionSearchPath({ enabled: false }, [])).toBeUndefined();
-    expect(
-      buildExtensionSearchPath({ enabled: false }, [
-        { name: "vector", runtimeSchemas: ["public"] },
-      ]),
-    ).toBeUndefined();
-  });
-
-  test("outside dev schemas, keep explicitly configured non-public schemas", () => {
-    registerExtensionRuntime({ name: "postgis", runtimeSchemas: ["public"] });
-    expect(
-      buildExtensionSearchPath({ enabled: false }, [
-        { name: "vector", runtimeSchemas: ["extensions"] },
-      ]),
-    ).toBe("extensions,public");
-  });
-
-  test("missing dev schema name cannot fall back to extension defaults", () => {
-    expect(() =>
-      buildExtensionSearchPath({ enabled: true }, [
-        { name: "vector", runtimeSchemas: ["public"] },
-      ]),
-    ).toThrow("resolved schema name");
-  });
-
-  test("returns undefined when nothing contributes to search path", () => {
-    expect(
-      buildExtensionSearchPath(
-        {
-          enabled: false,
-        },
-        [],
-      ),
-    ).toBeUndefined();
-  });
-
-  test("registered defaults cannot add public to a strict dev schema", () => {
-    registerExtensionRuntime({
-      name: "postgis",
-      runtimeSchemas: ["public"],
-    });
-
-    expect(
-      buildExtensionSearchPath(
-        {
-          enabled: true,
-          schemaName: "ent_dev_feature",
-          includePublic: false,
-        },
-        [],
-      ),
-    ).toBe("ent_dev_feature");
+  test("rejects runtimeSchemas extension path configuration", () => {
+    const legacy = { name: "example", runtimeSchemas: ["addons"] };
+    expect(() => resolveExtensions([legacy])).toThrow("runtimeSchemas");
   });
 });
 
@@ -149,7 +64,6 @@ describe("extension initialization", () => {
 
     registerExtensionRuntime({
       name: "postgis",
-      runtimeSchemas: ["public"],
       validate,
       types: [
         {
@@ -164,7 +78,6 @@ describe("extension initialization", () => {
     });
     registerExtensionRuntime({
       name: "vector",
-      runtimeSchemas: ["public"],
       types: [
         {
           name: "vector",
@@ -203,7 +116,6 @@ describe("extension initialization", () => {
       {
         name: "postgis",
         version: "3.4.0",
-        runtimeSchemas: ["public"],
       },
       {
         name: "vector",
@@ -218,8 +130,8 @@ describe("extension initialization", () => {
     );
     expect(pool.query).toHaveBeenNthCalledWith(
       2,
-      expect.stringContaining("FROM pg_type"),
-      [["geometry", "geography", "vector"]],
+      expect.stringContaining("FROM pg_catalog.pg_type"),
+      [["geometry", "geography", "vector"], ["postgis", "postgis", "vector"]],
     );
     expect(validate).toHaveBeenCalledWith(
       {
@@ -231,7 +143,6 @@ describe("extension initialization", () => {
         name: "postgis",
         provisionedBy: "ent",
         version: "3.4.0",
-        runtimeSchemas: ["public"],
         dropCascade: false,
       },
     );

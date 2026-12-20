@@ -29,7 +29,7 @@ class MigrateOpInterface(MigrateOperation, metaclass=abc.ABCMeta):
         pass
 
 
-def _normalize_db_extension(extension: dict[str, Any]) -> dict[str, Any]:
+def normalize_db_extension(extension: dict[str, Any]) -> dict[str, Any]:
     provisioned_by = extension.get("provisioned_by")
     if provisioned_by not in ("ent", "external", None):
         raise ValueError(
@@ -40,7 +40,6 @@ def _normalize_db_extension(extension: dict[str, Any]) -> dict[str, Any]:
         "provisioned_by": provisioned_by or "ent",
         "version": extension.get("version"),
         "install_schema": extension.get("install_schema"),
-        "runtime_schemas": list(extension.get("runtime_schemas") or []),
         "drop_cascade": extension.get("drop_cascade", False),
     }
 
@@ -51,7 +50,7 @@ class CreateExtensionOp(MigrateOpInterface):
     """Create a database extension."""
 
     def __init__(self, extension: dict[str, Any]):
-        self.extension = _normalize_db_extension(extension)
+        self.extension = normalize_db_extension(extension)
 
     @classmethod
     def create_db_extension(cls, operations, extension, **kw):
@@ -84,7 +83,7 @@ class DropExtensionOp(MigrateOpInterface):
     """Drop a database extension."""
 
     def __init__(self, extension: dict[str, Any]):
-        self.extension = _normalize_db_extension(extension)
+        self.extension = normalize_db_extension(extension)
 
     @classmethod
     def drop_db_extension(cls, operations, extension, **kw):

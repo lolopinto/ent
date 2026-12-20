@@ -1,6 +1,6 @@
 import "src/global_augment";
 import { DB, loadConfig } from "@snowtop/ent";
-import { PostGISExtension } from "@snowtop/ent-postgis";
+import globalSchema from "src/schema/global_schema";
 
 beforeAll(() => {
   const db = process.env.POSTGRES_TEST_DB;
@@ -17,7 +17,7 @@ beforeAll(() => {
       port: Number(process.env.POSTGRES_PORT || 54329),
       sslmode: "disable",
     },
-    extensions: [PostGISExtension()],
+    extensions: globalSchema.dbExtensions,
   });
 });
 

@@ -9,12 +9,12 @@ import type {
   RuntimeDevSchemaConfig,
   RuntimeMode,
 } from "./config";
-import { isDevSchemaEnabled, resolveDevSchema } from "./dev_schema";
 import {
-  buildExtensionSearchPath,
-  initializeExtensions,
-  resolveExtensions,
-} from "./extensions";
+  devSchemaSearchPath,
+  isDevSchemaEnabled,
+  resolveDevSchema,
+} from "./dev_schema";
+import { initializeExtensions, resolveExtensions } from "./extensions";
 
 export interface Database extends PoolConfig {
   database?: string;
@@ -52,7 +52,7 @@ interface BunSQLConfig {
   password?: string;
   max?: number;
   tls?: boolean | Record<string, any>;
-  connection?: { search_path: string } | { options: string };
+  connection?: { search_path?: string; options?: string };
 }
 
 interface BunSQLResult extends Array<QueryResultRow> {
@@ -281,7 +281,6 @@ function getBunSQLConstructor(): BunSQLConstructor {
 function withPgStartupOptions(
   config: PoolConfig,
   searchPath: string | undefined,
-  enforceDevSchema: boolean,
 ) {
   const options = [config.options];
   const url = config.connectionString;
@@ -304,16 +303,9 @@ function withPgStartupOptions(
     }
   }
   if (searchPath) {
-    // PostgreSQL applies -c settings in order. Extension paths are defaults,
-    // while an active dev schema must take precedence over application options.
-    // PostgreSQL splits startup options on whitespace even inside SQL quotes.
-    const escapedPath = searchPath.replace(/[\\\s]/g, "\\$&");
-    const path = `-c search_path=${escapedPath}`;
-    if (enforceDevSchema) {
-      options.push(path);
-    } else {
-      options.unshift(path);
-    }
+    // PostgreSQL applies -c settings in order. The sanitized dev name
+    // always takes precedence over pool and URL options.
+    options.push(`-c search_path=${searchPath}`);
   }
   return {
     ...config,
@@ -325,18 +317,16 @@ function withPgStartupOptions(
 function createBunSQLConfig(
   config: PoolConfig,
   searchPath: string | undefined,
-  enforceDevSchema: boolean,
 ): BunSQLConfig {
   const bunConfig: BunSQLConfig = {};
   if (searchPath || config.options) {
-    if (enforceDevSchema && searchPath) {
-      // This startup parameter also overrides a direct search_path in a Bun URL.
-      bunConfig.connection = { search_path: searchPath };
-    } else {
-      const merged = withPgStartupOptions(config, searchPath, false);
-      bunConfig.connection = { options: merged.options };
-      config = merged;
-    }
+    const merged = withPgStartupOptions(config, undefined);
+    bunConfig.connection = {
+      ...(merged.options ? { options: merged.options } : {}),
+      // A direct startup parameter also overrides a Bun URL search_path.
+      ...(searchPath ? { search_path: searchPath } : {}),
+    };
+    config = merged;
   }
   const cfg = config as Database;
 
@@ -472,10 +462,7 @@ export default class DB {
     const extensions = db.extensions || [];
 
     if (db.dialect === Dialect.Postgres) {
-      const searchPath = buildExtensionSearchPath(
-        resolvedDevSchema,
-        extensions,
-      );
+      const searchPath = devSchemaSearchPath(resolvedDevSchema);
       const postgresDriver = normalizePostgresDriver(db.postgresDriver);
       db.runtime = normalizeRuntimeMode(db.runtime);
       db.postgresDriver = postgresDriver;
@@ -485,7 +472,7 @@ export default class DB {
       if (postgresDriver === "bun") {
         const SQL = getBunSQLConstructor();
         const sql = new SQL(
-          createBunSQLConfig(db.config, searchPath, resolvedDevSchema.enabled),
+          createBunSQLConfig(db.config, searchPath),
         );
         const queryable = createBunQueryable(sql);
         const readyTasks: Promise<void>[] = [];
@@ -513,11 +500,7 @@ export default class DB {
         this.q = new BunPostgres(sql, ready);
       } else {
         if (searchPath || db.config.options) {
-          db.config = withPgStartupOptions(
-            db.config,
-            searchPath,
-            resolvedDevSchema.enabled,
-          );
+          db.config = withPgStartupOptions(db.config, searchPath);
         }
         const pool = new Pool(db.config);
         const readyTasks: Promise<void>[] = [];

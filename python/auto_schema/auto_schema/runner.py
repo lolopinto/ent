@@ -4,7 +4,6 @@ import json
 import os
 import asyncio
 import sys
-from contextlib import contextmanager
 from collections.abc import Mapping
 from alembic.operations import Operations
 from alembic.util.langhelpers import Dispatcher
@@ -54,7 +53,7 @@ def _normalize_generated_file_text(contents: str) -> str:
 class Runner(object):
     # Dev schema isolation contract (Postgres only):
     # - default include_public = False (strict isolation)
-    # - search_path set to dev schema only (public is opt-in)
+    # - search_path set to dev schema only (public fallback is runtime-only)
     # - alembic reflection limited to dev schema when enabled
     # - registry writes are best-effort; skipped for empty-db compares
     def __init__(
@@ -95,7 +94,7 @@ class Runner(object):
         self.cmd = command.Command(self.connection, self.schema_path)
         
     @classmethod   
-    def get_opts(cls):
+    def get_opts(cls, *, snapshot=False):
         # note that any change here also needs a comparable change in env.py
         # Dev schema compares use search_path with schema-less metadata. Setting
         # include_schemas would schema-qualify reflected tables and break matching.
@@ -108,6 +107,10 @@ class Runner(object):
                 "render_item": Runner.render_item,
                 "process_revision_directives": Runner.process_revision_directives,
             }
+        if config.schema_name and not snapshot:
+            opts["version_table_schema"] = config.schema_name
+        if config.dev_schema() and not snapshot:
+            opts["ent_dev_schema"] = config.dev_schema()
         return opts
 
     @staticmethod
@@ -132,31 +135,6 @@ class Runner(object):
     @staticmethod
     def _quote_ident(name: str) -> str:
         return '"' + name.replace('"', '""') + '"'
-
-    @classmethod
-    def get_extension_search_path_schemas(
-        cls, metadata: sa.MetaData | None
-    ) -> list[str]:
-        if metadata is None:
-            return []
-
-        extension_info = metadata.info.get("db_extensions", {})
-        extensions = extension_info.get("public", [])
-        schemas = []
-        seen = set()
-
-        for extension in extensions:
-            runtime_schemas = list(extension.get("runtime_schemas") or [])
-            if len(runtime_schemas) == 0 and extension.get("install_schema") is not None:
-                runtime_schemas = [extension["install_schema"]]
-
-            for schema in runtime_schemas:
-                if schema in seen:
-                    continue
-                seen.add(schema)
-                schemas.append(schema)
-
-        return schemas
 
     @classmethod
     def _resolve_schema_config(
@@ -203,54 +181,13 @@ class Runner(object):
         else:
             connection.execute(sa.text(f"CREATE SCHEMA IF NOT EXISTS {schema_ident}"))
 
-        search_path = cls._search_path_sql(
-            schema_name,
-            include_public=include_public,
-        )
-        connection.execute(sa.text(f"SET search_path TO {search_path}"))
-        if touch_registry:
+        # include_public is accepted for older callers. A missing branch table
+        # must never redirect migration DDL or DML to a public table.
+        connection.execute(sa.text(f"SET search_path TO {schema_ident}"))
+        if connection.scalar(sa.text("SELECT pg_catalog.current_schema()")) != schema_name:
+            raise ValueError(f'cannot select migration schema "{schema_name}"')
+        if touch_registry and schema_name != "public":
             cls._touch_registry(connection, schema_name)
-
-    @classmethod
-    def _search_path_sql(
-        cls,
-        schema_name: str,
-        include_public=False,
-    ) -> str:
-        # Match the runtime. Extension defaults must not override dev isolation.
-        path = cls._quote_ident(schema_name)
-        return f"{path}, public" if include_public and schema_name != "public" else path
-
-    @classmethod
-    @contextmanager
-    def dev_schema_compare_search_path(cls, connection):
-        if not config.schema_name:
-            yield
-            return
-
-        # Runtime may include public for application queries, but compare must
-        # see only the dev schema so public app tables cannot mask missing dev
-        # tables during autogenerate.
-        compare_search_path = cls._search_path_sql(
-            config.schema_name,
-            include_public=False,
-        )
-        runtime_search_path = cls._search_path_sql(
-            config.schema_name,
-            include_public=config.include_public,
-        )
-        connection.execute(sa.text(f"SET search_path TO {compare_search_path}"))
-        try:
-            yield
-        finally:
-            connection.execute(sa.text(f"SET search_path TO {runtime_search_path}"))
-
-    @classmethod
-    def is_autogenerate_context(cls, migration_context) -> bool:
-        revision_context = migration_context.opts.get("revision_context")
-        if revision_context is None:
-            return False
-        return bool(revision_context.command_args.get("autogenerate"))
 
     @classmethod
     def _touch_registry(cls, connection, schema_name):
@@ -337,9 +274,9 @@ class Runner(object):
     @classmethod
     def exclude_tables(cls):
         # prevent default POSTGIS tables from affecting this
-        base = "geography_columns,geometry_columns,raster_columns,raster_overviews,spatial_ref_sys"
+        base = "geography_columns,geometry_columns,raster_columns,raster_overviews,spatial_ref_sys,ent_dev_schema_registry"
         if config.schema_name:
-            return f"{base},alembic_version,ent_dev_schema_registry"
+            return f"{base},alembic_version"
         return base
 
     @classmethod
@@ -356,8 +293,9 @@ class Runner(object):
                 return True
 
             schema = metadata_column.table.schema
-            extension_schemas = cls.get_extension_search_path_schemas(
-                metadata_column.table.metadata
+            from .schema_item import resolve_extension_type
+            resolved = resolve_extension_type(
+                context.connection, metadata_column.table.metadata, metadata_type.type_name,
             )
             reflected_type = cls._get_reflected_postgres_column_type(
                 context.connection,
@@ -367,12 +305,8 @@ class Runner(object):
             )
             if reflected_type is None:
                 return True
-            return cls._normalize_postgres_type(
-                reflected_type,
-                extension_schemas=extension_schemas,
-            ) != cls._normalize_postgres_type(
-                metadata_type.type_name,
-                extension_schemas=extension_schemas,
+            return cls._normalize_postgres_type(reflected_type) != cls._normalize_postgres_type(
+                resolved.formatted if resolved else metadata_type.type_name
             )
 
         # going from VARCHAR to Text is accepted && makes sense and we should accept that change.
@@ -387,32 +321,15 @@ class Runner(object):
         return False
 
     @classmethod
-    def _normalize_postgres_type(
-        cls,
-        type_name: str,
-        extension_schemas: list[str] | None = None,
-    ) -> str:
-        normalized = " ".join(str(type_name).strip().lower().split())
-        for schema in extension_schemas or []:
-            schema = str(schema).strip().lower()
-            if not schema:
-                continue
-            quoted_schema = '"' + schema.replace('"', '""') + '".'
-            prefixes = (
-                f"{schema}.",
-                quoted_schema,
-            )
-            for prefix in prefixes:
-                if normalized.startswith(prefix):
-                    return normalized[len(prefix):]
-        return normalized
+    def _normalize_postgres_type(cls, type_name: str) -> str:
+        return " ".join(str(type_name).strip().lower().split())
 
     @classmethod
     def _get_reflected_postgres_column_type(cls, connection, table_name: str, column_name: str, schema: str | None):
         row = connection.execute(
             sa.text(
                 """
-                SELECT format_type(a.atttypid, a.atttypmod) AS type_name
+                SELECT pg_catalog.format_type(a.atttypid, a.atttypmod) AS type_name
                 FROM pg_catalog.pg_attribute AS a
                 JOIN pg_catalog.pg_class AS c ON c.oid = a.attrelid
                 JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
@@ -566,11 +483,10 @@ class Runner(object):
         return self.mc
 
     def compute_changes(self):
-        with Runner.dev_schema_compare_search_path(self.connection):
-            migrations = produce_migrations(
-                self._migration_context(),
-                config.metadata,
-            )
+        migrations = produce_migrations(
+            self._migration_context(),
+            config.metadata,
+        )
         return migrations.upgrade_ops.ops
 
     # sql used for debugging in tests
@@ -600,11 +516,10 @@ class Runner(object):
 
     def revision_message(self, diff=None):
         if diff is None:
-            with Runner.dev_schema_compare_search_path(self.connection):
-                migrations = produce_migrations(
-                    self._migration_context(),
-                    config.metadata,
-                )
+            migrations = produce_migrations(
+                self._migration_context(),
+                config.metadata,
+            )
             diff = migrations.upgrade_ops.ops
 
         d = Diff(diff, group_by_table=False)
@@ -666,6 +581,8 @@ class Runner(object):
         self.cmd.merge(revisions, message=message)
 
     def squash(self, squash, message=None, database=''):
+        if self.cmd.database_revisions_path.exists():
+            raise ValueError("squash requires a reviewed replacement for database_revisions.json")
         if squash == 'all':
             self.squash_all(message, database=database)
         else:
@@ -795,7 +712,8 @@ class Runner(object):
         # this is cleared after each upgrade
         temp_buffer = ClearableStringIO()
 
-        opts = Runner.get_opts()
+        # A snapshot describes a fresh database, independent of the source branch.
+        opts = Runner.get_opts(snapshot=True)
         opts['as_sql'] = True
         opts['output_buffer'] = temp_buffer
         mc = MigrationContext.configure(
@@ -933,8 +851,7 @@ class Runner(object):
             dialect_name=dialect,
             opts=opts,
         )
-        with Runner.dev_schema_compare_search_path(connection):
-            migrations = produce_migrations(mc, self.metadata)
+        migrations = produce_migrations(mc, self.metadata)
         return (migrations, connection, dialect, mc)
                     
     # doesn't invoke env.py. completely different flow
@@ -948,7 +865,8 @@ class Runner(object):
             buffer.write("-- ent schema snapshot format: 2\n")
 
         # use different migrations context with as_sql so that we don't have issues
-        opts = Runner.get_opts()
+        # A snapshot describes a fresh database, independent of the source branch.
+        opts = Runner.get_opts(snapshot=True)
         opts['as_sql'] = True
         opts['output_buffer'] = buffer
         mc2 = MigrationContext.configure(

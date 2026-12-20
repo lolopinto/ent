@@ -1,4 +1,4 @@
-import { buildQueryData, type DB } from "@snowtop/ent";
+import { buildQueryData, DB } from "@snowtop/ent";
 import {
   HNSWIndex,
   IVFFlatIndex,
@@ -22,7 +22,6 @@ describe("ent-pgvector", () => {
     expect(PgVectorExtension()).toEqual({
       name: "vector",
       provisionedBy: "ent",
-      runtimeSchemas: ["public"],
       dropCascade: false,
     });
   });
@@ -56,7 +55,7 @@ describe("ent-pgvector", () => {
     });
 
     expect(queryData.query).toBe(
-      "SELECT nc.id, nc.embedding <=> $1::vector AS distance, 1 - (nc.embedding <=> $2::vector) AS similarity FROM note_chunks AS nc WHERE nc.embedding <=> $3::vector < $4 ORDER BY nc.embedding <=> $5::vector ASC LIMIT 5",
+      "SELECT nc.id, nc.embedding OPERATOR(\"public\".<=>) $1::\"public\".vector AS distance, 1 - (nc.embedding OPERATOR(\"public\".<=>) $2::\"public\".vector) AS similarity FROM note_chunks AS nc WHERE nc.embedding OPERATOR(\"public\".<=>) $3::\"public\".vector < $4 ORDER BY nc.embedding OPERATOR(\"public\".<=>) $5::\"public\".vector ASC LIMIT 5",
     );
     expect(queryData.values).toEqual([
       "[0.1,0.2,0.3]",
@@ -65,6 +64,20 @@ describe("ent-pgvector", () => {
       0.45,
       "[0.1,0.2,0.3]",
     ]);
+  });
+
+  test("uses the configured installation for all query references", () => {
+    const previous = DB.instance;
+    try {
+      DB.instance = {
+        db: { extensions: [PgVectorExtension({ installSchema: "addons" })] },
+      } as DB;
+      const distance = 'v OPERATOR("addons".<->) $1::"addons".vector';
+      expect(l2Distance("v", [1]).clause(1)).toBe(distance);
+      expect(withinDistance("v", [1], 2).clause(1)).toBe(distance + " < $2");
+    } finally {
+      DB.instance = previous;
+    }
   });
 
   test("resolves pgvector per database and retries missing installations", async () => {
@@ -82,13 +95,11 @@ describe("ent-pgvector", () => {
     expect(query).toHaveBeenCalledTimes(3);
   });
 
-  test("qualifies the type, operators and index classes with one identifier", () => {
+  test("qualifies query operators and casts while keeping schema inputs portable", () => {
     const schema = 'Shared "Vectors"';
     const prefix = '"Shared ""Vectors""".';
     const options = { schema };
-    expect(VectorType({ dimensions: 6, schema }).type.postgresType).toBe(
-      `${prefix}vector(6)`,
-    );
+    expect(VectorType({ dimensions: 6 }).type.postgresType).toBe("vector(6)");
     for (const [build, op] of [
       [l2Distance, "<->"],
       [l1Distance, "<+>"],
@@ -105,15 +116,8 @@ describe("ent-pgvector", () => {
     expect(maxInnerProduct("v", [1], options).clause(1)).toBe(
       `(v OPERATOR(${prefix}<#>) $1::${prefix}vector) * -1`,
     );
-    const index = { schema, column: "v", name: "vec_idx" };
-    expect(HNSWIndex(index).ops?.v).toBe(`${prefix}vector_cosine_ops`);
-    expect(IVFFlatIndex({ ...index, lists: 1 }).ops?.v).toBe(
-      `${prefix}vector_cosine_ops`,
-    );
-    expect(() => VectorType({ dimensions: 1, schema: "" })).toThrow("schema");
-    expect(() => VectorType({ dimensions: 1, schema: "a\0b" })).toThrow(
-      "schema",
-    );
+    expect(() => l2Distance("v", [1], { schema: "" })).toThrow("schema");
+    expect(() => l2Distance("v", [1], { schema: "a\0b" })).toThrow("schema");
   });
 
   test("qualifies nearest-neighbor fields, thresholds and ordering", () => {
@@ -187,7 +191,6 @@ describe("ent-pgvector", () => {
   test("runtime handler exposes the core parser registration contract", () => {
     expect(pgvectorRuntimeHandler).toEqual({
       name: "vector",
-      runtimeSchemas: ["public"],
       types: [
         {
           name: "vector",

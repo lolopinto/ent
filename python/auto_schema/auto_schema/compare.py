@@ -21,24 +21,9 @@ from auto_schema.postgresql_parser import column_name_at_position, type_name_at_
 from auto_schema.schema_item import CustomSQLAlchemyType, FullTextIndex, resolve_extension_type
 
 from . import ops
+from .ops import normalize_db_extension as _normalize_db_extension
 from . import migration_ordering
 from . import postgresql_dependencies
-
-
-def _normalize_db_extension(extension: dict[str, Any]) -> dict[str, Any]:
-    provisioned_by = extension.get("provisioned_by")
-    if provisioned_by not in ("ent", "external", None):
-        raise ValueError(
-            f"invalid provisioned_by {provisioned_by} for db extension {extension['name']}"
-        )
-    return {
-        "name": extension["name"],
-        "provisioned_by": provisioned_by or "ent",
-        "version": extension.get("version"),
-        "install_schema": extension.get("install_schema"),
-        "runtime_schemas": list(extension.get("runtime_schemas") or []),
-        "drop_cascade": extension.get("drop_cascade", False),
-    }
 
 
 def _is_ent_provisioned(extension: dict[str, Any]) -> bool:
@@ -53,8 +38,8 @@ def _get_metadata_extensions(autogen_context: AutogenContext) -> list[dict[str, 
     return [_normalize_db_extension(extension) for extension in extensions]
 
 
-def _get_db_extensions(autogen_context: AutogenContext) -> dict[str, dict[str, Any]]:
-    rows = autogen_context.connection.execute(
+def _get_db_extensions(connection) -> dict[str, dict[str, Any]]:
+    rows = connection.execute(
         sa.text(
             """
             SELECT
@@ -178,14 +163,35 @@ def _plan_extension_ops(autogen_context):
     if dialect != "postgresql":
         raise ValueError("db extensions are only supported for postgres")
 
-    db_extensions = _get_db_extensions(autogen_context)
+    db_extensions = _get_db_extensions(autogen_context.connection)
     if autogen_context.opts.get("ent_schema_sql"):
         return _plan_snapshot_extension_ops(
             autogen_context.connection, metadata_extensions, db_extensions
         )
+    if schema := autogen_context.opts.get("ent_dev_schema"):
+        validate_shared_extensions(metadata_extensions, db_extensions, schema)
+        return []
     return _get_extension_ops(
         metadata_extensions, {name.lower(): ext for name, ext in db_extensions.items()},
     )
+
+
+def validate_shared_extensions(extensions, installed, schema):
+    # The database owner may manage the extension through Ent. From a
+    # branch's point of view every such installation is external.
+    for extension in extensions:
+        name = extension["name"]
+        actual = _snapshot_extension_name(name, installed)
+        if actual is None:
+            raise ValueError(
+                f'db extension "{name}" is not installed. Provision it at database scope before upgrading a branch'
+            )
+        if installed[actual]["install_schema"] == schema:
+            raise ValueError(f'db extension "{name}" cannot belong to dev schema "{schema}"')
+        _get_extension_ops(
+            [dict(extension, provisioned_by="external")],
+            {name.lower(): installed[actual]},
+        )
 
 
 def _snapshot_extension_name(declared, names):

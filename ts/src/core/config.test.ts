@@ -285,7 +285,7 @@ postgresDriver: jdbc
         },
         {
           name: "postgis",
-          runtimeSchemas: ["public"],
+          installSchema: "public",
         },
       ],
     });
@@ -294,13 +294,12 @@ postgresDriver: jdbc
       {
         name: "postgis",
         provisionedBy: "ent",
-        runtimeSchemas: ["public"],
+        installSchema: "public",
         dropCascade: false,
       },
       {
         name: "vector",
         provisionedBy: "ent",
-        runtimeSchemas: [],
         dropCascade: false,
       },
     ]);
@@ -319,11 +318,11 @@ postgresDriver: jdbc
       extensions: [
         {
           name: "postgis",
-          runtimeSchemas: ["public"],
+          installSchema: "public",
         },
         {
           name: "vector",
-          runtimeSchemas: ["extensions"],
+          installSchema: "extensions",
         },
       ],
     });

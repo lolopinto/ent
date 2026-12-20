@@ -9,8 +9,14 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 
 ## [Unreleased]
 
+### Added
+
+- PostgreSQL projects can mark database-wide revisions in `database_revisions.json`. Branches verify the owner's history and optional shared tables and columns before skipping those revisions in both directions (#2066).
+
 ### Changed
 
+- **Breaking for PostgreSQL extensions** — remove `runtimeSchemas` and declare `installSchema` for generated extension types and operator classes. Upgrade runtime, companion packages and migration tools together. Regenerate with `tsent codegen --write-all` and review the diff. See the [upgrade guide](docs/docs/advanced-topics/configuration.md#upgrading-existing-postgresql-projects) (#2066).
+- **Breaking for dev schemas** — provision shared extensions at database scope. Branch migrations validate installations and ignore `includePublic`. Reserve `public` for database setup and disable dev schemas for offline migration ranges (#2066).
 - Release `tsent` v0.3.12 and `auto_schema` 0.0.44 for format 2 PostgreSQL snapshots. Existing snapshots can refresh without an application migration (#2063).
 - PostgreSQL `schema.sql` now preserves installed versions unless explicitly pinned and uses the replay server's defaults and dependencies for unpinned installs. Pin the version when generating seed changes from an Ent-managed extension's tables (#2062).
 - Release `@snowtop/ent` 0.2.17 with custom-query privacy fixes, safer JSON member handling, redacted diagnostics and patched file discovery dependencies (#2061).
@@ -21,19 +27,17 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 - escape JSON member names in query helpers; interpret `$`-prefixed SQLite member names literally instead of as paths (#2053).
 - release `auto_schema` 0.0.42 with Mako 1.4.3 to address template path traversal; update example images to Docker v0.3.14 (#2048).
 - redact cache-hit keys and missing-row lookup values, retaining opaque lookup identifiers for diagnostics; metrics cache-hit keys are opaque process-local identities, while batch metrics provide stable structural loader names and optional process-local loader IDs. Dynamic clauses need an explicit instanceKey to correlate configurations across loader instances (#2054).
-- PostgreSQL dev schemas now ignore all extension `runtimeSchemas`. Set `includePublic: true` to allow fallback to `public`. Qualify extension types and functions in other schemas (#2066).
 
 ### Fixed
 
+- Keep PostgreSQL migration history and unqualified DDL in the branch schema. Exclude Ent's registry from comparisons and resolve legacy structured extension types and index classes during online branch replay (#2066).
+- Preserve tenant connection settings on Node and Bun. Qualify PostGIS functions and pgvector casts and operators without changing the application's search path (#2066).
 - Update file discovery to use patched versions of `glob` and `minimatch`, and refresh the RSVP frontend and documentation dependencies to address security advisories (#2060).
 - Preserve Ent-managed PostgreSQL extensions and external seed baselines in `schema.sql`. Reject unverifiable dependencies and incompatible preinstalled extensions, and support the snapshot-format transition during incremental codegen. Keep CLI snapshot stdout replayable and return a nonzero status on failure (#2057).
 - update example CSV parsers, the RSVP frontend, and documentation dependencies to patched releases; preserve CSV uploads with quoted fields and empty records (#2048).
 - enforce custom-query privacy for rows and counts (#2049).
 - update the YAML parser and compatible transitive dependencies to address security advisories (#2047).
 - bind entity IDs as parameters in Go UPDATE statements (#2052).
-- Preserve PostgreSQL database, role, URL and pool search paths on Node and Bun when extension packages are imported or use their public-only defaults (#2066).
-- Support schema-qualified pgvector fields, indexes and distance queries. Online dev-schema migrations resolve declared extension types without adding shared schemas to the search path (#2066).
-- Apply the PostgreSQL dev-schema search path on every Bun SQL connection and preserve it when a node-postgres URL supplies `options`. Bun now honors the database in the URL even when `PGDATABASE` is set (#2066).
 
 ### Planned removals in 0.3.0
 

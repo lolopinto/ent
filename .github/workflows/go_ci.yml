@@ -9,6 +9,8 @@ on:
       - 'internal/**.tmpl'
       - 'testdata/codegen_matrix/**'
       - 'ts/src/**'
+      - 'ts/packages/ent-postgis/**'
+      - 'ts/packages/ent-pgvector/**'
       - .github/workflows/go_ci.yml
 
 
@@ -108,8 +110,10 @@ jobs:
         POSTGRES_USER: postgres
         POSTGRES_PASSWORD: postgres
       run: |
-        npm ci --prefix ts/packages/ent-pgvector
-        npm test --prefix ts/packages/ent-pgvector -- --runInBand
+        for package in ent-postgis ent-pgvector; do
+          npm ci --prefix "ts/packages/$package"
+          npm test --prefix "ts/packages/$package" -- --runInBand
+        done
         npm ci --prefix examples/ent-semantic-notes
         url="postgresql://$POSTGRES_USER:$POSTGRES_PASSWORD@localhost:$POSTGRES_PORT/$POSTGRES_TEST_DB"
         python -m venv "$RUNNER_TEMP/pgvector"
@@ -117,7 +121,7 @@ jobs:
         python -m pip install pytest==9.0.3 ./python/auto_schema
         (cd python/auto_schema && DB_CONNECTION_STRING="$url" python -m pytest -q \
           tests/dev_schema_test.py -k pgvector_type_and_index_comparison)
-        psql "$url" -v ON_ERROR_STOP=1 -c 'CREATE SCHEMA extensions; CREATE EXTENSION vector WITH SCHEMA extensions'
+        psql "$url" -v ON_ERROR_STOP=1 -c 'CREATE EXTENSION vector WITH SCHEMA public'
         for fallback in false true; do
           export POSTGRES_TEST_SCHEMA="ent_search_$fallback" POSTGRES_TEST_INCLUDE_PUBLIC="$fallback"
           (cd python/auto_schema && LOCAL_AUTO_SCHEMA=true python auto_schema/cli/__init__.py \

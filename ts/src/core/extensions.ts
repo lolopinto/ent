@@ -1,6 +1,5 @@
 import { types as pgTypes } from "pg";
 import type { PostgresDriver, RuntimeDBExtension } from "./config";
-import type { ResolvedDevSchema } from "./dev_schema";
 
 const TEXT_ARRAY_OID = 1009;
 
@@ -17,7 +16,6 @@ export interface ExtensionTypeParser {
 
 export interface ExtensionRuntimeHandler {
   name: string;
-  runtimeSchemas?: string[];
   types?: ExtensionTypeParser[];
   validate?(
     installed: InstalledDBExtension,
@@ -38,6 +36,11 @@ interface Queryable {
 function normalizeProvisionedBy(
   extension: RuntimeDBExtension,
 ): "ent" | "external" {
+  if ("runtimeSchemas" in extension) {
+    throw new Error(
+      `Remove runtimeSchemas from extension ${extension.name}. Use installSchema and qualify extension SQL.`,
+    );
+  }
   if (
     extension.provisionedBy === "ent" ||
     extension.provisionedBy === "external"
@@ -61,7 +64,6 @@ function normalizeRuntimeHandler(
   }
   return {
     ...handler,
-    runtimeSchemas: [...new Set(handler.runtimeSchemas || [])],
     types: [...typeHandlers.values()],
   };
 }
@@ -79,12 +81,6 @@ function mergeRuntimeHandlers(
   }
   return {
     name: rhs.name,
-    runtimeSchemas: [
-      ...new Set([
-        ...(lhs.runtimeSchemas || []),
-        ...(rhs.runtimeSchemas || []),
-      ]),
-    ],
     types: [...mergedTypes.values()],
     validate: rhs.validate || lhs.validate,
   };
@@ -117,7 +113,6 @@ export function normalizeExtensions(
     .map((extension) => ({
       ...extension,
       provisionedBy: normalizeProvisionedBy(extension),
-      runtimeSchemas: extension.runtimeSchemas || [],
       dropCascade: extension.dropCascade === true,
     }))
     .sort((lhs, rhs) => lhs.name.localeCompare(rhs.name));
@@ -127,48 +122,6 @@ export function resolveExtensions(
   cfg?: RuntimeDBExtension[],
 ): RuntimeDBExtension[] {
   return normalizeExtensions(cfg || []);
-}
-
-export function getExtensionSearchPathSchemas(
-  extensions: RuntimeDBExtension[],
-): string[] {
-  // Registering parsers via an import must preserve the server's search path.
-  const schemas = new Set<string>();
-  for (const extension of normalizeExtensions(extensions)) {
-    for (const schema of extension.runtimeSchemas || []) {
-      if (schema) {
-        schemas.add(schema);
-      }
-    }
-  }
-  return [...schemas];
-}
-
-export function buildExtensionSearchPath(
-  resolvedDevSchema: ResolvedDevSchema,
-  extensions: RuntimeDBExtension[],
-): string | undefined {
-  // Registered extensions must not widen the branch's search path.
-  if (resolvedDevSchema.enabled) {
-    const { schemaName, includePublic } = resolvedDevSchema;
-    if (!schemaName) {
-      throw new Error("An enabled dev schema requires a resolved schema name");
-    }
-    return includePublic && schemaName !== "public"
-      ? `${schemaName},public`
-      : schemaName;
-  }
-
-  const schemas = getExtensionSearchPathSchemas(extensions);
-  // A public-only list is the default for extension helpers. Sending it as
-  // a startup option would replace a database or role's tenant search path.
-  if (!schemas.some((schema) => schema !== "public")) {
-    return undefined;
-  }
-  if (!schemas.includes("public")) {
-    schemas.push("public");
-  }
-  return schemas.join(",");
 }
 
 async function getInstalledExtensions(
@@ -253,11 +206,16 @@ async function initializeRegisteredTypeParsers(
     typarray: number;
   }>(
     `
-      SELECT oid, typname, typarray
-      FROM pg_type
-      WHERE typname = ANY($1::text[])
+      SELECT t.oid, t.typname, t.typarray
+      FROM pg_catalog.pg_type t
+      JOIN pg_catalog.pg_depend d ON d.objid = t.oid
+        AND d.classid = 'pg_catalog.pg_type'::regclass AND d.deptype = 'e'
+        AND d.refclassid = 'pg_catalog.pg_extension'::regclass
+      JOIN pg_catalog.pg_extension e ON e.oid = d.refobjid
+      JOIN unnest($1::text[], $2::text[]) AS expected(typ, ext)
+        ON expected.typ = t.typname AND expected.ext = e.extname
     `,
-    [[...registeredTypes.keys()]],
+    [[...registeredTypes.keys()], [...registeredTypes.values()].map((t) => t.extensionName)],
   );
 
   const rowsByType = new Map(
