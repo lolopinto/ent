@@ -3,6 +3,8 @@ name: Pull request
 on:
   pull_request:
     branches: [main]
+    # Changing a PR's base to main emits edited.
+    types: [opened, synchronize, reopened, edited]
 
 permissions:
   contents: read
@@ -94,10 +96,11 @@ jobs:
       - name: Validate release version files
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          changed="$(git diff --no-renames --name-only "$BASE...$HEAD" -- release_image)"
+          # Mirror the push to main. A competing release can already have
+          # landed the same Docker version since the PR branched.
+          changed="$(git diff --no-renames --name-only "$BASE" "$GITHUB_SHA" -- release_image)"
           if grep -Eq '^release_image/(auto_schema_version|tsent_version)\.txt$' <<< "$changed" &&
             ! grep -qx 'release_image/docker_version.txt' <<< "$changed"; then
             echo "release_image/docker_version.txt must change with auto_schema_version.txt or tsent_version.txt"
@@ -127,6 +130,8 @@ jobs:
 
   required:
     name: Ent PR checks
+    # CodeQL job success covers analysis and upload. GitHub's code scanning
+    # rule on main must enforce the separate alert results.
     if: always()
     needs: [changes, go, node, python, docs, docker, codeql]
     runs-on: ubuntu-latest
