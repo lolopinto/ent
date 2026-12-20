@@ -26,8 +26,10 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 
 ### Fixed
 
+- Preserve explicit PostgreSQL search paths over extension defaults on Node and Bun when dev schemas are disabled (#2064).
+- Use the JWT secret supplied to Simple’s `createApp` for both login mutations and token verification, including when multiple apps run in the same process (#2064).
 - Preserve Simple’s edge IDs across repeated `npm run codegen` runs starting from an empty PostgreSQL database (#2064).
-- Apply the PostgreSQL search path on every Bun SQL connection and preserve it when a node-postgres URL supplies `options`. Bun now honors the database in the URL even when `PGDATABASE` is set (#2064).
+- Apply the PostgreSQL dev-schema search path on every Bun SQL connection and preserve it when a node-postgres URL supplies `options`. Bun now honors the database in the URL even when `PGDATABASE` is set (#2064).
 - Preserve GraphQL test selections whose field names overlap with JavaScript object properties (#2064).
 - Update file discovery to use patched versions of `glob` and `minimatch`, and refresh the RSVP frontend and documentation dependencies to address security advisories (#2060).
 - Preserve Ent-managed PostgreSQL extensions and external seed baselines in `schema.sql`. Reject unverifiable dependencies and incompatible preinstalled extensions, and support the snapshot-format transition during incremental codegen. Keep CLI snapshot stdout replayable and return a nonzero status on failure (#2057).
