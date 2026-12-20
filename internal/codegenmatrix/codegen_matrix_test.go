@@ -1068,3 +1068,20 @@ func reflectedInputEnumOwner(typeName, constName string) string {
 	}
 	return ""
 }
+
+func TestPostgresRuntimeCoverage(t *testing.T) {
+	for _, f := range loadCatalog(t).Fixtures {
+		if f.ID != "postgres_schema_smoke" {
+			continue
+		}
+		var targets []string
+		for _, v := range runtimeVariantsForFixture(f) {
+			targets = append(targets, v.Runtime+"/"+v.PostgresDriver)
+		}
+		require.Subset(t, targets, []string{"node/pg", "bun/pg", "bun/bun"})
+		require.True(t, fixtureHasSurface(f, "postgres_runtime"), "the PostgreSQL fixture must execute the generated app")
+		require.FileExists(t, filepath.Join(repoRoot(t), "testdata/codegen_matrix", f.Path, "runtime.cjs"))
+		return
+	}
+	t.Fatal("missing PostgreSQL runtime fixture")
+}

@@ -1,5 +1,8 @@
 import {
   ActionOperation,
+  DateType,
+  IntegerListType,
+  StructType,
   EntSchema,
   StringType,
   TimestamptzType,
@@ -8,7 +11,13 @@ import {
 const SearchDocumentSchema = new EntSchema({
   tableName: "matrix_pg_search_documents",
   fields: {
-    title: StringType(),
+    title: StringType({ unique: true }),
+    publishedOn: DateType(),
+    ranks: IntegerListType(),
+    prefs: StructType({
+      tsType: "DocumentPrefs",
+      fields: { theme: StringType() },
+    }),
     body: StringType({
       nullable: true,
     }),

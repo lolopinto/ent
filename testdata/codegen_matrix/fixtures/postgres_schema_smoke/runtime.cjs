@@ -1,0 +1,96 @@
+// The harness must resolve the package installed in this generated app.
+const assert = require("node:assert/strict");
+const { realpathSync } = require("node:fs");
+const { graphql } = require("graphql");
+const {
+  DB,
+  IDViewer,
+  LoggedOutViewer,
+  getSQLState,
+  loadConfig,
+} = require("@snowtop/ent");
+const { Transaction } = require("@snowtop/ent/action");
+
+async function run() {
+  assert.equal(
+    realpathSync(require.resolve("@snowtop/ent")),
+    realpathSync(process.env.ENT_MATRIX_ENTRY),
+  );
+  loadConfig();
+  const db = DB.getInstance();
+  assert.equal(db.db.runtime, typeof Bun === "undefined" ? "node" : "bun");
+  assert.equal(db.db.postgresDriver, process.env.ENT_POSTGRES_DRIVER);
+  const { SearchDocument } = require("./src/ent");
+  const Create =
+    require("./src/ent/search_document/actions/create_search_document_action").default;
+  const schema = require("./src/graphql/generated/schema").default;
+  const viewer = new IDViewer("11111111-1111-4111-8111-111111111111");
+  const fields = {
+    publishedAt: new Date("2026-01-01T00:00:00Z"),
+    publishedOn: "2026-01-01",
+    ranks: [2, 5],
+    prefs: { theme: "dark" },
+  };
+  const create = (title) => Create.create(viewer, { ...fields, title });
+  const first = await create("one").saveX();
+  const second = await create("two").saveX();
+  assert.equal(
+    await SearchDocument.load(new LoggedOutViewer(), first.id),
+    null,
+  );
+  const docs = await SearchDocument.loadMany(viewer, second.id, first.id);
+  assert.equal(docs.size, 2);
+  const loaded = docs.get(first.id);
+  assert.equal(loaded.publishedOn, fields.publishedOn);
+  assert.deepEqual(loaded.ranks, fields.ranks);
+  assert.deepEqual(loaded.prefs, fields.prefs);
+
+  // A uniqueness failure on the second write must undo the first.
+  const tx = new Transaction(viewer, [
+    create("duplicate"),
+    create("duplicate"),
+  ]);
+  await assert.rejects(tx.run(), (err) => getSQLState(err) === "23505");
+  const { rows } = await db
+    .getPool()
+    .query(
+      "SELECT title FROM matrix_pg_search_documents WHERE title = 'duplicate'",
+    );
+  assert.deepEqual(rows, []);
+
+  const result = await graphql({
+    schema,
+    source: `mutation Create($input: SearchDocumentCreateInput!) {
+      searchDocumentCreate(input: $input) {
+        searchDocument { title publishedOn ranks prefs { theme } }
+      }
+    }`,
+    variableValues: {
+      input: {
+        ...fields,
+        title: "three",
+        publishedAt: fields.publishedAt.toISOString(),
+      },
+    },
+    contextValue: { getViewer: () => viewer },
+  });
+  assert.ifError(result.errors?.[0]);
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(result.data.searchDocumentCreate.searchDocument)),
+    {
+      title: "three",
+      publishedOn: fields.publishedOn,
+      ranks: fields.ranks,
+      prefs: fields.prefs,
+    },
+  );
+}
+
+run()
+  .catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  })
+  .finally(async () => {
+    if (DB.instance) await DB.instance.endPool();
+  });
