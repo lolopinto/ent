@@ -25,6 +25,7 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 
 ### Fixed
 
+- Prevent GraphQL upload streams from returning empty or truncated files when a read overlaps the final write (#2073).
 - Simple treats malformed JWT payloads as anonymous requests instead of returning HTTP 500 (#2064).
 - Simple signs and verifies tokens with the key of the app handling the request, even when multiple apps run in the same process (#2064).
 - Preserve Simple’s edge IDs across repeated `npm run codegen` runs starting from an empty PostgreSQL database (#2064).
