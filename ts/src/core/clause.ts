@@ -47,7 +47,8 @@ class simpleClause<T extends Data, K = keyof T> implements Clause<T, K> {
     private op: string,
     private opts?: simpleClauseOptions<T, K>,
   ) {
-    this.parameter = new SQLParameter(value, opts?.jsonType);
+    this.parameter =
+      value instanceof SQLParameter ? value : new SQLParameter(value, opts?.jsonType);
   }
 
   private readonly parameter: SQLParameter;

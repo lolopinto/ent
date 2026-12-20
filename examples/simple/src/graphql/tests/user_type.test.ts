@@ -1213,7 +1213,6 @@ describe("super nested complex", () => {
       union: {
         ...obj.union.cat,
         breed: CatBreed.Bengal,
-        birthday: obj.union.cat.birthday.toISOString(),
       },
     };
 
@@ -1271,7 +1270,6 @@ describe("super nested complex", () => {
         ...obj.union.dog,
         breed: DogBreed.GermanShepherd,
         breedGroup: DogBreedGroup.Herding,
-        birthday: obj.union.dog.birthday.toISOString(),
       },
     };
 
@@ -1326,7 +1324,6 @@ describe("super nested complex", () => {
       union: {
         ...obj.union.rabbit,
         breed: RabbitBreed.AmericanChincilla,
-        birthday: obj.union.rabbit.birthday.toISOString(),
       },
     };
 

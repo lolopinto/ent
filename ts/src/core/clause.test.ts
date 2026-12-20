@@ -3605,3 +3605,11 @@ describe("sqlite", () => {
     });
   });
 });
+
+test("raw array cache keys support PostgreSQL bigint elements", () => {
+  const key = (value: unknown) => clause.Eq("ids", value).instanceKey();
+  expect(key([BigInt("9007199254740993")])).not.toBe(
+    key([BigInt("9007199254740992")]),
+  );
+  expect(key([BigInt(1)])).not.toBe(key(["1"]));
+});

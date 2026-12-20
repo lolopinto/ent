@@ -29,6 +29,9 @@ func TestPostgresPartialEntityAndEnumConverters(t *testing.T) {
 				{Name: "custom", Type: &input.FieldType{DBType: input.Date}, Nullable: true, UserConvert: &input.UserConvertType{
 					Path: "src/util/convert", Function: "customDate",
 				}},
+				{Name: "requiredCustom", Type: &input.FieldType{DBType: input.Date}, UserConvert: &input.UserConvertType{
+					Path: "src/util/convert", Function: "customDate",
+				}},
 				{Name: "scheduled", Type: &input.FieldType{DBType: input.Date}},
 				{Name: "labels", Type: &input.FieldType{DBType: input.List, ListElemType: &input.FieldType{DBType: input.String}}, DisableUserEditable: true},
 				{Name: "day", Type: &input.FieldType{DBType: input.Date}, ServerDefault: &date},
@@ -65,7 +68,8 @@ func TestPostgresPartialEntityAndEnumConverters(t *testing.T) {
 		})
 	}
 	t.Run("custom converter receives explicit null", func(t *testing.T) {
-		require.Contains(t, generated("item_base.ts"), `data.custom === undefined ? data.custom : customDate(readField(data.custom, "custom", mode, {nullable: true}, value => entConvertNullableDBDate(value)))`)
+		require.NotContains(t, generated("item_base.ts"), "data.required_custom === undefined ? data.required_custom")
+		require.Contains(t, generated("item_base.ts"), `readField(data.custom, "custom", mode, {nullable: true}, value => entConvertNullableDBDate(value), customDate)`)
 	})
 	t.Run("partial structs", func(t *testing.T) {
 		cmd := exec.Command("node", "-r", "ts-node/register/transpile-only", "-e", `
@@ -93,4 +97,42 @@ func TestPostgresPartialEntityAndEnumConverters(t *testing.T) {
 		require.Contains(t, types, "export function convertList(")
 		require.NotRegexp(t, `import\s*\{\s*convertList\s*\}`, types)
 	})
+}
+
+func TestStoredStructRead(t *testing.T) {
+	// No name remapping is necessary here. Reading the shape and restoring
+	// timestamp values must not depend on a renamed field or database dialect.
+	for _, dialect := range config.GetAllDialects() {
+		t.Run(string(dialect), func(t *testing.T) {
+			root := t.TempDir()
+			s, err := schema.ParseFromInputSchema(&codegenapi.DummyConfig{}, &input.Schema{
+				Nodes: map[string]*input.Node{"Item": {
+					Fields: []*input.Field{
+						{Name: "id", Type: &input.FieldType{DBType: input.UUID}, PrimaryKey: true},
+						{Name: "details", Type: &input.FieldType{DBType: input.JSONB, Type: "Details", GraphQLType: "Details", SubFields: []*input.Field{
+							{Name: "recorded", Type: &input.FieldType{DBType: input.Timestamptz}},
+						}}},
+					},
+				}},
+			}, base.TypeScript)
+			require.NoError(t, err)
+			defer config.ResetConfig(config.Get().DB)
+			config.ResetConfig(&config.DBConfig{Dialect: string(dialect)})
+			processor, err := codegen.NewTestCodegenProcessor(filepath.Join(root, "src/schema"), s, &codegen.CodegenConfig{})
+			require.NoError(t, err)
+			require.NoError(t, processor.Run([]codegen.Step{new(Step)}, "", codegen.DisablePrompts(), codegen.DisableFormat(), codegen.FromTest()))
+			cmd := exec.Command("node", "-r", "ts-node/register/transpile-only", "-e", `
+				const assert = require("node:assert/strict");
+				require("tsconfig-paths").register({ baseUrl: process.cwd(), paths: { "@snowtop/ent/*": ["src/*"] } });
+				const { convertDetails } = require(process.argv[1]);
+				const recorded = "2026-01-01T02:00:00Z";
+				assert.deepEqual(convertDetails(JSON.stringify({ recorded })), { recorded: new Date(recorded) });
+				assert.throws(() => convertDetails({}), /recorded/);
+				assert.deepEqual(convertDetails({}, "createPrivacy"), {});
+			`, filepath.Join(root, "src/ent/generated/types.ts"))
+			cmd.Dir = "../../ts"
+			out, err := cmd.CombinedOutput()
+			require.NoError(t, err, "%s", out)
+		})
+	}
 }
