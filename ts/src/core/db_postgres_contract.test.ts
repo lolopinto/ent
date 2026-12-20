@@ -386,11 +386,17 @@ if (driver === "pg") {
         types,
       },
     });
-    const { rows } = await db.getPool().query(
-      "SELECT DATE '2024-01-02' AS day, ARRAY[DATE '2024-01-02'] AS days, ARRAY['a']::text[] AS labels",
-    );
+    const { rows } = await db
+      .getPool()
+      .query(
+        "SELECT DATE '2024-01-02' AS day, ARRAY[DATE '2024-01-02'] AS days, ARRAY['a']::text[] AS labels",
+      );
     expect(rows).toEqual([
-      { day: "custom 2024-01-02", days: ["2024-01-02"], labels: ["custom text"] },
+      {
+        day: "custom 2024-01-02",
+        days: ["2024-01-02"],
+        labels: ["custom text"],
+      },
     ]);
   });
 }

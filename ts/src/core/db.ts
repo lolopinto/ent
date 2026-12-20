@@ -542,8 +542,11 @@ export default class DB {
         if (searchPath || db.config.options) {
           db.config = withPgStartupOptions(db.config, searchPath);
         }
-        const types = createPoolTypes(db.config.types);
-        const pool = new Pool({ ...db.config, types });
+        const types = createPoolTypes();
+        const pool = new Pool({
+          ...db.config,
+          types: withCustomParsers(types, db.config.types),
+        });
         const readyTasks: Promise<void>[] = [];
         if (resolvedDevSchema.enabled && schemaName) {
           readyTasks.push(
@@ -658,8 +661,27 @@ export default class DB {
 export const defaultTimestampParser: (value: string) => string =
   pg.types.getTypeParser(pg.types.builtins.TIMESTAMP);
 
-function createPoolTypes(parent: PoolConfig["types"]) {
-  const types = new pg.TypeOverrides(parent);
+function withCustomParsers(
+  defaults: pg.CustomTypesConfig,
+  custom: PoolConfig["types"],
+): pg.CustomTypesConfig {
+  if (!custom) {
+    return defaults;
+  }
+  // A pg TypeOverrides instance falls through to pg's parser for unmodified
+  // OIDs. Apply Ent's defaults only to those, including late extension parsers.
+  return {
+    getTypeParser(oid, format) {
+      const parser = custom.getTypeParser(oid, format);
+      return parser === pg.types.getTypeParser(oid, format)
+        ? defaults.getTypeParser(oid, format)
+        : parser;
+    },
+  };
+}
+
+function createPoolTypes() {
+  const types = new pg.TypeOverrides();
   // Preserve pg defaults for the rest of the process. Ent treats timestamps
   // without a timezone as UTC and calendar dates as strings.
   types.setTypeParser(pg.types.builtins.TIMESTAMP, (val) =>
@@ -678,7 +700,15 @@ export function getSQLState(error: unknown): string | undefined {
   if (error === null || typeof error !== "object") {
     return undefined;
   }
-  const { code, errno } = error as { code?: unknown; errno?: unknown };
+  const { code, errno, syscall } = error as {
+    code?: unknown;
+    errno?: unknown;
+    syscall?: unknown;
+  };
+  // Network errors such as EPIPE can also have five-character codes.
+  if (typeof errno === "number" || syscall !== undefined) {
+    return undefined;
+  }
   const value = code === "ERR_POSTGRES_SERVER_ERROR" ? errno : code;
   return typeof value === "string" && /^[A-Z0-9]{5}$/.test(value)
     ? value
