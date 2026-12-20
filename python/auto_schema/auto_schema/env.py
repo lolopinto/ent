@@ -9,6 +9,8 @@ from alembic import context
 # env.py apparently cannot be relative because of how it's loaded.
 from auto_schema import config
 from auto_schema import runner
+from auto_schema.database_revisions import branch_migrations
+from auto_schema.schema_item import legacy_extension_ddl
 
 # these 4 needed for custom ops (edges, enums etc)
 from auto_schema import ops
@@ -91,6 +93,8 @@ def run_migrations_offline():
     script output.
 
     """
+    if config.dev_schema():
+        raise ValueError("offline migration ranges require database scope. Disable dev schemas for SQL export")
     # default
     output_buffer = sys.stdout
 
@@ -131,9 +135,6 @@ def run_migrations_online():
                 connection,
                 config.schema_name,
                 config.include_public,
-                extension_schemas=runner.Runner.get_extension_search_path_schemas(
-                    target_metadata
-                ),
             )
 
         # Ensure the connection is not in an external transaction before
@@ -147,23 +148,16 @@ def run_migrations_online():
         context.configure(
             connection=connection,
             target_metadata=target_metadata,
-            compare_type=runner.Runner.compare_type,
-            include_object=runner.Runner.include_object,
-            include_name=runner.Runner.include_name,
-            compare_server_default=runner.Runner.compare_server_default,
-            render_item=runner.Runner.render_item,
-            process_revision_directives=runner.Runner.process_revision_directives,
             include_schemas=False,
-            transaction_per_migration=True,
+            **runner.Runner.get_opts(),
         )
 
-        with context.begin_transaction():
-            migration_context = context.get_context()
-            if runner.Runner.is_autogenerate_context(migration_context):
-                with runner.Runner.dev_schema_compare_search_path(connection):
-                    context.run_migrations()
-            else:
-                context.run_migrations()
+        with (
+            branch_migrations(context.get_context(), target_metadata),
+            legacy_extension_ddl(connection, target_metadata),
+            context.begin_transaction(),
+        ):
+            context.run_migrations()
 
 
 if context.is_offline_mode():

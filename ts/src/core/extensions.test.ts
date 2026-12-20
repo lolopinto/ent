@@ -1,6 +1,10 @@
+import * as fs from "fs";
+import * as os from "os";
+import * as path from "path";
+import DB from "./db";
+import { loadConfig } from "./config";
 import { types as pgTypes, type Pool } from "pg";
 import {
-  buildExtensionSearchPath,
   clearExtensionRuntimes,
   initializeExtensions,
   registerExtensionRuntime,
@@ -21,81 +25,87 @@ describe("extension config resolution", () => {
         {
           name: "postgis",
           provisionedBy: "external",
-          runtimeSchemas: ["public"],
         },
       ]),
     ).toEqual([
       {
         name: "postgis",
         provisionedBy: "external",
-        runtimeSchemas: ["public"],
         dropCascade: false,
       },
       {
         name: "vector",
         provisionedBy: "ent",
-        runtimeSchemas: [],
         dropCascade: false,
       },
     ]);
   });
+
+  test("rejects runtimeSchemas extension path configuration", () => {
+    const legacy = { name: "example", runtimeSchemas: ["addons"] };
+    expect(() => resolveExtensions([legacy])).toThrow("runtimeSchemas");
+  });
 });
 
-describe("extension search path", () => {
+describe("generated extension metadata", () => {
+  const cwd = process.cwd();
+  const previousEnv = process.env.NODE_ENV;
+  let root: string;
+  let file: string;
+
+  beforeEach(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "ent-extensions-"));
+    fs.mkdirSync(path.join(root, ".git"));
+    const app = path.join(root, "backend");
+    file = path.join(app, "src/schema/.ent/extensions.json");
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(path.join(app, "package.json"), "{}");
+    fs.writeFileSync(file, JSON.stringify({
+      extensions: [{ name: "vector", installSchema: 'Shared "Types"' }],
+    }));
+    process.chdir(app);
+  });
+
   afterEach(() => {
-    clearExtensionRuntimes();
+    process.chdir(cwd);
+    if (previousEnv === undefined) {
+      delete process.env.NODE_ENV;
+    } else {
+      process.env.NODE_ENV = previousEnv;
+    }
+    fs.rmSync(root, { recursive: true, force: true });
   });
 
-  test("only adds public when explicitly requested for a dev schema", () => {
-    registerExtensionRuntime({
-      name: "postgis",
-      runtimeSchemas: ["public"],
-    });
-
-    expect(
-      buildExtensionSearchPath(
-        {
-          enabled: true,
-          schemaName: "ent_dev_feature",
-          includePublic: true,
-        },
-        [
-          {
-            name: "vector",
-            runtimeSchemas: ["extensions"],
-          },
-        ],
-      ),
-    ).toBe("ent_dev_feature,public");
+  test("resolves lazy queries before opening a connection in production", () => {
+    process.env.NODE_ENV = "production";
+    loadConfig({});
+    expect(DB.getExtensionSchema("vector")).toBe('Shared "Types"');
+    expect(DB.getExtensionSchema("missing")).toBeUndefined();
+    expect(DB.instance).toBeUndefined();
+    process.chdir("src");
+    expect(resolveExtensions()[0].installSchema).toBe('Shared "Types"');
   });
 
-  test("returns undefined when nothing contributes to search path", () => {
-    expect(
-      buildExtensionSearchPath(
-        {
-          enabled: false,
-        },
-        [],
-      ),
-    ).toBeUndefined();
+  test("does not inherit a parent application's extensions", () => {
+    fs.writeFileSync("src/package.json", "{}");
+    process.chdir("src");
+    expect(resolveExtensions()).toEqual([]);
   });
 
-  test("registered defaults cannot add public to a dev schema", () => {
-    registerExtensionRuntime({
-      name: "postgis",
-      runtimeSchemas: ["public"],
-    });
+  test("explicit config replaces generated metadata, including an empty list", () => {
+    fs.writeFileSync(file, "invalid");
+    expect(resolveExtensions([])).toEqual([]);
+    expect(resolveExtensions([{ name: "vector", installSchema: "other" }]))
+      .toMatchObject([{ name: "vector", installSchema: "other" }]);
+  });
 
-    expect(
-      buildExtensionSearchPath(
-        {
-          enabled: true,
-          schemaName: "ent_dev_feature",
-          includePublic: false,
-        },
-        [],
-      ),
-    ).toBe("ent_dev_feature");
+  test.each([
+    "{", "null", "{}", '{"extensions":{}}', '{"extensions":[null]}',
+    '{"extensions":[{"name":"vector","installSchema":""}]}',
+    '{"extensions":[{"name":"vector"},{"name":"VECTOR"}]}',
+  ])("reports invalid metadata without silently falling back to public (%s)", (raw) => {
+    fs.writeFileSync(file, raw);
+    expect(() => resolveExtensions()).toThrow("extensions.json");
   });
 });
 
@@ -121,7 +131,6 @@ describe("extension initialization", () => {
 
     registerExtensionRuntime({
       name: "postgis",
-      runtimeSchemas: ["public"],
       validate,
       types: [
         {
@@ -136,7 +145,6 @@ describe("extension initialization", () => {
     });
     registerExtensionRuntime({
       name: "vector",
-      runtimeSchemas: ["public"],
       types: [
         {
           name: "vector",
@@ -175,7 +183,6 @@ describe("extension initialization", () => {
       {
         name: "postgis",
         version: "3.4.0",
-        runtimeSchemas: ["public"],
       },
       {
         name: "vector",
@@ -185,13 +192,13 @@ describe("extension initialization", () => {
 
     expect(pool.query).toHaveBeenNthCalledWith(
       1,
-      expect.stringContaining("FROM pg_extension"),
+      expect.stringContaining("FROM pg_catalog.pg_extension"),
       [["postgis", "vector"]],
     );
     expect(pool.query).toHaveBeenNthCalledWith(
       2,
-      expect.stringContaining("FROM pg_type"),
-      [["geometry", "geography", "vector"]],
+      expect.stringContaining("FROM pg_catalog.pg_type"),
+      [["geometry", "geography", "vector"], ["postgis", "postgis", "vector"]],
     );
     expect(validate).toHaveBeenCalledWith(
       {
@@ -203,7 +210,6 @@ describe("extension initialization", () => {
         name: "postgis",
         provisionedBy: "ent",
         version: "3.4.0",
-        runtimeSchemas: ["public"],
         dropCascade: false,
       },
     );

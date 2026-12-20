@@ -6,7 +6,9 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/lolopinto/ent/internal/devschema"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 type testData struct {
@@ -133,6 +135,23 @@ func TestConcurrentGet(t *testing.T) {
 		}
 		assert.Same(t, first, current)
 	}
+}
+
+func TestDevSchemaMigrationURI(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("ENT_DEV_SCHEMA_ENABLED", "true")
+	t.Setenv("NODE_ENV", "development")
+	require.NoError(t, devschema.WriteState(&devschema.Result{
+		Enabled: true, SchemaName: "ent_search", IncludePublic: true,
+	}, devschema.Options{}))
+	db := &DBConfig{Dialect: "postgres", Host: "localhost", Database: "notes", SslMode: "require"}
+	goURI, err := url.Parse(db.GetConnectionStr())
+	require.NoError(t, err)
+	assert.Equal(t, "ent_search,public", goURI.Query().Get("search_path"))
+	migrationURI, err := url.Parse(db.GetSQLAlchemyDatabaseURIgo())
+	require.NoError(t, err)
+	assert.False(t, migrationURI.Query().Has("search_path"))
+	assert.Equal(t, "require", migrationURI.Query().Get("sslmode"))
 }
 
 func TestMigrationSSLMode(t *testing.T) {

@@ -423,7 +423,7 @@ features:
     mode: explicit
     rationale: DB extensions affect generated schema metadata and runtime extension config.
   - id: db_extension.metadata
-    owns: [input.DBExtension.Name, input.DBExtension.ProvisionedBy, input.DBExtension.Version, input.DBExtension.InstallSchema, input.DBExtension.RuntimeSchemas, input.DBExtension.DropCascade]
+    owns: [input.DBExtension.Name, input.DBExtension.ProvisionedBy, input.DBExtension.Version, input.DBExtension.InstallSchema, input.DBExtension.DropCascade]
     mode: representative
     rationale: DB extension options share one metadata rendering path.
 

@@ -36,6 +36,7 @@ import { mapWithConcurrency } from "./async_utils";
 
 import DataLoader from "dataloader";
 import * as clause from "./clause";
+import { postgresPlaceholder } from "./query_expression";
 import { __getGlobalSchema } from "./global_schema";
 import {
   createBoundedCacheMap,
@@ -1078,21 +1079,6 @@ function mutateRowSync(
   }
 }
 
-// Bind serialized documents as text first. A prepared json/jsonb parameter
-// otherwise tells Bun SQL to encode the already formatted string a second time.
-function postgresPlaceholder(
-  options: CreateRowOptions,
-  key: string,
-  idx: number,
-) {
-  const param = `$${idx}`;
-  const type = options.jsonColumns?.get(key);
-  if (!type || typeof options.fields[key] !== "string") {
-    return param;
-  }
-  return param + (type === "json" ? "::text::json" : "::text::jsonb");
-}
-
 export function buildInsertQuery(
   options: CreateRowOptions,
   suffix?: string,
@@ -1110,7 +1096,9 @@ export function buildInsertQuery(
       logValues.push(options.fieldsToLog[key]);
     }
     if (dialect === Dialect.Postgres) {
-      valsString.push(postgresPlaceholder(options, key, idx));
+      valsString.push(
+        postgresPlaceholder(idx, options.fields[key], options.jsonColumns?.get(key)),
+      );
     } else {
       valsString.push("?");
     }
@@ -1210,7 +1198,8 @@ export function buildUpdateQuery(
       // can't use clause because of IS NULL
       // valsString.push(clause.Eq(key, val).clause(idx));
       if (dialect === Dialect.Postgres) {
-        valsString.push(`${key} = ${postgresPlaceholder(options, key, idx)}`);
+        const param = postgresPlaceholder(idx, val, options.jsonColumns?.get(key));
+        valsString.push(`${key} = ${param}`);
       } else {
         valsString.push(`${key} = ?`);
       }

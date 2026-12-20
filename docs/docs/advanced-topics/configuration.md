@@ -150,7 +150,6 @@ interface RuntimeDBExtension {
   provisionedBy?: "ent" | "external";
   version?: string;
   installSchema?: string;
-  runtimeSchemas?: string[];
   dropCascade?: boolean;
 }
 
@@ -208,9 +207,11 @@ written by Go codegen. In that state-file mode, ent fails closed if the current 
 determined or does not match the stored `branchName`. After switching branches, rerun `tsent codegen`
 before using the generated state again.
 
-By default, the dev schema is isolated (`includePublic` defaults to false). Set `includePublic: true`
-to add `public` to the `search_path` for reads while still keeping reflection/compare limited to the
-dev schema.
+Dev connections use the branch schema alone by default. With `includePublic: true`,
+Node and Bun add `public` after the branch schema. This can redirect **writes as
+well as reads** when a branch table is missing. Keep fallback off for isolated
+writes. Migrations, comparison and Alembic history always use the branch alone.
+Choose a dedicated schema name. `public` is reserved for normal database setup.
 
 If you want to disable dev schemas on certain branches (e.g. `main`/`master`), set
 `devSchema.ignoreBranches`. This applies unless you force-enable via `ENT_DEV_SCHEMA_ENABLED=true`.
@@ -223,29 +224,163 @@ You can force-enable or disable this behavior with `ENT_DEV_SCHEMA_ENABLED` (use
 
 ### DB extensions at runtime
 
-Extension packages such as `@snowtop/ent-postgis` and `@snowtop/ent-pgvector` register their type parsers and default runtime schemas when they are imported. Ent batches those registrations into a single type lookup query at startup, so multiple extensions do not each issue their own `pg_type` query.
+The extension packages register parsers on import. They leave the PostgreSQL
+search path alone. Outside dev mode, configure your tenant path on the role,
+database or connection. Keep application table lookup separate from extension SQL.
 
-If you want fail-fast runtime validation, version checks, or non-default runtime schemas, pass `extensions` to `loadConfig`:
+Declare each extension once in your [global schema](/docs/ent-schema/global-schema#database-extensions).
+For example, a project with a shared pgvector installation and an external
+PostGIS installation can use the following declarations.
+
+```ts title="src/schema/__global__schema.ts"
+import { PgVectorExtension } from "@snowtop/ent-pgvector";
+import { PostGISExtension } from "@snowtop/ent-postgis";
+
+export default {
+  dbExtensions: [
+    PgVectorExtension({ installSchema: "extensions" }),
+    PostGISExtension({ installSchema: "public", provisionedBy: "external" }),
+  ],
+};
+```
+
+Run `tsent codegen`. It writes `src/schema/.ent/extensions.json` and removes
+that file when the last extension is removed. The file contains extension
+declarations only. The runtime reads it automatically, including in production
+and before the first lazy connection. The database connection checks installed
+extensions against the declared locations and version pins. Use the `pg` driver
+for extension type parsers. Bun SQL rejects configured extensions that need them.
+
+**Ship the generated file with the application.** If you deploy from Git, track
+the file or regenerate it during the build. For projects that ignore `.ent`,
+add these rules to the application package's `.gitignore`. They keep local
+branch state ignored.
+
+```gitignore
+!src/schema/.ent/
+src/schema/.ent/*
+!src/schema/.ent/extensions.json
+```
+
+Start the process in the application directory. Ent looks for the file relative
+to the working directory and its ancestors up to the nearest package or Git root.
+For a distribution containing only compiled JavaScript, copy the file to
+`src/schema/.ent/extensions.json` under the runtime working directory. Check
+the packaging rules for hidden files. The runtime does not import schema code.
+
+A missing file means no generated declarations. A malformed file raises a
+configuration error. If you need a runtime override, `loadConfig({ extensions })`
+replaces the whole generated list. An explicit empty list disables loading the
+file. Keep the runtime consistent with the generated SQL for that database.
+
+### pgvector outside the application schema
 
 ```ts
 import { loadConfig } from "@snowtop/ent";
-import { PostGISExtension } from "@snowtop/ent-postgis";
+import { HNSWIndex, nearestNeighbor, VectorType } from "@snowtop/ent-pgvector";
 
-loadConfig({
-  dbConnectionString: process.env.DB_CONNECTION_STRING,
-  extensions: [
-    PostGISExtension(),
-  ],
-});
+// The global schema supplies the namespace for both schema inputs.
+const embedding = VectorType({ dimensions: 6 });
+const index = HNSWIndex({ name: "chunks_embedding_idx", column: "embedding" });
+
+// The runtime reads that same namespace from the generated file.
+loadConfig({ dbConnectionString: process.env.DB_CONNECTION_STRING });
+const nearest = nearestNeighbor("embedding", [1, 0, 0, 0, 0, 0], { metric: "cosine" });
 ```
 
-`provisionedBy` has the same meaning here as in `dbExtensions`:
+Codegen qualifies the type and operator class using `installSchema`. The runtime
+qualifies vector casts, distance operators and PostGIS functions. Query helpers
+use an explicit `schema` option, then the resolved extension declaration, then
+`public`. You can also inspect the configured location with
+`DB.getExtensionSchema("vector")` without opening a connection. Restart clients
+after changing the installation and regenerating metadata.
 
-* `"ent"` is the default. It means Ent owns the extension lifecycle in migrations.
-* `"external"` means the database service or DBA owns the extension lifecycle and Ent should only validate that it already exists.
+### Database-wide revisions
 
-Runtime config is optional when the package defaults are enough. It is recommended when:
+Application tables normally belong to each branch. Some projects also maintain a
+shared directory, audit service or other resource once per database. Give that
+work its own revision. List the complete revision IDs in
+`src/schema/database_revisions.json` beside `schema.py`. This optional file can
+classify existing revisions without editing applied files.
 
-* you want startup to fail if a required extension is missing or at the wrong version
-* the extension is installed outside `public`
-* dev-schema mode needs extra schemas added to `search_path`
+```json
+{
+  "schema": "public",
+  "revisions": ["71aa83c67212", "98fe130c149d"],
+  "requires": {
+    "directory": {
+      "organizations": ["id", "slug"],
+      "memberships": []
+    }
+  }
+}
+```
+
+`schema` names the schema holding the database owner's `alembic_version` and
+defaults to `public`. `requires` is optional. It lists shared tables and columns
+that must exist today. An empty column list checks table existence. Checks do
+not verify data, permissions, indexes or column types.
+
+1. With dev schemas disabled, upgrade the canonical database first. Run this
+   history once per database. Keep the owner's history and the project revision
+   files in sync.
+2. Enable the branch and run `tsent upgrade`. Before applying any revision, Ent
+   verifies the listed IDs are reachable from the owner's installed heads and
+   checks the declared resources, even for an already current branch. Unknown
+   IDs or missing prerequisites stop the command.
+3. Alembic records the same revision graph in the branch. It skips both directions
+   of listed revisions. A branch rollback cannot undo shared work. With a manifest,
+   downgrade retains revision files and squash requires a reviewed replacement
+   history. Roll back shared changes separately after checking every consumer.
+
+A listed revision skips **all** its operations. Never list a revision that also
+creates required branch tables. Ent handles structured extension operations
+individually in mixed revisions. For other mixed operations, split new work by
+scope or prepare a reviewed baseline. Arbitrary Python, schema-qualified DDL,
+`SET search_path` and raw SQL can still address shared objects. Review those
+operations and restrict the branch role's privileges.
+
+### Upgrading existing PostgreSQL projects
+
+1. Upgrade the Ent runtime, extension packages, `tsent` and `auto_schema` together,
+   including CI and container pins. Remove `runtimeSchemas`. Imports and configured
+   extensions no longer set a startup path. Audit pool options, role defaults,
+   raw SQL, triggers and functions that relied on the old path.
+2. Check each database before generating. Use the actual namespace for
+   `installSchema`, including `public`, whenever an extension provides a generated
+   type or operator class. Add `dbExtension` to custom field and index metadata.
+   Declare portable names without a namespace. Qualify handwritten references
+   yourself. Keep locations identical wherever the generated SQL will run.
+   [Ship the generated extension metadata](#db-extensions-at-runtime) and remove
+   any duplicate runtime declarations that would override it.
+
+```sql
+SELECT e.extname, e.extversion, n.nspname
+FROM pg_catalog.pg_extension AS e
+JOIN pg_catalog.pg_namespace AS n ON n.oid = e.extnamespace;
+```
+
+3. Provision shared extensions before developing in branches. A database-level
+   migration can install an Ent-managed extension. Use `provisionedBy: "external"`
+   for installations you manage separately. A branch validates the current
+   declaration and skips structured create, move, update and drop operations.
+   Existing online branch revisions can resolve unqualified custom types and
+   operator classes owned by declared extensions. Raw SQL and offline SQL do
+   not get this resolution. Generate offline migration ranges with dev schemas
+   disabled. Review any relocation or version change as a database-wide operation.
+4. Review existing branch and public histories and objects before retrying an
+   interrupted migration. Reconcile discrepancies from backups and migration
+   records. Avoid stamping a branch at head or resetting a shared database.
+   Classify shared revisions as above. Leave normal per-branch work unlisted.
+5. Run `tsent codegen --write-all` once in a disposable checkout against an
+   upgraded test database. Review `schema.py`, `schema.sql` and the migration diff.
+   Qualifying an existing object in its real schema should produce no physical
+   change. Investigate any proposed alteration. Keep applied history intact.
+   Repeat generation and check for a clean diff.
+6. Replay the full history and the standalone snapshot in separate empty
+   databases. A snapshot describes database setup and may omit handwritten
+   operations or version rows. Use the full history to provision a database
+   whose branches need canonical revision checks. Exercise upgrade, rollback,
+   retry and application reads and writes with public fallback disabled. Verify
+   shared IDs, data and revision numbers stay unchanged. Repeat with fallback
+   enabled if you use it.

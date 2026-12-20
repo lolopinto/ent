@@ -249,6 +249,9 @@ func TestFieldWithDeclaredDBExtension(t *testing.T) {
 		},
 	}
 
+	_, err := parseFromInputSchema(inputSchema, base.TypeScript)
+	require.ErrorContains(t, err, "requires installSchema")
+	inputSchema.GlobalSchema.DBExtensions[0].InstallSchema = "public"
 	schema, err := parseFromInputSchema(inputSchema, base.TypeScript)
 	require.NoError(t, err)
 
@@ -277,16 +280,14 @@ func TestDBExtensions(t *testing.T) {
 		GlobalSchema: &input.GlobalSchema{
 			DBExtensions: []*input.DBExtension{
 				{
-					Name:           "postgis",
-					ProvisionedBy:  "ent",
-					InstallSchema:  "public",
-					RuntimeSchemas: []string{"public"},
+					Name:          "postgis",
+					ProvisionedBy: "ent",
+					InstallSchema: "public",
 				},
 				{
-					Name:           "vector",
-					ProvisionedBy:  "external",
-					DropCascade:    true,
-					RuntimeSchemas: []string{"public", "extensions"},
+					Name:          "vector",
+					ProvisionedBy: "external",
+					DropCascade:   true,
 				},
 			},
 		},
@@ -299,7 +300,6 @@ func TestDBExtensions(t *testing.T) {
 	require.Len(t, dbExtensions, 2)
 	assert.Equal(t, "postgis", dbExtensions[0].Name)
 	assert.Equal(t, "ent", dbExtensions[0].ProvisionedBy)
-	assert.Equal(t, []string{"public"}, dbExtensions[0].RuntimeSchemas)
 	assert.Equal(t, "vector", dbExtensions[1].Name)
 	assert.Equal(t, "external", dbExtensions[1].ProvisionedBy)
 	assert.True(t, dbExtensions[1].DropCascade)

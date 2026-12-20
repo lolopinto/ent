@@ -40,7 +40,6 @@ export interface RuntimeDBExtension {
   provisionedBy?: "ent" | "external";
   version?: string;
   installSchema?: string;
-  runtimeSchemas?: string[];
   dropCascade?: boolean;
 }
 
@@ -74,8 +73,8 @@ export interface Config {
   // dev schema configuration
   devSchema?: RuntimeDevSchemaConfig;
 
-  // runtime extension configuration. when omitted, ent only uses the
-  // default schemas/type parsers registered by imported extension packages.
+  // Overrides the whole extension list from src/schema/.ent/extensions.json.
+  // An explicit empty list disables generated extension configuration.
   extensions?: RuntimeDBExtension[];
 }
 

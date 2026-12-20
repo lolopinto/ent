@@ -2654,10 +2654,9 @@ func TestDBExtensionsTemplateData(t *testing.T) {
 			GlobalSchema: &input.GlobalSchema{
 				DBExtensions: []*input.DBExtension{
 					{
-						Name:           "postgis",
-						ProvisionedBy:  "ent",
-						InstallSchema:  "public",
-						RuntimeSchemas: []string{"public"},
+						Name:          "postgis",
+						ProvisionedBy: "ent",
+						InstallSchema: "public",
 					},
 					{
 						Name:          "vector",
@@ -2674,12 +2673,12 @@ func TestDBExtensionsTemplateData(t *testing.T) {
 	require.Len(t, template.DBExtensions, 2)
 	assert.Equal(
 		t,
-		"{\"name\":\"postgis\", \"provisioned_by\":\"ent\", \"version\":None, \"install_schema\":\"public\", \"runtime_schemas\":[\"public\"], \"drop_cascade\":False}",
+		"{\"name\":\"postgis\", \"provisioned_by\":\"ent\", \"version\":None, \"install_schema\":\"public\", \"drop_cascade\":False}",
 		template.DBExtensions[0],
 	)
 	assert.Equal(
 		t,
-		"{\"name\":\"vector\", \"provisioned_by\":\"external\", \"version\":None, \"install_schema\":None, \"runtime_schemas\":[], \"drop_cascade\":True}",
+		"{\"name\":\"vector\", \"provisioned_by\":\"external\", \"version\":None, \"install_schema\":None, \"drop_cascade\":True}",
 		template.DBExtensions[1],
 	)
 }
@@ -3556,4 +3555,29 @@ func getEdgeByName(edgeName string, t *testing.T) *dbEdgeInfo {
 	}
 	require.Fail(t, "no edge for %s found", edgeName)
 	return nil
+}
+
+func TestExtensionReferencesUseGlobalInstallSchema(t *testing.T) {
+	model := &input.Schema{
+		GlobalSchema: &input.GlobalSchema{DBExtensions: []*input.DBExtension{
+			{Name: "example", InstallSchema: `Shared "Types"`},
+		}},
+		Nodes: map[string]*input.Node{"Record": {
+			Fields: []*input.Field{
+				{Name: "id", Type: &input.FieldType{DBType: input.UUID}, PrimaryKey: true},
+				{Name: "feature", Type: &input.FieldType{DBType: input.String, Type: "Feature", GraphQLType: "Feature",
+					PostgresType: "feature(12,3)[]", DBExtension: "example"}},
+			},
+			Indices: []*input.Index{{Name: "record_idx", Columns: []string{"feature"}, IndexType: "gin",
+				DBExtension: "example", Ops: map[string]string{"feature": "feature_ops"}}},
+		}},
+	}
+	db := getSchemaFromInput(t, model)
+	table := getTestTableFromSchema("Record", db, t)
+	column := getTestColumnFromTable(t, table, "feature")
+	assert.Equal(t, `auto_schema.schema_item.CustomSQLAlchemyType("\"Shared \"\"Types\"\"\".feature(12,3)[]")`, column.DBType)
+	idx := getTestIndexedConstraintFromTable(t, table, "feature").(*indexConstraint)
+	assert.Equal(t, `"Shared ""Types""".feature_ops`, idx.ops["feature"])
+	assert.Equal(t, "feature_ops", model.Nodes["Record"].Indices[0].Ops["feature"])
+	assert.Len(t, db.references, 2)
 }

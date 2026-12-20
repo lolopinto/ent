@@ -1,3 +1,4 @@
+import { DB } from "@snowtop/ent";
 import {
   GeographyPointType,
   GeometryPointType,
@@ -13,11 +14,10 @@ import {
 } from "./postgis";
 
 describe("PostGIS extension helper", () => {
-  test("uses public as the default runtime schema", () => {
+  test("defaults to database-managed provisioning", () => {
     expect(PostGISExtension()).toEqual({
       name: "postgis",
-      managed: true,
-      runtimeSchemas: ["public"],
+      provisionedBy: "ent",
       dropCascade: false,
     });
   });
@@ -25,8 +25,7 @@ describe("PostGIS extension helper", () => {
   test("can be marked as externally provisioned", () => {
     expect(PostGISExtension({ managed: false })).toEqual({
       name: "postgis",
-      managed: false,
-      runtimeSchemas: ["public"],
+      provisionedBy: "external",
       dropCascade: false,
     });
   });
@@ -63,7 +62,7 @@ describe("PostGIS query helpers", () => {
     const expression = distance("location", geoPoint(-122.4, 37.78));
 
     expect(expression.clause(1, "p")).toBe(
-      "ST_Distance(p.location, ST_GeogFromText($1))",
+      "\"public\".ST_Distance(p.location, \"public\".ST_GeogFromText($1))",
     );
     expect(expression.values()).toEqual(["SRID=4326;POINT(-122.4 37.78)"]);
   });
@@ -72,9 +71,33 @@ describe("PostGIS query helpers", () => {
     const clause = dWithin("location", geoPoint(-122.4, 37.78), 2500);
 
     expect(clause.clause(1, "p")).toBe(
-      "ST_DWithin(p.location, ST_GeogFromText($1), $2)",
+      "\"public\".ST_DWithin(p.location, \"public\".ST_GeogFromText($1), $2)",
     );
     expect(clause.values()).toEqual(["SRID=4326;POINT(-122.4 37.78)", 2500]);
+  });
+
+  test("uses the configured installation for spatial functions", () => {
+    const previous = DB.instance;
+    try {
+      DB.instance = {
+        db: { extensions: [PostGISExtension({ installSchema: "addons" })] },
+      } as DB;
+      expect(distance("point", geoPoint(1, 2)).clause(1)).toBe(
+        '"addons".ST_Distance(point, "addons".ST_GeogFromText($1))',
+      );
+    } finally {
+      DB.instance = previous;
+    }
+  });
+
+  test("quotes a shared schema for both the predicate and constructor", () => {
+    const p = geoPoint(-122.4, 37.78);
+    const options = { schema: 'Shared "Geo"', kind: "geometry" as const };
+    const clause = dWithin("location", p, 10, options);
+    expect(clause.clause(1)).toBe(
+      '"Shared ""Geo""".ST_DWithin(location, "Shared ""Geo""".ST_GeomFromEWKT($1), $2)',
+    );
+    expect(clause.instanceKey()).not.toBe(dWithin("location", p, 10).instanceKey());
   });
 
   test("computed select/order helpers share the same expression", () => {
@@ -86,11 +109,11 @@ describe("PostGIS query helpers", () => {
 
     expect(selected.alias).toBe("distance_meters");
     expect(selected.expression.clause(1, "p")).toBe(
-      "ST_Distance(p.location, ST_GeogFromText($1))",
+      "\"public\".ST_Distance(p.location, \"public\".ST_GeogFromText($1))",
     );
     expect(orderby.column).toBe("distance_meters");
     expect(orderby.expression?.clause(1, "p")).toBe(
-      "ST_Distance(p.location, ST_GeogFromText($1))",
+      "\"public\".ST_Distance(p.location, \"public\".ST_GeogFromText($1))",
     );
   });
 });
@@ -158,7 +181,6 @@ describe("PostGIS runtime initialization", () => {
   test("registers point type handlers through the core runtime registry", () => {
     expect(postgisRuntimeHandler).toEqual({
       name: "postgis",
-      runtimeSchemas: ["public"],
       types: [
         {
           name: "geometry",
