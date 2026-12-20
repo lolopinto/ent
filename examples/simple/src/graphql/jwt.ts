@@ -44,7 +44,11 @@ export function createJWT(env: NodeJS.ProcessEnv) {
           return claims.sub;
         }
       } catch (err) {
-        if (!(err instanceof jwt.JsonWebTokenError)) {
+        // jsonwebtoken can surface a JSON parse error for a malformed payload.
+        if (
+          !(err instanceof jwt.JsonWebTokenError) &&
+          !(err instanceof SyntaxError)
+        ) {
           throw err;
         }
       }

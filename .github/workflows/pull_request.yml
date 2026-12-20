@@ -42,7 +42,7 @@ jobs:
             fi
           }
           check_paths go ent internal tsent go.mod go.sum testdata/codegen_matrix examples/simple ts/packages/ent-graphql-tests ts/src ts/swc-tools ts/package.json ts/package-lock.json .github/workflows/go_ci.yml
-          check_paths node ts examples .github/workflows/node.js.yml
+          check_paths node ts examples testdata/flower.jpg .github/workflows/node.js.yml
           check_paths python python .github/workflows/python_ci.yml
           check_paths docs docs .github/workflows/docs_build.yml
           check_paths docker release_image ts/Dockerfile ts/Dockerfile.tmpl ts/check-node-version.sh ts/install-bun.sh ts/swc-tools ts/.dockerignore .github/workflows/new_docker_image.yml
@@ -96,15 +96,26 @@ jobs:
       - name: Validate release version files
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          # Mirror the push to main. A competing release can already have
-          # landed the same Docker version since the PR branched.
-          changed="$(git diff --no-renames --name-only "$BASE" "$GITHUB_SHA" -- release_image)"
-          if grep -Eq '^release_image/(auto_schema_version|tsent_version)\.txt$' <<< "$changed" &&
-            ! grep -qx 'release_image/docker_version.txt' <<< "$changed"; then
-            echo "release_image/docker_version.txt must change with auto_schema_version.txt or tsent_version.txt"
-            exit 1
+          # An image-only bump can disappear from the merge diff if another
+          # release on main already used the proposed version.
+          image=release_image/docker_version.txt
+          proposed="$(git diff --no-renames --name-only "$BASE...$HEAD" -- "$image")"
+          merged="$(git diff --no-renames --name-only "$BASE" "$GITHUB_SHA" -- \
+            "$image" release_image/auto_schema_version.txt release_image/tsent_version.txt)"
+          if [[ -n "$proposed" || -n "$merged" ]]; then
+            # Compare the tags as read by release_image/main.go.
+            version() {
+              git show "$1:$image" | python3 -c 'import sys; print(sys.stdin.read().strip())'
+            }
+            base_tag="$(version "$BASE")"
+            merge_tag="$(version "$GITHUB_SHA")"
+            if [[ -z "$merge_tag" || "$merge_tag" == "$base_tag" ]]; then
+              echo "release_image/docker_version.txt must change to a different, nonempty tag for an image or package release"
+              exit 1
+            fi
           fi
 
       - name: Verify referenced release versions

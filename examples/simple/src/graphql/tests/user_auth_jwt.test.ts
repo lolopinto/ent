@@ -98,6 +98,12 @@ test("a bearer token authenticates each request with fresh viewer data", async (
   expect(await profile(app, viewerID)).toEqual(anonymous);
   expect(await profile(otherApp, viewerID, token)).toEqual(anonymous);
   expect(await profile(app, viewerID, "invalid")).toEqual(anonymous);
+  const [header, payload, signature] = token.split(".");
+  const truncated = Buffer.from(payload, "base64url")
+    .subarray(0, -1)
+    .toString("base64url");
+  const malformed = [header, truncated, signature].join(".");
+  expect(await profile(app, viewerID, malformed)).toEqual(anonymous);
   const expired = jwt.sign({ ...claims, exp: claims.iat! - 1 }, secret);
   expect(await profile(app, viewerID, expired)).toEqual(anonymous);
 });
