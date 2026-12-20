@@ -1,6 +1,8 @@
 import { once } from "node:events";
 import { createServer } from "node:http";
+import express from "express";
 import { GraphQLObjectType, GraphQLSchema, GraphQLString } from "graphql";
+import supertest from "supertest";
 import { expectQueryFromRoot } from "./index";
 
 const schema = new GraphQLSchema({
@@ -55,9 +57,39 @@ test("GraphQL refuses an ambiguous caller-owned wildcard listener", async () => 
     await expect(
       expectQueryFromRoot({ ...config, server }, ["", "world"]),
     ).rejects.toThrow("127.0.0.1");
+    await expect(
+      expectQueryFromRoot({ ...config, test: supertest(server) }, [
+        "",
+        "world",
+      ]),
+    ).rejects.toThrow("127.0.0.1");
     expect(requests).toBe(0);
     expect(server.listening).toBe(true);
   } finally {
     server.close();
   }
+});
+
+test("the supplied HTTP server runs its connection hooks and owns the request", async () => {
+  let connections = 0;
+  const server = createServer((_req, res) => {
+    res.setHeader("Content-Type", "application/json");
+    res.end(JSON.stringify({ data: { hello: "world" } }));
+  });
+  server.on("connection", () => connections++);
+  await expectQueryFromRoot({ ...config, server }, ["", "world"]);
+  expect(connections).toBe(1);
+  expect(server.listening).toBe(false);
+});
+
+test("an external agent can start with a health request and a GraphQL query", async () => {
+  const app = express();
+  app.get("/health", (_req, res) => res.sendStatus(200));
+  app.post("/graphql", (_req, res) => res.json({ data: { hello: "world" } }));
+  const agent = supertest.agent(app);
+  const [, result] = await Promise.all([
+    agent.get("/health").expect(200),
+    expectQueryFromRoot({ ...config, test: agent }, ["", "world"]),
+  ]);
+  expect(result).toBe(agent);
 });
