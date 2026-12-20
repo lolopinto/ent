@@ -74,7 +74,7 @@ class simpleClause<T extends Data, K = keyof T> implements Clause<T, K> {
     if (DB.getDialect() === Dialect.Postgres) {
       return `${renderCol(this.col, this.opts?.overrideAlias, alias)} ${
         this.op
-      } ${postgresPlaceholder(idx, this.value, this.opts?.jsonType)}`;
+      } ${postgresPlaceholder(idx, rawValue(this.value), this.opts?.jsonType)}`;
     }
     return `${renderCol(this.col, this.opts?.overrideAlias, alias)} ${
       this.op
@@ -119,12 +119,13 @@ class simpleClause<T extends Data, K = keyof T> implements Clause<T, K> {
     if (nullClause) {
       return nullClause.instanceKey();
     }
-    if (this.opts?.overrideAlias) {
-      return `${this.opts.overrideAlias}.${this.col}${this.op}${rawValue(
-        this.value,
-      )}`;
+    const value = rawValue(this.value);
+    const column = renderCol(this.col, this.opts?.overrideAlias);
+    // A typed document and its untyped JSON string can match different rows.
+    if (this.opts?.jsonType && typeof value === "string") {
+      return JSON.stringify([column, this.op, this.opts.jsonType, value]);
     }
-    return `${this.col}${this.op}${rawValue(this.value)}`;
+    return `${column}${this.op}${value}`;
   }
 }
 

@@ -1,6 +1,9 @@
 import { TypeOverrides } from "pg";
-import DB, { Dialect, getSQLState } from "./db";
-import { Eq } from "./clause";
+import DB, { Dialect, defaultTimestampParser, getSQLState } from "./db";
+import { loadConfig } from "./config";
+import { Eq, sensitiveValue } from "./clause";
+import { ContextCache } from "./context";
+import { loadRows } from "./ent";
 import { ObjectLoaderFactory } from "./loaders";
 import { TempDB, getSchemaTable } from "../testutils/db/temp_db";
 import {
@@ -28,6 +31,8 @@ beforeAll(async () => {
   await tdb.beforeAll(false);
   await tdb.getPostgresClient().query(`
     CREATE SCHEMA ent_feature;
+    CREATE TABLE json_keys (id int, body jsonb);
+    INSERT INTO json_keys VALUES (1, '{"tenant":1}'), (2, to_jsonb('{"tenant":1}'::text));
     CREATE TABLE public.marker (source text);
     INSERT INTO public.marker VALUES ('public');
     CREATE TABLE ent_feature.marker (source text);
@@ -390,8 +395,9 @@ test("URL session values override pool settings even with a dev schema", async (
 
 if (driver === "pg") {
   test("pool defaults respect caller parsers without borrowing unrelated overrides", async () => {
-    const types = new TypeOverrides();
-    types.setTypeParser(1082, (value) => "custom " + value);
+    const parent = new TypeOverrides();
+    parent.setTypeParser(1082, (value) => "custom " + value);
+    const types = new TypeOverrides(parent);
     types.setTypeParser(1009, () => ["custom text"]);
     const db = connect({
       db: {
@@ -425,3 +431,115 @@ test("a broken pipe is not a PostgreSQL SQLSTATE", () => {
   });
   expect(getSQLState(err)).toBeUndefined();
 });
+
+const documentKey = JSON.stringify({ tenant: 1 });
+const jsonKeys = { tableName: "json_keys", fields: ["id"] };
+
+test("redacted JSONB equality binds the same document as plain equality", async () => {
+  connect();
+  const clause = Eq("body", sensitiveValue(documentKey), undefined, "jsonb");
+  expect(clause.logValues()).toEqual(["*".repeat(documentKey.length)]);
+  expect(await loadRows({ ...jsonKeys, clause })).toEqual([{ id: 1 }]);
+});
+
+test("a cached equality lookup distinguishes the JSON binding type", async () => {
+  connect();
+  const context = {
+    cache: new ContextCache(),
+    getViewer: () => new LoggedOutViewer(),
+  };
+  const untyped = Eq("body", documentKey);
+  const typed = Eq("body", documentKey, undefined, "jsonb");
+  const original = await loadRows({ ...jsonKeys, clause: untyped });
+  expect(await loadRows({ ...jsonKeys, context, clause: untyped })).toEqual(
+    original,
+  );
+  expect(await loadRows({ ...jsonKeys, context, clause: typed })).toEqual([
+    { id: 1 },
+  ]);
+  expect(typed.instanceKey()).not.toBe(untyped.instanceKey());
+  expect(typed.instanceKey()).toBe(
+    Eq("body", sensitiveValue(documentKey), undefined, "jsonb").instanceKey(),
+  );
+  expect(typed.instanceKey()).not.toBe(
+    Eq("body", documentKey, undefined, "json").instanceKey(),
+  );
+});
+
+test("zero pool timeouts preserve limits from startup options", async () => {
+  const url = new URL("postgres://localhost:5432/" + tdb.getDB());
+  url.username = process.env.POSTGRES_USER || "";
+  url.password = process.env.POSTGRES_PASSWORD || "";
+  url.searchParams.set(
+    "options",
+    "-c statement_timeout=100 -c lock_timeout=678 -c idle_in_transaction_session_timeout=12345",
+  );
+  const db = connect({
+    connectionString: url.toString(),
+    cfg: {
+      statement_timeout: 0,
+      lock_timeout: 0,
+      idle_in_transaction_session_timeout: 0,
+    },
+    devSchema: { enabled: true, schemaName: "ent_feature" },
+  });
+  const { rows } = await db
+    .getPool()
+    .query(
+      "SELECT current_setting('statement_timeout') AS timeout, current_setting('lock_timeout') AS lock_timeout, current_setting('idle_in_transaction_session_timeout') AS idle",
+    );
+  expect(rows).toEqual([
+    { timeout: "100ms", lock_timeout: "678ms", idle: "12345ms" },
+  ]);
+  await expect(db.getPool().query("SELECT pg_sleep(0.25)")).rejects.toThrow(
+    /statement timeout/,
+  );
+});
+
+test("loading log settings leaves the active dev schema and pool intact", async () => {
+  const db = connect({
+    devSchema: { enabled: true, schemaName: "ent_feature" },
+  });
+  const url = new URL("postgres://localhost:5432/" + tdb.getDB());
+  url.username = process.env.POSTGRES_USER || "";
+  url.password = process.env.POSTGRES_PASSWORD || "";
+  const oldRuntime = process.env.ENT_RUNTIME;
+  try {
+    process.env.DB_CONNECTION_STRING = url.toString();
+    process.env.ENT_RUNTIME = bun ? "bun" : "node";
+    loadConfig(Buffer.from("log: info"));
+    tdb.trackRuntimeDB();
+    const current = DB.getInstance();
+    const { rows } = await current.getPool().query("SELECT source FROM marker");
+    expect(rows).toEqual([{ source: "feature" }]);
+    expect(current).toBe(db);
+  } finally {
+    delete process.env.DB_CONNECTION_STRING;
+    if (oldRuntime === undefined) {
+      delete process.env.ENT_RUNTIME;
+    } else {
+      process.env.ENT_RUNTIME = oldRuntime;
+    }
+  }
+});
+
+if (driver === "pg") {
+  test("an explicit pg timestamp parser wins even when identical to the driver default", async () => {
+    const types = new TypeOverrides();
+    types.setTypeParser(1114, defaultTimestampParser);
+    const db = connect({
+      db: {
+        host: "localhost",
+        database: tdb.getDB(),
+        user: process.env.POSTGRES_USER,
+        password: process.env.POSTGRES_PASSWORD,
+        types,
+      },
+    });
+    // pg supports infinite timestamps. Ent's default UTC parser does not.
+    const { rows } = await db
+      .getPool()
+      .query("SELECT 'infinity'::timestamp AS until");
+    expect(rows[0].until).toBe(defaultTimestampParser("infinity"));
+  });
+}

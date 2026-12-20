@@ -3,6 +3,7 @@ import {
   DateType,
   IntegerListType,
   StructType,
+  EnumType,
   EntSchema,
   StringType,
   TimestamptzType,
@@ -12,16 +13,20 @@ const SearchDocumentSchema = new EntSchema({
   tableName: "matrix_pg_search_documents",
   fields: {
     title: StringType({ unique: true }),
-    publishedOn: DateType(),
-    ranks: IntegerListType(),
+    publishedOn: DateType({ serverDefault: new Date("2024-01-02T12:00:00Z") }),
+    ranks: IntegerListType({ serverDefault: [] }),
     prefs: StructType({
       tsType: "DocumentPrefs",
+      serverDefault: { theme: "light" },
       fields: { theme: StringType() },
     }),
     body: StringType({
       nullable: true,
     }),
-    category: StringType({
+    category: EnumType({
+      // The generated convertList function must coexist with the runtime helper.
+      tsType: "List",
+      values: ["general", "featured"],
       serverDefault: "general",
     }),
     publishedAt: TimestamptzType(),

@@ -3,6 +3,7 @@ import { load } from "js-yaml";
 import { DateTime } from "luxon";
 import pg, { Pool, PoolClient, PoolConfig } from "pg";
 import { log } from "./logger";
+import { resolveRuntime } from "./runtime";
 import type {
   PostgresDriver,
   RuntimeDBExtension,
@@ -83,36 +84,6 @@ export enum Dialect {
   SQLite = "sqlite",
 }
 
-function normalizeRuntimeMode(runtime?: RuntimeMode | string): RuntimeMode {
-  switch (runtime) {
-    case undefined:
-    case "":
-    case "node":
-      return "node";
-    case "bun":
-      return "bun";
-    default:
-      throw new Error(`invalid runtime "${runtime}". valid values: node, bun`);
-  }
-}
-
-function normalizePostgresDriver(
-  driver?: PostgresDriver | string,
-): PostgresDriver {
-  switch (driver) {
-    case undefined:
-    case "":
-    case "pg":
-      return "pg";
-    case "bun":
-      return "bun";
-    default:
-      throw new Error(
-        `invalid postgresDriver "${driver}". valid values: pg, bun`,
-      );
-  }
-}
-
 function parseConnectionString(
   str: string,
   args?: clientConfigArgs,
@@ -151,6 +122,7 @@ interface DatabaseInfo {
 }
 
 interface clientConfigArgs {
+  runtimeSource?: "object" | "yaml";
   runtime?: RuntimeMode;
   postgresDriver?: PostgresDriver;
   connectionString?: string;
@@ -167,13 +139,7 @@ interface clientConfigArgs {
 // database file in yml file
 // database/config.yml
 function getClientConfig(args?: clientConfigArgs): DatabaseInfo | null {
-  const runtime = normalizeRuntimeMode(
-    args?.runtime ?? (process.env.ENT_RUNTIME as RuntimeMode | undefined),
-  );
-  const postgresDriver = normalizePostgresDriver(
-    args?.postgresDriver ??
-      (process.env.ENT_POSTGRES_DRIVER as PostgresDriver | undefined),
-  );
+  const { runtime, postgresDriver } = resolveRuntime(args, args?.runtimeSource);
 
   // if there's a db connection string, use that first
   const str = process.env.DB_CONNECTION_STRING;
@@ -396,7 +362,8 @@ function createBunSQLConfig(
     "idle_in_transaction_session_timeout",
   ] as const) {
     const value = config[key];
-    if (typeof value === "number" && !url?.searchParams.has(key)) {
+    // Like pg, omit zero defaults so they cannot reset startup -c settings.
+    if (typeof value === "number" && value !== 0 && !url?.searchParams.has(key)) {
       connection[key] = value;
     }
   }
@@ -503,9 +470,7 @@ export default class DB {
       const extensions = resolveExtensions(db.extensions);
       db.extensions = extensions;
       const searchPath = devSchemaSearchPath(resolvedDevSchema);
-      const postgresDriver = normalizePostgresDriver(db.postgresDriver);
-      db.runtime = normalizeRuntimeMode(db.runtime);
-      db.postgresDriver = postgresDriver;
+      const postgresDriver = db.postgresDriver ?? "pg";
 
       const schemaName = resolvedDevSchema.schemaName;
 
@@ -668,14 +633,28 @@ function withCustomParsers(
   if (!custom) {
     return defaults;
   }
-  // A pg TypeOverrides instance falls through to pg's parser for unmodified
-  // OIDs. Apply Ent's defaults only to those, including late extension parsers.
+  // A general parser provider owns parsing. pg.TypeOverrides is an overlay.
+  // Its public getTypeParser cannot distinguish an explicit default parser
+  // from an implicit fallback. Isolate pg's registration lookup here.
+  if (!(custom instanceof pg.TypeOverrides)) {
+    return custom;
+  }
+  const overlay = custom as pg.CustomTypesConfig & {
+    getOverrides?(format: string): Record<number, unknown>;
+    _types?: pg.CustomTypesConfig;
+  };
+  if (!overlay.getOverrides) {
+    return custom;
+  }
+  const overrides = overlay.getOverrides.bind(overlay);
+  const parent = overlay._types;
+  const fallback =
+    parent && parent !== pg.types
+      ? withCustomParsers(defaults, parent)
+      : defaults;
   return {
-    getTypeParser(oid, format) {
-      const parser = custom.getTypeParser(oid, format);
-      return parser === pg.types.getTypeParser(oid, format)
-        ? defaults.getTypeParser(oid, format)
-        : parser;
+    getTypeParser(oid, format = "text") {
+      return overrides(format)[oid] ?? fallback.getTypeParser(oid, format);
     },
   };
 }

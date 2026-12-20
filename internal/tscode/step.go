@@ -1296,6 +1296,11 @@ func getBaseFuncs(s *schema.Schema, imps *tsimport.Imports) template.FuncMap {
 			ret = fmt.Sprintf("%s(%s)", conv, ret)
 		}
 
+		// Create privacy checks construct an entity before the database has
+		// supplied defaults. Convert only the values that are already present.
+		if f.DefaultValue() != nil {
+			return fmt.Sprintf("%s === undefined ? undefined : %s", val, ret), nil
+		}
 		return ret, nil
 	}
 

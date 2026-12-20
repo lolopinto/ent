@@ -20,7 +20,9 @@ native SQL use the server-side `statement_timeout` in milliseconds. The pg
 client-side `query_timeout` and custom pg parsers are unsupported.
 
 `ENT_RUNTIME` and `ENT_POSTGRES_DRIVER` override YAML during generation and
-application config loading. Explicit options passed to `loadConfig({...})`
+application config loading. Both validate the YAML target first. Loading
+logging settings alone leaves an existing pool and its dev schema intact.
+Explicit options passed to `loadConfig({...})`
 win over the environment. Defaults are Node and pg. Run codegen after changing
 targets to refresh generated GraphQL modules. The launcher setting does not
 start your application. Run the application with the selected runtime.
