@@ -551,6 +551,10 @@ func runCodegenFixture(t *testing.T, repo, appRoot string, fixture fixture) {
 	runFixtureGeneratedAssertions(t, appRoot)
 
 	cmd := exec.Command(filepath.Join(repo, "ts", "node_modules", ".bin", "tsc"), "--noEmit", "--project", filepath.Join(appRoot, "tsconfig.generated.json"))
+	if fixtureHasSurface(fixture, "postgres_runtime") {
+		// Omitted server defaults on create must not widen loaded entity types.
+		cmd.Args = append(cmd.Args, "--strictNullChecks")
+	}
 	cmd.Dir = appRoot
 	out, err := cmd.CombinedOutput()
 	if err != nil {
