@@ -138,7 +138,10 @@ docker-compose -f docker-compose.dev.yml run --rm app tsent downgrade {rev}
 
 ### downgrade and keep schema files
 
-This can be used when working on multiple branches at the same time.
+PostgreSQL dev schemas always retain revision files on downgrade. A project
+with a [database-wide revision manifest](configuration.md#database-wide-revisions)
+also retains them in the canonical database. Elsewhere, use `--keep_schema_files`
+to roll back the database without deleting the corresponding files.
 
 If you want to switch from one branch to another and want to change database back to a common ancestor:
 
@@ -154,7 +157,7 @@ docker-compose -f docker-compose.dev.yml run --rm app tsent downgrade --keep_sch
 
 ### downgrade one revision in a branch
 
-It's possible to end up with multiple branches. This can happen when multiple people make changes to the database from a common ancestor.
+This example concerns branches in Alembic's revision graph. They can arise when developers independently add migrations from a common ancestor.
 
 For example, git branch `main` is at `rev1`.
 
@@ -248,7 +251,22 @@ docker-compose -f docker-compose.dev.yml run --rm app tsent delete_schema Holida
 
 ## squash
 
-Squashes the last N revisions into one. It's mainly used to make it easier to keep a clean history. It's currently implemented naively by downgrading the last N and detecting all the most recent changes into one.
+Run this command against a disposable copy of the canonical database with dev
+schemas disabled. A dev schema only sees branch-local changes and cannot
+safely rebuild a shared history. Projects with `database_revisions.json` need a
+reviewed replacement history and manifest.
+
+`tsent squash N` downgrades the last N revisions and generates a replacement.
+Ent preserves managed extension creation from those revisions and leaves
+earlier installations with their original revision. Use literal declarations
+for structured `op.create_db_extension` calls. When a partial squash encounters
+a dynamic declaration it cannot classify, it stops before rollback. Review
+handwritten SQL and Python separately.
+
+`tsent squash all` builds a new baseline from the declared schema. It includes
+Ent-managed extension creation even when the comparison database already has
+the extension. Provision external extensions separately. Before adopting any
+squash, replay the replacement history on a fresh database.
 
 Consider these workflows for example when iterating:
 

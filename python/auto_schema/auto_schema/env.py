@@ -149,6 +149,7 @@ def run_migrations_online():
             connection=connection,
             target_metadata=target_metadata,
             include_schemas=False,
+            ent_squash_extensions=context.config.attributes.get("ent_squash_extensions"),
             **runner.Runner.get_opts(),
         )
 

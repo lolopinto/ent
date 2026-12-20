@@ -37,6 +37,8 @@ type Schema struct {
 	extraEdgeFields             []*field.Field
 	edgeIndices                 []*input.Index
 	dbExtensions                []*input.DBExtension
+	extensionTypes              map[*field.Field]*ExtensionReference
+	operatorClasses             map[*input.Index]map[string]*ExtensionReference
 	initGlobalSchema            bool
 	globalSchemaTransformsEdges bool
 	tables                      NodeMapInfo
@@ -684,7 +686,7 @@ func (s *Schema) parseGlobalSchemaEarly(cfg codegenapi.Config, gs *input.GlobalS
 	}
 
 	if len(gs.GlobalFields) > 0 {
-		fi, err := field.NewFieldInfoFromInputs(cfg, "global", gs.GlobalFields, &field.Options{
+		fi, err := s.parseFieldInfo(cfg, "global", gs.GlobalFields, &field.Options{
 			SortFields: true,
 		})
 		if err != nil {
@@ -737,13 +739,14 @@ func (s *Schema) parseGlobalSchema(cfg codegenapi.Config, gs *input.GlobalSchema
 	}
 
 	if len(gs.ExtraEdgeFields) > 0 {
-		fi, err := field.NewFieldInfoFromInputs(cfg, "global", gs.ExtraEdgeFields, &field.Options{
+		fi, err := s.parseFieldInfo(cfg, "global", gs.ExtraEdgeFields, &field.Options{
 			SortFields: true,
 		})
 		if err != nil {
 			errs = append(errs, err)
+		} else {
+			s.extraEdgeFields = fi.AllFields()
 		}
-		s.extraEdgeFields = fi.AllFields()
 	}
 
 	if len(gs.EdgeIndices) > 0 {
@@ -823,47 +826,44 @@ func (s *Schema) DBExtension(name string) *input.DBExtension {
 var extensionType = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_$]*(\([a-zA-Z0-9_, +.-]+\))?(\[\])*$`)
 var extensionOperatorClass = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_$]*$`)
 
-func (s *Schema) validateFieldMetadata(nodeName string, inputField *input.Field) error {
-	if inputField == nil || inputField.Type == nil {
+// All field sources, including the extra columns on edge tables, pass through
+// here. AllFields includes derived and database-only fields.
+func (s *Schema) parseFieldInfo(cfg codegenapi.Config, nodeName string, fields []*input.Field, opts *field.Options) (*field.FieldInfo, error) {
+	info, err := field.NewFieldInfoFromInputs(cfg, nodeName, fields, opts)
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range info.AllFields() {
+		if err := s.resolveFieldMetadata(nodeName, f); err != nil {
+			return nil, err
+		}
+	}
+	return info, nil
+}
+
+func (s *Schema) resolveFieldMetadata(nodeName string, f *field.Field) error {
+	typ := f.GetPostgresType()
+	if typ != "" && strings.TrimSpace(typ) == "" {
+		return fmt.Errorf("postgres type for field %s on %s cannot be empty", f.FieldName, nodeName)
+	}
+	if typ != "" && entconfig.IsSQLiteDialect() {
+		return fmt.Errorf("field %s on %s uses postgres type %s and is only supported on postgres", f.FieldName, nodeName, typ)
+	}
+	if f.GetDBExtension() == "" {
 		return nil
 	}
-
-	typ := inputField.Type
-	if typ.PostgresType != "" && strings.TrimSpace(typ.PostgresType) == "" {
-		return fmt.Errorf("postgres type for field %s on %s cannot be empty", inputField.Name, nodeName)
+	context := fmt.Sprintf("field %s on %s", f.FieldName, nodeName)
+	ext, err := s.resolveExtension(f.GetDBExtension(), typ != "", context)
+	if err != nil || typ == "" {
+		return err
 	}
-	if typ.PostgresType != "" && entconfig.IsSQLiteDialect() {
-		return fmt.Errorf("field %s on %s uses postgres type %s and is only supported on postgres", inputField.Name, nodeName, strings.TrimSpace(typ.PostgresType))
+	if !extensionType.MatchString(typ) {
+		return fmt.Errorf("%s requires an unqualified extension type", context)
 	}
-
-	if typ.DBExtension != "" {
-		extension := strings.TrimSpace(typ.DBExtension)
-		if extension == "" {
-			return fmt.Errorf("db extension for field %s on %s cannot be empty", inputField.Name, nodeName)
-		}
-		declared := s.DBExtension(extension)
-		if declared == nil {
-			return fmt.Errorf("field %s on %s requires db extension %s to be declared in the global schema", inputField.Name, nodeName, extension)
-		}
-		if typ.PostgresType != "" {
-			if declared.InstallSchema == "" {
-				return fmt.Errorf("field %s on %s requires installSchema for db extension %s", inputField.Name, nodeName, extension)
-			}
-			if !extensionType.MatchString(typ.PostgresType) {
-				return fmt.Errorf("field %s on %s requires an unqualified extension type", inputField.Name, nodeName)
-			}
-		}
-		if entconfig.IsSQLiteDialect() {
-			return fmt.Errorf("field %s on %s requires postgres db extension %s and is only supported on postgres", inputField.Name, nodeName, extension)
-		}
+	if s.extensionTypes == nil {
+		s.extensionTypes = make(map[*field.Field]*ExtensionReference)
 	}
-
-	for _, derivedField := range inputField.DerivedFields {
-		if err := s.validateFieldMetadata(nodeName, derivedField); err != nil {
-			return err
-		}
-	}
-
+	s.extensionTypes[f] = newExtensionReference(ext, typ, "")
 	return nil
 }
 
@@ -893,24 +893,25 @@ func (s *Schema) validateIndexMetadata(index *input.Index, validColumn func(stri
 	}
 
 	if index.DBExtension != "" {
-		extension := strings.TrimSpace(index.DBExtension)
-		if extension == "" {
-			return fmt.Errorf("db extension cannot be empty for %s", context)
+		ext, err := s.resolveExtension(index.DBExtension, len(index.Ops) > 0, context)
+		if err != nil {
+			return err
 		}
-		declared := s.DBExtension(extension)
-		if declared == nil {
-			return fmt.Errorf("%s requires db extension %s to be declared in the global schema", context, extension)
+		method := strings.ToLower(string(index.IndexType))
+		if method == "" {
+			method = "btree"
 		}
-		if len(index.Ops) > 0 && declared.InstallSchema == "" {
-			return fmt.Errorf("%s requires installSchema for db extension %s", context, extension)
-		}
-		for _, op := range index.Ops {
+		for col, op := range index.Ops {
 			if !extensionOperatorClass.MatchString(op) {
 				return fmt.Errorf("%s requires an unqualified extension operator class", context)
 			}
-		}
-		if entconfig.IsSQLiteDialect() {
-			return fmt.Errorf("%s requires postgres db extension %s and is only supported on postgres", context, extension)
+			if s.operatorClasses == nil {
+				s.operatorClasses = make(map[*input.Index]map[string]*ExtensionReference)
+			}
+			if s.operatorClasses[index] == nil {
+				s.operatorClasses[index] = make(map[string]*ExtensionReference)
+			}
+			s.operatorClasses[index][col] = newExtensionReference(ext, op, method)
 		}
 	}
 
@@ -1077,7 +1078,7 @@ func (s *Schema) processFields(cfg codegenapi.Config, nodeName string, fields []
 		overrides = node.FieldOverrides
 	}
 
-	fieldInfo, err := field.NewFieldInfoFromInputs(
+	fieldInfo, err := s.parseFieldInfo(
 		cfg,
 		nodeName,
 		fields,
@@ -1088,12 +1089,6 @@ func (s *Schema) processFields(cfg codegenapi.Config, nodeName string, fields []
 
 	if err != nil {
 		return nil, err
-	}
-
-	for _, inputField := range fields {
-		if err := s.validateFieldMetadata(nodeName, inputField); err != nil {
-			return nil, err
-		}
 	}
 
 	for _, f := range fieldInfo.EntFields() {
@@ -1186,7 +1181,7 @@ func (s *Schema) checkForEnum(cfg codegenapi.Config, f *field.Field, ci *customt
 	}
 	actualSubFields := subFields.([]*input.Field)
 	// use the parent of the field to determine or just nest it all the way based on parent
-	fi, err := field.NewFieldInfoFromInputs(cfg, f.FieldName, actualSubFields, &field.Options{
+	fi, err := s.parseFieldInfo(cfg, f.FieldName, actualSubFields, &field.Options{
 		// no builder type on sub-fields
 		ForceDisableBuilderType: true,
 	})
@@ -1246,7 +1241,7 @@ func (s *Schema) checkCustomInterface(cfg codegenapi.Config, f *field.Field, roo
 		root.Children = append(root.Children, ci)
 	}
 
-	fi, err := field.NewFieldInfoFromInputs(cfg, f.FieldName, subFields, &field.Options{
+	fi, err := s.parseFieldInfo(cfg, f.FieldName, subFields, &field.Options{
 		ForceDisableBuilderType: true,
 	})
 	if err != nil {
@@ -1304,7 +1299,7 @@ func (s *Schema) getCustomUnion(cfg codegenapi.Config, f *field.Field, globalTyp
 	}
 
 	actualSubFields := unionFields.([]*input.Field)
-	fi, err := field.NewFieldInfoFromInputs(cfg, f.FieldName, actualSubFields, &field.Options{
+	fi, err := s.parseFieldInfo(cfg, f.FieldName, actualSubFields, &field.Options{
 		ForceDisableBuilderType: true,
 	})
 	if err != nil {
@@ -1318,7 +1313,7 @@ func (s *Schema) getCustomUnion(cfg codegenapi.Config, f *field.Field, globalTyp
 		ci.GraphQLFieldName = f2.GetGraphQLName()
 
 		// get the fields and add to custom interface
-		fi2, err := field.NewFieldInfoFromInputs(cfg, f2.FieldName, subFields, &field.Options{
+		fi2, err := s.parseFieldInfo(cfg, f2.FieldName, subFields, &field.Options{
 			ForceDisableBuilderType: true,
 		})
 		if err != nil {

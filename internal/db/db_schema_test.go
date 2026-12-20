@@ -3581,3 +3581,26 @@ func TestExtensionReferencesUseGlobalInstallSchema(t *testing.T) {
 	assert.Equal(t, "feature_ops", model.Nodes["Record"].Indices[0].Ops["feature"])
 	assert.Len(t, db.references, 2)
 }
+
+func TestExtraEdgeColumnUsesResolvedExtension(t *testing.T) {
+	db := getSchemaFromInput(t, &input.Schema{
+		GlobalSchema: &input.GlobalSchema{
+			DBExtensions: []*input.DBExtension{{Name: "vector", InstallSchema: "shared"}},
+			ExtraEdgeFields: []*input.Field{{Name: "feature", Type: &input.FieldType{
+				DBType: input.String, Type: "Feature", GraphQLType: "Feature", PostgresType: "VECTOR(6)", DBExtension: "vector",
+			}}},
+			EdgeIndices: []*input.Index{{Name: "edge_idx", Columns: []string{"feature"}, IndexType: "hnsw", DBExtension: "vector", Ops: map[string]string{"feature": "VECTOR_L2_OPS"}}},
+		},
+		Nodes: map[string]*input.Node{"User": {
+			Fields:     []*input.Field{{Name: "id", Type: &input.FieldType{DBType: input.UUID}, PrimaryKey: true}},
+			AssocEdges: []*input.AssocEdge{{Name: "friends", SchemaName: "User"}},
+		}},
+	})
+	table := db.tableMap["user_friends_edges"]
+	require.NotNil(t, table)
+	col := getTestColumnFromTable(t, table, "feature")
+	require.Equal(t, `auto_schema.schema_item.CustomSQLAlchemyType("\"shared\".vector(6)")`, col.DBType)
+	idx := getTestIndexedConstraintFromTable(t, table, "feature").(*indexConstraint)
+	require.Equal(t, `"shared".vector_l2_ops`, idx.ops["feature"])
+	require.Len(t, db.references, 2)
+}

@@ -1,11 +1,12 @@
 import re
 from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import NamedTuple
 
 import sqlalchemy as sa
 from sqlalchemy.sql.schema import Index
 from sqlalchemy.types import UserDefinedType
+
+from .extension_types import resolve_extension_type
 
 
 # Legacy revisions store unqualified type names and index operator classes.
@@ -18,7 +19,7 @@ _migration_types: ContextVar[tuple[sa.Connection, sa.MetaData] | None] = Context
 def _qualify_index(connection, index, extensions):
     options = index.dialect_options["postgresql"]
     for column, opclass in list(options["ops"].items()):
-        if not re.fullmatch(r"[a-z_][a-z0-9_]*", opclass):
+        if not re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_$]*", opclass):
             continue
         schema = connection.execute(sa.text("""
             SELECT DISTINCT n.nspname
@@ -31,7 +32,7 @@ def _qualify_index(connection, index, extensions):
             JOIN pg_catalog.pg_extension e ON e.oid = d.refobjid
             WHERE o.opcname = :name AND a.amname = :method
               AND lower(e.extname) = ANY(:extensions)
-        """), {"name": opclass, "method": options["using"] or "btree",
+        """), {"name": opclass.lower(), "method": (options["using"] or "btree").lower(),
                "extensions": extensions}).scalar_one_or_none()
         if schema:
             quoted = connection.dialect.identifier_preparer.quote_identifier(schema)
@@ -60,45 +61,6 @@ def legacy_extension_ddl(connection, metadata):
         sa.event.remove(connection, "before_execute", qualify_index)
 
 
-class ExtensionType(NamedTuple):
-    schema: str
-    formatted: str
-
-
-def resolve_extension_type(connection, metadata, type_name) -> ExtensionType | None:
-    # Match simple custom types with an optional schema, modifiers and arrays.
-    match = re.fullmatch(
-        r'(?:(?P<schema>"(?:[^"]|"")+"|[a-z_][a-z0-9_]*)\.)?'
-        r'(?P<name>[a-z_][a-z0-9_]*)(?P<suffix>(?:\([^()]*\))?(?:\[\])*)',
-        type_name,
-    )
-    if not match or metadata is None:
-        return None
-    extensions = metadata.info.get("db_extensions", {}).get("public", [])
-    names = [ext["name"].lower() for ext in extensions]
-    if not names:
-        return None
-    # Only qualify types owned by a declared extension, never a same-named
-    # type found by searching arbitrary schemas.
-    schema = match["schema"]
-    if schema and schema.startswith('"'):
-        schema = schema[1:-1].replace('""', '"')
-    row = connection.execute(sa.text("""
-        SELECT n.nspname, pg_catalog.format_type(t.oid, NULL) AS formatted
-        FROM pg_catalog.pg_type t
-        JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace
-        JOIN pg_catalog.pg_depend d ON d.objid = t.oid
-          AND d.classid = 'pg_catalog.pg_type'::regclass AND d.deptype = 'e'
-          AND d.refclassid = 'pg_catalog.pg_extension'::regclass
-        JOIN pg_catalog.pg_extension e ON e.oid = d.refobjid
-        WHERE t.typname = :name AND lower(e.extname) = ANY(:extensions)
-          AND n.nspname = COALESCE(:schema, n.nspname)
-    """), {"name": match["name"], "extensions": names, "schema": schema}).one_or_none()
-    if row:
-        return ExtensionType(row.nspname, row.formatted + match["suffix"])
-    return None
-
-
 class CustomSQLAlchemyType(UserDefinedType):
     cache_ok = True
 
@@ -109,7 +71,7 @@ class CustomSQLAlchemyType(UserDefinedType):
         migration = _migration_types.get()
         if migration and "." not in self.type_name.split("(", 1)[0]:
             connection, metadata = migration
-            resolved = resolve_extension_type(connection, metadata, self.type_name)
+            resolved = resolve_extension_type(connection, metadata, self.type_name, for_ddl=True)
             if resolved:
                 quoted = connection.dialect.identifier_preparer.quote_identifier(resolved.schema)
                 return f"{quoted}.{self.type_name}"
