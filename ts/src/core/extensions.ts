@@ -1,6 +1,4 @@
 import { TypeOverrides, type CustomTypesConfig } from "pg";
-import * as fs from "fs";
-import * as path from "path";
 import type { PostgresDriver, RuntimeDBExtension } from "./config";
 
 const TEXT_ARRAY_OID = 1009;
@@ -118,27 +116,6 @@ export function normalizeExtensions(
     .sort((lhs, rhs) => lhs.name.localeCompare(rhs.name));
 }
 
-// Resolve relative to the application package. A Git root may contain several
-// independent backends, and deployment images often have no Git checkout.
-function extensionFile(): string | undefined {
-  let dir = process.cwd();
-  while (true) {
-    const file = path.join(dir, "src", "schema", ".ent", "extensions.json");
-    if (fs.existsSync(file)) {
-      return file;
-    }
-    const parent = path.dirname(dir);
-    if (
-      parent === dir ||
-      fs.existsSync(path.join(dir, "package.json")) ||
-      fs.existsSync(path.join(dir, ".git"))
-    ) {
-      return undefined;
-    }
-    dir = parent;
-  }
-}
-
 function isExtension(value: unknown): value is RuntimeDBExtension {
   if (!value || typeof value !== "object") {
     return false;
@@ -160,33 +137,21 @@ function isExtension(value: unknown): value is RuntimeDBExtension {
 export function resolveExtensions(
   cfg?: RuntimeDBExtension[],
 ): RuntimeDBExtension[] {
-  // Explicit configuration is a complete replacement, including an empty list.
-  if (cfg !== undefined) {
-    return normalizeExtensions(cfg);
-  }
-  const file = extensionFile();
-  if (!file) {
+  if (cfg === undefined) {
     return [];
   }
-  const invalid = new Error(
-    `Invalid extension metadata at ${file}. Run tsent codegen to regenerate it.`,
-  );
-  const raw = fs.readFileSync(file, "utf8");
-  let extensions: unknown;
-  try {
-    extensions = JSON.parse(raw)?.extensions;
-  } catch {
-    throw invalid;
+  if (!Array.isArray(cfg) || !cfg.every(isExtension)) {
+    throw new Error("Invalid extension declaration. Check extensions in ent.config.ts.");
   }
-  if (
-    !Array.isArray(extensions) ||
-    !extensions.every(isExtension) ||
-    new Set(extensions.map((ext) => ext.name.toLowerCase())).size !==
-      extensions.length
-  ) {
-    throw invalid;
+  const names = new Set<string>();
+  for (const extension of cfg) {
+    const name = extension.name.toLowerCase();
+    if (names.has(name)) {
+      throw new Error('Duplicate db extension "' + extension.name + '"');
+    }
+    names.add(name);
   }
-  return normalizeExtensions(extensions);
+  return normalizeExtensions(cfg);
 }
 
 async function getInstalledExtensions(

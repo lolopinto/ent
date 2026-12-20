@@ -199,8 +199,10 @@ function postgisPrefix(options: PostGISQueryOptions): string {
   const schema = options.schema ??
     ("getExtensionSchema" in DB && typeof DB.getExtensionSchema === "function"
       ? DB.getExtensionSchema("postgis")
-      : db?.extensions?.find((ext) => ext.name === "postgis")?.installSchema) ??
-    "public";
+      : db?.extensions?.find((ext) => ext.name === "postgis")?.installSchema);
+  if (schema === undefined) {
+    throw new Error("Configure postgis.installSchema in ent.config.ts and call loadConfig before building PostGIS queries, or pass schema explicitly");
+  }
   if (!schema || schema.includes("\0")) {
     throw new Error("PostGIS schema must be a non-empty PostgreSQL identifier");
   }

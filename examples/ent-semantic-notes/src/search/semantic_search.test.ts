@@ -4,11 +4,11 @@ import {
   buildSemanticChunkSearchQuery,
   semanticChunkSearch,
 } from "src/search/semantic_search";
-import globalSchema from "src/schema/__global__schema";
+import config from "src/ent.config";
 
 describe("semantic notes search", () => {
-  test("declares pgvector in the example global schema", () => {
-    expect(globalSchema.dbExtensions).toEqual([
+  test("declares pgvector in ent.config.ts", () => {
+    expect(config.extensions).toEqual([
       {
         name: "vector",
         provisionedBy: "ent",

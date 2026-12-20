@@ -44,7 +44,7 @@ func (s *Schema) resolveExtension(name string, needsSchema bool, context string)
 	}
 	ext := s.DBExtension(name)
 	if ext == nil {
-		return nil, fmt.Errorf("%s requires db extension %s to be declared in the global schema", context, name)
+		return nil, fmt.Errorf("%s requires db extension %s to be declared in ent.config.ts", context, name)
 	}
 	if needsSchema && ext.InstallSchema == "" {
 		return nil, fmt.Errorf("%s requires installSchema for db extension %s", context, name)

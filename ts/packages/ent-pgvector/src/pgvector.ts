@@ -194,11 +194,14 @@ export function parseVectorLiteral(value: string | null | undefined): number[] |
 function vectorSchema(explicit?: string): string {
   // Older peer releases only expose explicitly configured installations.
   const db = DB.instance?.db;
-  return explicit ??
+  const schema = explicit ??
     ("getExtensionSchema" in DB && typeof DB.getExtensionSchema === "function"
       ? DB.getExtensionSchema(VECTOR_EXTENSION_NAME)
-      : db?.extensions?.find((ext) => ext.name === VECTOR_EXTENSION_NAME)?.installSchema) ??
-    "public";
+      : db?.extensions?.find((ext) => ext.name === VECTOR_EXTENSION_NAME)?.installSchema);
+  if (schema === undefined) {
+    throw new Error("Configure vector.installSchema in ent.config.ts and call loadConfig before building vector queries, or pass schema explicitly");
+  }
+  return schema;
 }
 
 function schemaPrefix(schema: string): string {

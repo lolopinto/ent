@@ -1,5 +1,7 @@
-import "src/global_augment";
 import { DB, loadConfig } from "@snowtop/ent";
+import config from "../ent.config";
+
+loadConfig(config);
 
 beforeAll(() => {
   const db = process.env.POSTGRES_TEST_DB;

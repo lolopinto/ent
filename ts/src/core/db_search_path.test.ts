@@ -1,6 +1,5 @@
-import * as fs from "fs";
-import * as os from "os";
-import * as path from "path";
+import { defineConfig } from "../config";
+import { loadConfig } from "./config";
 import { Client } from "pg";
 import { PostgresTestDatabase } from "../testutils/db/postgres_test_database";
 import DB from "./db";
@@ -206,34 +205,24 @@ describe("production search path", () => {
   });
 });
 
-test("loads and validates generated extension locations on " + driver, async () => {
-  const cwd = process.cwd();
-  const app = fs.mkdtempSync(path.join(os.tmpdir(), "ent-db-extensions-"));
-  const file = path.join(app, "src/schema/.ent/extensions.json");
+test("validates the application config on " + driver, async () => {
   const start = (installSchema: string) => {
-    fs.writeFileSync(file, JSON.stringify({
-      extensions: [{ name: "hstore", installSchema }],
-    }));
-    DB.initDB({
+    const config = defineConfig({ extensions: [{ name: "hstore", installSchema }] });
+    loadConfig({
+      ...config,
       runtime: driver === "bun" ? "bun" : "node",
       postgresDriver: driver,
-      connectionString: databaseURL().toString(),
+      dbConnectionString: databaseURL().toString(),
     });
     const db = DB.getInstance();
     database.trackRuntimeDB(db);
     return db.getPool();
   };
-  try {
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    process.chdir(app);
-    const pool = start("shared extensions");
-    const { rows } = await pool.query("SHOW search_path");
-    expect(rows[0].search_path).toBe("tenant_a, public");
-    expect(DB.getExtensionSchema("hstore")).toBe("shared extensions");
-    const wrong = start("public");
-    await expect(wrong.query("SELECT 1")).rejects.toThrow("install schema");
-  } finally {
-    process.chdir(cwd);
-    fs.rmSync(app, { recursive: true, force: true });
-  }
+  const pool = start("shared extensions");
+  const { rows } = await pool.query("SHOW search_path");
+  expect(rows[0].search_path).toBe("tenant_a, public");
+  expect(DB.getExtensionSchema("hstore")).toBe("shared extensions");
+  expect(() => loadConfig({ extensions: [] })).toThrow("before opening");
+  const wrong = start("public");
+  await expect(wrong.query("SELECT 1")).rejects.toThrow("install schema");
 });

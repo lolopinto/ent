@@ -131,22 +131,10 @@ Spreading that object inside your global schema (as the todo-sqlite example does
 
 ## Database extensions
 
-`dbExtensions` declares database-level Postgres extensions that your schema depends on. This is the source of truth for codegen and migrations, and it is how extension-backed field/index helpers prove that the required extension is actually part of the schema.
-
-```ts title="src/schema/global_schema.ts"
-import type { GlobalSchema } from "@snowtop/ent";
-import { PostGISExtension } from "@snowtop/ent-postgis";
-import { PgVectorExtension } from "@snowtop/ent-pgvector";
-
-const globalSchema: GlobalSchema = {
-  dbExtensions: [
-    PostGISExtension({ installSchema: "public" }),
-    PgVectorExtension({ provisionedBy: "external", installSchema: "extensions" }),
-  ],
-};
-
-export default globalSchema;
-```
+Declare extensions in [`src/ent.config.ts`](/docs/advanced-topics/configuration#db-extensions-at-runtime).
+The schema reader and application use the same `extensions` array. Move any
+existing `GlobalSchema.dbExtensions` there. Projects that only need extensions
+can omit the global schema file.
 
 Use `name` for the PostgreSQL extension name. `provisionedBy` defaults to
 `"ent"` for database-level migrations. Set `"external"` when the database
@@ -158,9 +146,8 @@ Set `installSchema` to the raw schema name for any generated extension-backed
 type or operator class. Codegen quotes the identifier and checks installed
 objects against the declared extension. A location mismatch stops generation.
 Branch migrations validate the shared installation and leave its lifecycle to
-the database owner. Codegen writes the same declarations to
-`src/schema/.ent/extensions.json`. [Include this file in your deployment](/docs/advanced-topics/configuration#db-extensions-at-runtime)
-so query helpers use `installSchema` automatically. Remove `runtimeSchemas` and follow the
+the database owner. Pass the imported config to `loadConfig` before building
+queries. Remove `runtimeSchemas` and follow the
 [PostgreSQL upgrade guide](/docs/advanced-topics/configuration#upgrading-existing-postgresql-projects)
 for runtime setup, existing revisions and verification.
 
@@ -177,7 +164,7 @@ Snapshots append retained custom SQL after generated operations; they do not rec
 ## Putting it all together
 
 1. Create a `GlobalSchema` file (either at `src/schema/__global__schema.ts` or whatever you set as `globalSchemaPath`).
-2. Describe shared structs/enums in the `fields` map, declare any required Postgres extensions in `dbExtensions`, and optionally set up edge-wide behavior via `edges`, `extraEdgeFields`, `transformEdgeRead`, or `transformEdgeWrite`.
+2. Describe shared structs/enums in the `fields` map, and optionally set up edge-wide behavior via `edges`, `extraEdgeFields`, `transformEdgeRead`, or `transformEdgeWrite`.
 3. Reference the shared types with `globalType` wherever you need them. You can still tweak per-field options to fit each schema.
 4. Run the CLI (`tsent codegen` or whichever wrapper you use in your project) so the new global definitions show up in the generated Ent, GraphQL schema, and SQL migrations.
 

@@ -103,9 +103,9 @@ func TestIncrementalPatternDBOnlyRegeneration(t *testing.T) {
 		b, err := os.ReadFile(filepath.Join(root, "src/ent/generated/mixins/sensitive_base.ts"))
 		require.NoError(t, err)
 		if enabled {
-			require.NotContains(t, string(b), "this.secret = data.secret")
+			require.NotContains(t, string(b), "this.secret =")
 		} else {
-			require.Contains(t, string(b), "this.secret = data.secret")
+			require.Contains(t, string(b), `this.secret = readField(data.secret, "secret", mode, {nullable: true})`)
 		}
 		previous = current
 	}

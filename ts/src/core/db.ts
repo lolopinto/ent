@@ -455,6 +455,7 @@ function createBunQueryable(sql: BunSQLClientLike): PostgresQueryable {
 export default class DB {
   static instance: DB;
   static dialect: Dialect;
+  private static configuredExtensions: RuntimeDBExtension[] = [];
 
   private q: Connection;
   private constructor(public db: DatabaseInfo) {
@@ -467,7 +468,9 @@ export default class DB {
       : { enabled: false };
 
     if (db.dialect === Dialect.Postgres) {
-      const extensions = resolveExtensions(db.extensions);
+      const extensions = resolveExtensions(
+        db.extensions === undefined ? DB.configuredExtensions : db.extensions,
+      );
       db.extensions = extensions;
       const searchPath = devSchemaSearchPath(resolvedDevSchema);
       const postgresDriver = db.postgresDriver ?? "pg";
@@ -591,11 +594,11 @@ export default class DB {
   }
 
   // Expressions can be constructed before the first lazy connection.
-  // Reading the generated declaration must never open a pool.
+  // Reading configuration must never open a pool.
   static getExtensionSchema(name: string): string | undefined {
     const extensions = DB.instance
       ? DB.instance.db.extensions
-      : resolveExtensions();
+      : DB.configuredExtensions;
     return extensions?.find((extension) => extension.name === name)?.installSchema;
   }
 
@@ -605,6 +608,15 @@ export default class DB {
     }
     // default to postgres
     return Dialect.Postgres;
+  }
+
+  // An extension-only loadConfig(config) can run before environment setup.
+  // A later explicit or lazy connection inherits these application defaults.
+  static configureExtensions(extensions: RuntimeDBExtension[]) {
+    if (DB.instance) {
+      throw new Error("Load ent.config.ts before opening the database");
+    }
+    DB.configuredExtensions = resolveExtensions(extensions);
   }
 
   static initDB(args?: clientConfigArgs) {
