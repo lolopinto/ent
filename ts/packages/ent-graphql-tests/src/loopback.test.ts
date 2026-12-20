@@ -544,6 +544,9 @@ test("a mismatched plain client never sends to a different server or URL", async
       await expect(
         expectQueryFromRoot({ ...config, server, test: client }, ["", "world"]),
       ).rejects.toThrow("supplied loopback server or URL");
+      await expect(
+        expectQueryFromRoot({ ...config, test: client }, ["", "world"]),
+      ).rejects.toThrow(/server.*plain Supertest/i);
       expect(server.listening).toBe(false);
       expect(other.listening).toBe(true);
     }
@@ -561,3 +564,72 @@ test("a mismatched plain client never sends to a different server or URL", async
     other.close();
   }
 });
+
+test.each([
+  "server",
+  "URL",
+])("a returned plain client retains its validated %s", async (kind) => {
+  const server = createServer((_req, res) => {
+    res.setHeader("Content-Type", "application/json");
+    res.end(JSON.stringify({ data: { hello: "world" } }));
+  });
+  try {
+    let target: Server | string = server;
+    if (kind === "URL") {
+      await once(server.listen(0, "127.0.0.1"), "listening");
+      const address = server.address();
+      if (!address || typeof address === "string") {
+        throw new Error("missing IPv4 test listener");
+      }
+      target = `http://127.0.0.1:${address.port}`;
+    }
+    const plain = supertest(target);
+    const client = await expectQueryFromRoot(
+      { ...config, server: target, test: plain },
+      ["", "world"],
+    );
+    expect(client).toBe(plain);
+    expect(server.listening).toBe(kind === "URL");
+    await expectQueryFromRoot({ ...config, test: client }, ["", "world"]);
+    await expect(
+      expectQueryFromRoot(
+        { ...config, server: "http://127.0.0.1:1", test: client },
+        ["", "world"],
+      ),
+    ).rejects.toThrow("supplied loopback server or URL");
+    expect(server.listening).toBe(kind === "URL");
+  } finally {
+    if (server.listening) {
+      server.close();
+    }
+  }
+});
+
+if (!process.versions.bun) {
+  let resetServer: Server | undefined;
+  test("suite teardown finds sessions created after Jest resets modules", async () => {
+    jest.resetModules();
+    const reloaded = await import("./index");
+    expect(reloaded.expectQueryFromRoot).not.toBe(expectQueryFromRoot);
+    const server = createServer((_req, res) => {
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify({ data: { hello: "world" } }));
+    });
+    resetServer = server;
+    await reloaded.expectQueryFromRoot(
+      { ...config, test: () => supertest.agent(server) },
+      ["", "world"],
+    );
+    expect(server.listening).toBe(true);
+  });
+
+  // The setup entry point registered its hook before the module reset.
+  afterAll(() => {
+    if (resetServer?.listening) {
+      resetServer.close();
+      throw new Error(
+        "Suite teardown left a session open after jest.resetModules()",
+      );
+    }
+  });
+}

@@ -23,7 +23,7 @@ try {
 
 ## Suite cleanup
 
-The main module can be imported inside a test. To close factory-created sessions automatically, load the setup entry point when Jest defines the suite.
+The main module can be imported inside a test. To close factory-created sessions automatically, load the setup entry point when Jest defines the suite. The hook also closes sessions created after `jest.resetModules()` or with `resetModules: true`.
 
 ```js
 // jest.config.js
@@ -36,20 +36,20 @@ You can also register `afterAll(cleanupGraphQLTestAgents)` in a suite or a Bun p
 
 ## Supply a plain Supertest client
 
-Pass the same HTTP server or URL to `server` and `supertest`, including when the server is already listening. A plain client hides its target until request construction, which can itself start a listener. The helper rejects missing targets before constructing a request.
+On first use, pass the same HTTP server or URL to `server` and `supertest`, including when the server is already listening. A plain client hides its target until request construction, which can itself start a listener. The helper rejects a missing target before constructing the first request. After a successful query, you can reuse the returned client without `server`. Supplying a different target for that client fails before dispatch.
 
 ```ts
 import { createServer } from "node:http";
 
 const server = createServer(app);
-const client = supertest(server);
-await expectQueryFromRoot(
-  { ...config, server, test: client },
+const client = await expectQueryFromRoot(
+  { ...config, server, test: supertest(server) },
   ["", "world"],
 );
+await expectQueryFromRoot({ ...config, test: client }, ["", "world"]);
 ```
 
-For an Express app alone, use `server: app` and omit `test`. For a custom transport, create the server explicitly. For example, use `http2.createServer(handler)` with `supertest(server, { http2: true })`. Clients returned by the helper already have a known target.
+For an Express app alone, use `server: app` and omit `test`. For a custom transport, create the server explicitly. For example, use `http2.createServer(handler)` with `supertest(server, { http2: true })`.
 
 ## Supply an external agent
 

@@ -28,7 +28,27 @@ import { inspect } from "util";
 // or change the usage here.
 
 type Cleanup = () => Promise<void>;
-const sessions = new Map<supertest.Agent, Cleanup>();
+
+type ClientTarget =
+  | { source: "helper"; target: Express | Server | string }
+  | { source: "plain"; target: Server | string };
+
+function createRegistry() {
+  return {
+    sessions: new Map<supertest.Agent, Cleanup>(),
+    listeners: new WeakMap<Server, { ready: Promise<void>; users: number }>(),
+    targets: new WeakMap<supertest.Agent, ClientTarget>(),
+  };
+}
+
+// Jest can reload this module after setup without replacing the suite global.
+// Keep the teardown hook and reloaded clients on the same listener registry.
+const registryKey = Symbol.for("@snowtop/ent-graphql-tests/registry/v1");
+const suite = globalThis as typeof globalThis & {
+  [registryKey]?: ReturnType<typeof createRegistry>;
+};
+const { sessions, listeners, targets } = (suite[registryKey] ??=
+  createRegistry());
 
 /** Release the listener owned by a factory-created session. Safe to call twice. */
 export async function cleanupGraphQLTestAgent(client: supertest.Agent) {
@@ -156,13 +176,6 @@ function closeServer(srv: Server) {
   });
 }
 
-// Reserve a listener by server identity before awaiting its asynchronous bind.
-// Other queries can share that bind without delaying unrelated servers.
-const listeners = new WeakMap<
-  Server,
-  { ready: Promise<void>; users: number }
->();
-
 async function bind(srv: Server) {
   const ready = once(srv.listen(0, loopback), "listening");
   try {
@@ -176,6 +189,7 @@ async function bind(srv: Server) {
   }
 }
 
+// Reserve the listener by server identity before awaiting its asynchronous bind.
 async function acquire(srv: Server): Promise<Cleanup | undefined> {
   let entry = listeners.get(srv);
   if (!entry) {
@@ -217,10 +231,6 @@ interface PreparedRequest {
   session?: boolean;
 }
 
-// Only helper-created clients have a known target outside the public config.
-// Keep the default app separate from ordinary requests made on the return value.
-const targets = new WeakMap<supertest.Agent, Express | Server | string>();
-
 async function post(
   client: supertest.Agent,
   path: string,
@@ -254,7 +264,7 @@ async function prepareRequest(config: queryConfig): Promise<PreparedRequest> {
       const url = `http://${loopback}:${loopbackPort(srv)}`;
       const client = config.bunTest({ app, url });
       const { request } = await post(client, path, url);
-      targets.set(client, url);
+      targets.set(client, { source: "helper", target: url });
       return { client, request, cleanup, session: true };
     } catch (err) {
       await cleanup?.();
@@ -270,7 +280,7 @@ async function prepareRequest(config: queryConfig): Promise<PreparedRequest> {
     return clientRequest(client, path, config.server, true);
   }
   const client = supertest(app);
-  targets.set(client, app);
+  targets.set(client, { source: "helper", target: app });
   return clientRequest(client, path);
 }
 
@@ -284,7 +294,14 @@ async function clientRequest(
   // itself may call listen(0). Require it up front to avoid a bind/close cycle.
   const known = targets.get(client);
   const agentTarget = (client as { app?: Server | string }).app;
-  const target = known ?? agentTarget ?? supplied;
+  if (
+    known?.source === "plain" &&
+    supplied !== undefined &&
+    known.target !== supplied
+  ) {
+    throw new Error("Supertest must use the supplied loopback server or URL");
+  }
+  const target = known?.target ?? agentTarget ?? supplied;
   if (!target || (typeof target === "function" && !known)) {
     throw new Error(
       "Pass the same server or URL in config.server when using a plain Supertest client",
@@ -514,7 +531,7 @@ interface queryConfig {
   init?: (app: Express) => void;
   /**
    * Import the setup entry point for suite cleanup or call cleanupGraphQLTestAgent.
-   * Supply server with a plain supertest(server) or supertest(url) client.
+   * Supply server on first use of a plain supertest(server) or supertest(url) client.
    * For external agents mixing HTTP and GraphQL, use a prebound loopback server or URL.
    */
   test?: supertest.Agent | ((express: Express) => supertest.Agent);
@@ -702,6 +719,15 @@ async function expectFromRoot(
       /json/,
     );
     await checkResponse(config, options, res);
+    // post() validated the plain client's target. Keep the original app for
+    // helper-created clients, whose request may use a temporary server.
+    if (
+      !targets.has(client) &&
+      !("app" in client) &&
+      typeof request.app !== "function"
+    ) {
+      targets.set(client, { source: "plain", target: request.app });
+    }
     if (session && cleanup && !sessions.has(client)) {
       sessions.set(client, cleanup);
       keep = true;
