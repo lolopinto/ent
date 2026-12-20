@@ -11,7 +11,7 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 
 ### Changed
 
-- RSVP now uses `authUser` and `authGuest` directly, removes `authAny` and Passport, and requires `JWT_SECRET` in production. Sign in again or use a new guest invitation. Links expire after 30 days (#2074).
+- RSVP now uses `authUser` and `authGuest` directly, removes `authAny` and Passport, and requires `JWT_SECRET` in production. Sign in again or use a new guest invitation. Links expire after 30 days and can be renewed with `npm run renew-invite` without losing RSVPs (#2074).
 - The Passport test session initializer now rejects production use. Simple now uses `userAuthJWT` as its only login and requires `JWT_SECRET` in production. Run RSVP and Todo migrations as a separate release step (#2064).
 - Release `tsent` v0.3.12 and `auto_schema` 0.0.44 for format 2 PostgreSQL snapshots. Existing snapshots can refresh without an application migration (#2063).
 - PostgreSQL `schema.sql` now preserves installed versions unless explicitly pinned and uses the replay server's defaults and dependencies for unpinned installs. Pin the version when generating seed changes from an Ent-managed extension's tables (#2062).

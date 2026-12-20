@@ -36,6 +36,46 @@ export function getStoredCreds(): LoggedinCreds | null {
   }
 }
 
+// The home query selects only user, and the RSVP query selects only guest.
+// A missing field says nothing about the session. An explicit null does.
+export function reconcileViewer(
+  session: LoggedinCreds,
+  viewer: Partial<Viewer> | null | undefined,
+) {
+  const kind = session.viewer.user ? "user" : "guest";
+  const anonymous = viewer === null || viewer?.[kind] === null;
+  if (!anonymous) {
+    return;
+  }
+  // A delayed response must not log out a newer session.
+  if (getStoredCreds()?.token !== session.token) {
+    return;
+  }
+  window.localStorage.removeItem(LOGGED_IN_CREDS);
+  // Discard Relay's cached data along with the invalid credentials.
+  window.location.replace(
+    kind === "user" ? "/login" : window.location.pathname,
+  );
+}
+
+export function parseInvitation(
+  email: string | string[] | undefined,
+  code: string | string[] | undefined,
+) {
+  if (email === undefined && code === undefined) {
+    return null;
+  }
+  if (
+    typeof email !== "string" ||
+    !email.trim() ||
+    typeof code !== "string" ||
+    !code.trim()
+  ) {
+    return "incomplete";
+  }
+  return { emailAddress: email, code };
+}
+
 export function useSession(): [
   null | LoggedinCreds,
   (t: string, v: Viewer) => void,
@@ -58,6 +98,5 @@ export function useSession(): [
     window.localStorage.removeItem(LOGGED_IN_CREDS);
   }, []);
 
-  // TODO really need to verify that this is still valid in some way
   return [creds, setCredsPublicAPI, clearSession];
 }

@@ -1,9 +1,12 @@
+import { execFileSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { DB, IDViewer } from "@snowtop/ent";
 import { encodeGQLID } from "@snowtop/ent/graphql";
 import jwt from "jsonwebtoken";
 import supertest from "supertest";
 import { AuthCode } from "src/ent";
+import EditEventActivityRsvpStatusAction from "src/ent/event_activity/actions/edit_event_activity_rsvp_status_action";
+import { EventActivityRsvpStatusInput } from "src/ent/generated/event_activity/actions/edit_event_activity_rsvp_status_action_base";
 import { createApp } from "src/graphql/app";
 import { createUser, createAndInvitePlusGuests } from "src/testutils";
 
@@ -42,12 +45,13 @@ async function viewer(token?: string) {
 }
 
 async function invitation() {
-  const [, [guest]] = await createAndInvitePlusGuests(0);
+  const [activity, [guest]] = await createAndInvitePlusGuests(0);
   const invite = await AuthCode.loadFromGuestIdX(
     new IDViewer(guest.id),
     guest.id,
   );
   return {
+    activity,
     guest,
     input: { emailAddress: invite.emailAddress, code: invite.code },
   };
@@ -83,16 +87,36 @@ test("an invitation stops working when the guest email changes", async () => {
   );
 });
 
-test("expired invitations and legacy six-digit codes cannot log in", async () => {
+test("invitations expire exactly 30 days after their UTC creation time", async () => {
+  const { guest, input } = await invitation();
+  const created = "2026-01-01T12:00:00.000Z";
+  await DB.getInstance()
+    .getPool()
+    .query("UPDATE auth_codes SET created_at = $1 WHERE guest_id = $2", [
+      created,
+      guest.id,
+    ]);
+  const expiry = Date.parse("2026-01-31T12:00:00.000Z");
+  const clock = jest.spyOn(Date, "now");
+  try {
+    clock.mockReturnValue(expiry - 1);
+    await expect(login("Guest", input)).resolves.toHaveProperty("token");
+    clock.mockReturnValue(expiry);
+    await expect(login("Guest", input)).rejects.toThrow(
+      "invalid login credentials",
+    );
+    clock.mockReturnValue(expiry + 1);
+    await expect(login("Guest", input)).rejects.toThrow(
+      "invalid login credentials",
+    );
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+test("legacy six-digit codes cannot log in", async () => {
   const { guest, input } = await invitation();
   const pool = DB.getInstance().getPool();
-  await pool.query(
-    "UPDATE auth_codes SET created_at = now() - interval '31 days' WHERE guest_id = $1",
-    [guest.id],
-  );
-  await expect(login("Guest", input)).rejects.toThrow(
-    "invalid login credentials",
-  );
   await pool.query(
     "UPDATE auth_codes SET created_at = now(), code = '123456' WHERE guest_id = $1",
     [guest.id],
@@ -100,6 +124,50 @@ test("expired invitations and legacy six-digit codes cannot log in", async () =>
   await expect(login("Guest", { ...input, code: "123456" })).rejects.toThrow(
     "invalid login credentials",
   );
+});
+
+test("renewing an invitation replaces its code and preserves the RSVP", async () => {
+  const { guest, activity, input } = await invitation();
+  const pool = DB.getInstance().getPool();
+  const slug = randomUUID();
+  await pool.query("UPDATE events SET slug = $1 WHERE id = $2", [
+    slug,
+    guest.eventId,
+  ]);
+  const signedIn = new IDViewer(guest.id);
+  await EditEventActivityRsvpStatusAction.saveXFromID(signedIn, activity.id, {
+    guestId: guest.id,
+    rsvpStatus: EventActivityRsvpStatusInput.Attending,
+  });
+  await pool.query(
+    "UPDATE auth_codes SET created_at = now() - interval '31 days', sent_code = true WHERE guest_id = $1",
+    [guest.id],
+  );
+  const path = execFileSync(
+    process.execPath,
+    ["scripts/renew-invite.cjs", String(guest.id)],
+    {
+      encoding: "utf8",
+    },
+  ).trim();
+  const link = new URL(path, "http://localhost");
+  expect(link.pathname).toBe(`/events/${slug}/rsvp`);
+  const code = link.searchParams.get("code");
+  expect(code).not.toBe(input.code);
+  await expect(login("Guest", input)).rejects.toThrow(
+    "invalid login credentials",
+  );
+  const result = await login("Guest", {
+    emailAddress: link.searchParams.get("email"),
+    code,
+  });
+  expect(result.viewer.guest.id).toBe(encodeGQLID(guest));
+  expect((await AuthCode.loadFromGuestIdX(signedIn, guest.id)).sentCode).toBe(
+    false,
+  );
+  expect(await guest.queryGuestToAttendingEvents().queryIDs()).toEqual([
+    activity.id,
+  ]);
 });
 
 test("organizer login and later requests load only the user", async () => {

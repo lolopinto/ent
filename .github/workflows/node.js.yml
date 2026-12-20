@@ -85,3 +85,11 @@ jobs:
       run: |
         npm ci
         npm test -- ./src/graphql/tests/user_auth_jwt.test.ts
+
+    - name: Test RSVP web sessions and invitation links
+      if: startsWith(matrix.node-version, '24.')
+      working-directory: ./examples/ent-rsvp/ent-rsvp-web
+      run: |
+        npm ci
+        ./node_modules/.bin/tsc --noEmit --incremental false
+        npm test

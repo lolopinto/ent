@@ -34,7 +34,10 @@ export class AuthCode extends AuthCodeBase {
       clause: query.And(
         query.Eq("email_address", emailAddress),
         query.Eq("code", sensitiveValue(code)),
-        query.Greater("created_at", new Date(Date.now() - inviteLifetimeMs)),
+        query.Greater(
+          "created_at",
+          new Date(Date.now() - inviteLifetimeMs).toISOString(),
+        ),
       ),
       fields: ["guest_id"],
     });

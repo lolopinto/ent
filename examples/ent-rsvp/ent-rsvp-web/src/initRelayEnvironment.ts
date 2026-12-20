@@ -1,6 +1,6 @@
 import { Environment, Network, RecordSource, Store } from "relay-runtime";
 import { extractFiles } from "extract-files";
-import { getStoredCreds } from "./session";
+import { getStoredCreds, reconcileViewer } from "./session";
 
 async function fetchQuery(operation, variables) {
   try {
@@ -59,7 +59,11 @@ async function fetchQuery(operation, variables) {
       process.env.NEXT_PUBLIC_RELAY_ENDPOINT,
       fetchOptions,
     );
-    return response.json();
+    const result = await response.json();
+    if (creds && !result.errors?.length) {
+      reconcileViewer(creds, result.data?.viewer);
+    }
+    return result;
   } catch (err) {
     console.log("errrrrorrrrr");
     console.error(err);

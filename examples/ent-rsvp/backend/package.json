@@ -5,6 +5,7 @@
   "main": "index.js",
   "scripts": {
     "test": "jest",
+    "renew-invite": "node scripts/renew-invite.cjs",
     "compile": "rm -rf dist && ./node_modules/.bin/ent-custom-compiler",
     "start": "docker compose -f docker-compose.dev.yml up --build",
     "codegen": "docker compose -f docker-compose.dev.yml run --rm app tsent codegen",

@@ -108,6 +108,7 @@ jobs:
       working-directory: examples/ent-rsvp/backend
       env:
         DB_CONNECTION_STRING: postgres://postgres:postgres@localhost:5432/rsvp_auth?sslmode=disable
+        TZ: America/Los_Angeles
         PGPASSWORD: postgres
       run: |
         npm ci

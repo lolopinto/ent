@@ -78,6 +78,22 @@ Clients that used `authAny` should call the matching mutation directly. Existing
 sessions and six-digit invitations are invalid. Sign in again as an organizer
 or use a fresh invitation for a guest.
 
+### Renew a guest invitation
+
+For a legacy, expired, or misplaced link, run the following from `backend` with
+the same database configuration as the server. Set `GUEST_ID` to the guest
+UUID from `guests.id`. The guest must have an existing invitation, a current email address
+and an event with a slug.
+
+```sh
+npm run renew-invite -- "$GUEST_ID"
+```
+
+The command prints a private path. Prepend your web app's origin and share the
+link only with that guest. The old link stops working immediately and the new
+one lasts 30 days. Renewal preserves the guest, their RSVPs and existing signed-in
+sessions. It does not send email.
+
 ## Running locally
 
 * Create database via `createdb ent-rsvp`
