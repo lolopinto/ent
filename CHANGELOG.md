@@ -32,7 +32,7 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 
 ### Fixed
 
-- PostgreSQL actions preserve JSON and struct values on Bun SQL, including JSONB upserts. Connections honor explicit URL targets, dev schema isolation and session timeouts (#2067).
+- PostgreSQL actions preserve JSON and struct values on Bun SQL, including JSONB upserts. Cached lookups distinguish JSON documents and generated unique struct lookups honor field formatting. Connections honor explicit URL targets, dev schema isolation and session timeouts (#2067).
 - Preserve Ent-managed extension provisioning in squashed PostgreSQL history. Reject partial or unknown canonical revision IDs before branch replay (#2066).
 - Compare extension types using PostgreSQL's type identity and modifiers, including alternate spellings and vector dimensions. Validate extension declarations for derived and extra edge fields before generating SQL (#2066).
 - Keep PostgreSQL migration history and unqualified DDL in the branch schema. Exclude Ent's registry from comparisons. Resolve structured extension types and index operator classes during online branch replay, including after a schema move (#2066).
