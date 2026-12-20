@@ -41,6 +41,18 @@ export function setClauseLoaderConcurrency(limit: number) {
 
 export { mapWithConcurrency };
 
+// Generated reads, writes and conflict reloads use the same column metadata.
+export function keyEq(
+  options: Pick<ObjectLoaderOptions, "fieldExtensions"> | undefined,
+  column: string,
+  value: unknown,
+): clause.Clause {
+  const extension = options?.fieldExtensions?.get(column);
+  return extension && value != null
+    ? clause.ExtensionEq(column, value, extension)
+    : clause.Eq(column, value);
+}
+
 // Extension equality can match distinct request keys to the same stored
 // value (e.g. "A" and "a" for citext). Let PostgreSQL associate each row
 // with its request position instead of comparing the values in JavaScript.
@@ -447,12 +459,9 @@ export class ObjectLoader<
       return result;
     }
 
-    const extension = this.options.fieldExtensions?.get(this.options.key);
     const cls = getCombinedClause(
       this.options,
-      extension
-        ? clause.ExtensionEq(this.options.key, key, extension)
-        : clause.Eq(this.options.key, key),
+      keyEq(this.options, this.options.key, key),
     );
     const rowOptions: LoadRowOptions = {
       ...this.options,
@@ -587,7 +596,7 @@ export class ObjectCountLoader<V extends Data = Data, K = keyof V>
 }
 
 export interface ObjectLoaderOptions extends SelectDataOptions {
-  // Maps scalar extension columns in unique keys to their extension names.
+  // Maps scalar extension columns in primary and unique keys to their extension names.
   fieldExtensions?: ReadonlyMap<string, string>;
   // Identifies equivalent dynamic clauses across loader instances. Required by
   // factories; direct loaders without it omit loaderId from batch metrics.

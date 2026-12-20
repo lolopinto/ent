@@ -361,9 +361,10 @@ the column type. For spatial or similarity searches, continue using helpers
 such as `dWithin` and `nearestNeighbor`. A `pg_trgm` index on an ordinary
 `text` column does not change that column’s equality semantics.
 
-**Generated unique lookups.** Declare both `postgresType` and `dbExtension`
-on the field’s type and regenerate the application. For example, given a
-`citext` entry in `ent.config.ts`, a string field can declare its type this way.
+**Generated primary and unique lookups.** Declare both `postgresType` and
+`dbExtension` on the field’s type and regenerate with `tsent codegen --write-all`.
+For example, given a `citext` entry in `ent.config.ts`, a string field can
+declare its type this way.
 
 ```ts
 const email = StringType({ unique: true });
@@ -376,6 +377,12 @@ For a `User` schema with that field, `User.loadFromEmail(viewer, input)`,
 Batched loaders preserve input order and can return the same stored row for
 two spellings of an email. PostgreSQL decides which keys match. Ent does not
 lowercase inputs or change the connection’s search path.
+
+The same metadata applies to a scalar `id` declared with `primaryKey: true`.
+Ent qualifies equality for primary-key reads, on-demand field loads, edits and
+deletes. For a `citext` ID stored as `Admin`, looking up `admin` returns the
+stored ID `Admin`. The map from `loadMany` uses the stored ID as its key.
+Privacy checks still apply to the returned entities.
 
 **Conflict reloads.** When an insert conflicts and Ent reloads the existing row,
 it qualifies equality for each scalar extension column in the conflict target.
@@ -453,8 +460,8 @@ operations and restrict the branch role's privileges.
    extensions no longer set a startup path. Audit pool options, role defaults,
    raw SQL, triggers and functions that relied on the old path. Use
    [explicit extension helpers](#equality-on-extension-columns) for handwritten
-   filters that relied on Ent adding a schema to the path. Regenerate unique
-   loaders for extension fields after updating their metadata and configuration.
+   filters that relied on Ent adding a schema to the path. Regenerate primary
+   and unique key loaders after updating field metadata and configuration.
 2. Check each database before generating. Use the actual namespace for
    `installSchema`, including `public`, whenever an extension provides a generated
    type or operator class. Add `dbExtension` to custom field and index metadata.

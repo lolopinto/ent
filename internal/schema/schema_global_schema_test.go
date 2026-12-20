@@ -274,7 +274,7 @@ func TestFieldWithDeclaredDBExtension(t *testing.T) {
 	assert.Empty(t, schema.LoaderExtensions(schema.Nodes["Location"].NodeData))
 }
 
-func TestLoaderExtensionsForCompositeUniqueKeys(t *testing.T) {
+func TestLoaderExtensionsForPrimaryAndUniqueKeys(t *testing.T) {
 	withPostgresDialect(t)
 
 	citext := func(name, storageKey string) *input.Field {
@@ -284,9 +284,11 @@ func TestLoaderExtensionsForCompositeUniqueKeys(t *testing.T) {
 			Type:       &input.FieldType{DBType: input.String, PostgresType: "citext", DBExtension: "citext"},
 		}
 	}
+	id := citext("id", "id")
+	id.PrimaryKey = true
 	node := &input.Node{
 		Fields: []*input.Field{
-			{Name: "id", Type: &input.FieldType{DBType: input.UUID}, PrimaryKey: true},
+			id,
 			{Name: "workspaceID", Type: &input.FieldType{DBType: input.UUID}},
 			citext("email", "contact_email"),
 			citext("handle", "member_handle"),
@@ -308,6 +310,7 @@ func TestLoaderExtensionsForCompositeUniqueKeys(t *testing.T) {
 	}, base.TypeScript)
 	require.NoError(t, err)
 	assert.Equal(t, map[string]string{
+		"id":            "citext",
 		"contact_email": "citext",
 		"member_handle": "citext",
 	}, s.LoaderExtensions(s.Nodes["Member"].NodeData))

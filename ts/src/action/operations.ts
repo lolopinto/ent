@@ -26,7 +26,11 @@ import {
   parameterizedQueryOptions,
 } from "../core/ent";
 import { __getGlobalSchema } from "../core/global_schema";
-import { ObjectLoader } from "../core/loaders";
+import {
+  keyEq,
+  type ObjectLoader,
+  type ObjectLoaderOptions,
+} from "../core/loaders/object_loader";
 import { buildQuery } from "../core/query_impl";
 import {
   SQLStatementOperation,
@@ -76,18 +80,23 @@ export class DeleteNodeOperation<
   TViewer extends Viewer = Viewer,
 > implements DataOperation<TEnt, TViewer>
 {
+  private readonly whereClause: clause.Clause;
+
   constructor(
-    private id: ID,
+    id: ID,
     public readonly builder: Builder<TEnt, TViewer>,
     private options: DataOptions,
-  ) {}
+    loaderOptions?: Pick<ObjectLoaderOptions, "key" | "fieldExtensions">,
+  ) {
+    this.whereClause = keyEq(loaderOptions, loaderOptions?.key ?? "id", id);
+  }
 
   async performWrite(queryer: Queryer, context?: Context): Promise<void> {
     let options = {
       ...this.options,
       context,
     };
-    return deleteRows(queryer, options, clause.Eq("id", this.id));
+    return deleteRows(queryer, options, this.whereClause);
   }
 
   performWriteSync(queryer: SyncQueryer, context?: Context): void {
@@ -95,7 +104,7 @@ export class DeleteNodeOperation<
       ...this.options,
       context,
     };
-    return deleteRowsSync(queryer, options, clause.Eq("id", this.id));
+    return deleteRowsSync(queryer, options, this.whereClause);
   }
 }
 
@@ -227,12 +236,12 @@ export class EditNodeOperation<
     // assumes onConflict has been checked already...
     const clauses: clause.Clause[] = [];
     for (const col of this.options.onConflict!.onConflictCols) {
-      const extension =
-        options.loadEntOptions.loaderFactory.options?.fieldExtensions?.get(col);
       clauses.push(
-        extension
-          ? clause.ExtensionEq(col, options.fields[col], extension)
-          : clause.Eq(col, options.fields[col]),
+        keyEq(
+          options.loadEntOptions.loaderFactory.options,
+          col,
+          options.fields[col],
+        ),
       );
     }
     const cls = clause.AndOptional(...clauses);
@@ -321,7 +330,10 @@ export class EditNodeOperation<
     id: ID,
     options: EditNodeOptions<TEnt, TViewer>,
   ) {
-    const query = this.buildReloadQuery(options, clause.Eq(options.key, id));
+    const query = this.buildReloadQuery(
+      options,
+      keyEq(options.loadEntOptions.loaderFactory.options, options.key, id),
+    );
 
     // special case log here because we're not going through any of the normal
     // methods here because those are async and this is sync

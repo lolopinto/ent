@@ -4,7 +4,9 @@ import * as os from "os";
 import { And, Eq, ExtensionEq, ExtensionNotEq, TextIn } from "./clause";
 import { ObjectLoaderFactory } from "./loaders/object_loader";
 import { TestContext } from "../testutils/context/test_context";
-import { loadRows } from "./ent";
+import type { Data, Viewer } from "./base";
+import { AlwaysAllowPrivacyPolicy } from "./privacy";
+import { loadEnts, loadEntsList, loadRows } from "./ent";
 import { buildQuery } from "./query_impl";
 import { defineConfig } from "../config";
 import { loadConfig } from "./config";
@@ -322,6 +324,59 @@ test(
         await hidden.createLoader(context).loadMany(["hello", "HELLO"]),
       ).toEqual([null, null]);
     }
+  },
+);
+
+test(
+  "ordered entity loads keep the database's primary key matches on " + driver,
+  async () => {
+    loadConfig({
+      extensions: [{ name: "citext", installSchema: "shared extensions" }],
+      postgresDriver: driver,
+      dbConnectionString: databaseURL().toString(),
+      devSchema: { enabled: true, schemaName: "ent_feature" },
+    });
+    const db = DB.getInstance();
+    database.trackRuntimeDB(db);
+    await db
+      .getPool()
+      .query('CREATE TABLE roles (id "shared extensions".citext PRIMARY KEY)');
+    await db.getPool().query("INSERT INTO roles VALUES ('Admin'), ('Guest')");
+    class Role {
+      readonly nodeType = "Role";
+      readonly id: string;
+      constructor(
+        public viewer: Viewer,
+        row: Data,
+      ) {
+        this.id = row.id;
+      }
+      getPrivacyPolicy() {
+        return AlwaysAllowPrivacyPolicy;
+      }
+      __setRawDBData() {}
+    }
+    const select = { tableName: "roles", fields: ["id"] };
+    const options = {
+      ...select,
+      ent: Role,
+      loaderFactory: new ObjectLoaderFactory({
+        ...select,
+        key: "id",
+        fieldExtensions: new Map([["id", "citext"]]),
+      }),
+    };
+    const viewer = new TestContext().getViewer();
+    const ids = ["guest", "missing", "ADMIN", "Guest", "admin"];
+    const list = await loadEntsList(viewer, options, ...ids);
+    expect(list.map((role) => role.id)).toEqual([
+      "Guest",
+      "Admin",
+      "Guest",
+      "Admin",
+    ]);
+    const byID = await loadEnts(viewer, options, ...ids);
+    expect([...byID.keys()]).toEqual(["Guest", "Admin"]);
   },
 );
 

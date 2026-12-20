@@ -75,8 +75,9 @@ The matrix catalog lives in `features.yml`.
   present; otherwise it skips locally. Go CI already provides Postgres. It runs
   both the default Node/pg path and the Bun/Bun SQL path, and includes the same
   shared core DB schema fixture as `db_schema_smoke`. With `public` outside the
-  branch search path, Jest checks the generated unique `citext` loader and
-  conflict reloads for a composite unique constraint and a unique index.
+  branch search path, Jest checks generated primary and unique `citext` lookups,
+  on-demand fields and conflict reloads for a composite unique constraint and
+  a unique index.
 - `TestFeatureCatalogClassifiesCodegenInputs` reflects exported fields,
   selected enum constants from `internal/schema/input/input.go`, and action
   operation mappings from `getTSStringOperation`; it verifies every active
