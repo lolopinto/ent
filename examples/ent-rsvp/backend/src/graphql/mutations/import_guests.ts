@@ -9,6 +9,7 @@ import { GraphQLID } from "graphql";
 import { Event } from "src/ent";
 import type { FileUpload } from "@snowtop/ent/graphql/upload";
 import { parse } from "csv-parse";
+import { pipeline } from "node:stream/promises";
 import CreateGuestGroupAction from "src/ent/guest_group/actions/create_guest_group_action";
 import CreateGuestAction from "src/ent/guest/actions/create_guest_action";
 import { BaseAction } from "@snowtop/ent/action/experimental_action";
@@ -36,17 +37,28 @@ export class ImportGuestResolver {
     eventId: ID,
     file: Promise<FileUpload>,
   ) {
-    const file2 = await file;
+    const upload = await file;
 
     const event = await Event.loadX(context.getViewer(), eventId);
 
-    const parser = file2.createReadStream().pipe(
+    const actions = await pipeline(
+      upload.createReadStream(),
       parse({
         trim: true,
         skipEmptyLines: true,
       }),
+      (records) => this.guestActions(context, eventId, records),
     );
 
+    const action = BaseAction.bulkAction(event, EventBuilder, ...actions);
+    return action.saveX();
+  }
+
+  private async guestActions(
+    context: RequestContext,
+    eventId: ID,
+    records: AsyncIterable<string[]>,
+  ) {
     let requiredColumns = new Set(["invitationName", "name", "emailAddress"]);
 
     let actions: Action<Ent, Builder<Ent>>[] = [];
@@ -55,7 +67,7 @@ export class ImportGuestResolver {
     let columns: string[] = [];
     let extraColumns: string[] = [];
 
-    for await (const record of parser) {
+    for await (const record of records) {
       if (!parsedHeaders) {
         for (const val of record) {
           columns.push(val);
@@ -138,7 +150,6 @@ export class ImportGuestResolver {
       );
     }
 
-    const action = BaseAction.bulkAction(event, EventBuilder, ...actions);
-    return action.saveX();
+    return actions;
   }
 }

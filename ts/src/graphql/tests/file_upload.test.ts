@@ -10,6 +10,7 @@ import {
   GraphQLBoolean,
   GraphQLList,
 } from "graphql";
+import UpstreamGraphQLUpload = require("graphql-upload/GraphQLUpload.js");
 import { GraphQLUpload, graphqlUploadExpress } from "../upload";
 import { expectMutation } from "../../testutils/ent-graphql-tests";
 
@@ -91,7 +92,8 @@ const schema = new GraphQLSchema({
         args: {
           files: {
             type: new GraphQLNonNull(
-              new GraphQLList(new GraphQLNonNull(GraphQLUpload)),
+              // Hand-written and generated fields must share one Upload type.
+              new GraphQLList(new GraphQLNonNull(UpstreamGraphQLUpload)),
             ),
           },
         },

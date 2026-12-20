@@ -1,13 +1,27 @@
-import { once } from "node:events";
+import { EventEmitter, once } from "node:events";
 import fs from "node:fs";
 import { text } from "node:stream/consumers";
 import Upload = require("graphql-upload/Upload.js");
 import { WriteStream } from "fs-capacitor";
-import { GraphQLUpload, type FileUpload } from "./upload";
+import { GraphQLUpload, graphqlUploadExpress, type FileUpload } from "./upload";
 
-function startUpload() {
-  const writer = new WriteStream();
+async function processUpload(upload: InstanceType<typeof Upload>) {
+  const request = Object.assign(new EventEmitter(), { is: () => true });
+  const middleware = graphqlUploadExpress({
+    processRequest: async () => [
+      { variables: {} },
+      { variables: { input: { files: [upload, upload] } } },
+    ],
+  });
+  await new Promise<void>((resolve, reject) => {
+    middleware(request, {}, (err) => (err ? reject(err) : resolve()));
+  });
+}
+
+async function startUpload() {
   const upload = new Upload();
+  await processUpload(upload);
+  const writer = new WriteStream();
   upload.resolve({
     filename: "test.csv",
     mimetype: "text/csv",
@@ -25,7 +39,7 @@ test.each([
   "",
   "first,é\n",
 ])("a read racing the final upload write keeps all bytes after %j", async (prefix) => {
-  const { writer, file } = startUpload();
+  const { writer, file } = await startUpload();
   const suffix = "last,row";
   const read = fs.read;
   try {
@@ -67,7 +81,7 @@ test.each([
 });
 
 test("empty uploads reach EOF normally", async () => {
-  const { writer, file } = startUpload();
+  const { writer, file } = await startUpload();
   try {
     writer.end();
     expect(await text((await file).createReadStream())).toBe("");
@@ -77,7 +91,7 @@ test("empty uploads reach EOF normally", async () => {
 });
 
 test("a genuinely short backing file fails instead of retrying forever", async () => {
-  const { writer, file } = startUpload();
+  const { writer, file } = await startUpload();
   try {
     writer.end("missing");
     await once(writer, "finish");
@@ -93,6 +107,7 @@ test("a genuinely short backing file fails instead of retrying forever", async (
 test("the scalar preserves upload validation and transfer errors", async () => {
   expect(() => GraphQLUpload.parseValue({})).toThrow("Upload value invalid");
   const upload = new Upload();
+  await processUpload(upload);
   const file = GraphQLUpload.parseValue(upload);
   const error = new Error("upload cancelled");
   upload.reject(error);

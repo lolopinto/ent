@@ -1,8 +1,10 @@
 import type { Readable } from "stream";
-import { GraphQLScalarType } from "graphql";
+import type { GraphQLScalarType } from "graphql";
 
 import GraphQLUploadImport = require("graphql-upload/GraphQLUpload.js");
 import graphqlUploadExpressImport = require("graphql-upload/graphqlUploadExpress.js");
+import defaultProcessRequest = require("graphql-upload/processRequest.js");
+import Upload = require("graphql-upload/Upload.js");
 
 export interface FileUpload {
   filename: string;
@@ -59,27 +61,57 @@ function guardUploadReader(stream: Readable): Readable {
   return reader;
 }
 
-const upload = GraphQLUploadImport as GraphQLScalarType;
-export const GraphQLUpload = new GraphQLScalarType({
-  ...upload.toConfig(),
-  parseValue(value) {
-    const pending = upload.parseValue(value) as Promise<FileUpload>;
-    const guarded = pending.then((file) => {
-      // Preserve non-enumerable upload metadata and the original stream options.
-      const result: FileUpload = Object.create(
-        Object.getPrototypeOf(file),
-        Object.getOwnPropertyDescriptors(file),
-      );
-      result.createReadStream = (...args) =>
-        guardUploadReader(file.createReadStream(...args));
-      return result;
-    });
-    // Like graphql-upload, handle rejections even if the resolver skips this file.
-    guarded.catch(() => {});
-    return guarded;
-  },
-});
+// Generated and hand-written fields must use the same scalar instance.
+export const GraphQLUpload = GraphQLUploadImport as GraphQLScalarType;
 
-export const graphqlUploadExpress = graphqlUploadExpressImport as (
-  options?: GraphQLUploadExpressOptions,
-) => any;
+function guardFile(file: FileUpload): FileUpload {
+  // Preserve non-enumerable upload metadata and the original stream options.
+  const result: FileUpload = Object.create(
+    Object.getPrototypeOf(file),
+    Object.getOwnPropertyDescriptors(file),
+  );
+  result.createReadStream = (...args) =>
+    guardUploadReader(file.createReadStream(...args));
+  return result;
+}
+
+type Operation = { variables?: unknown };
+
+function guardUploads(operations: Operation | Operation[]) {
+  const batch = Array.isArray(operations) ? operations : [operations];
+  // A multipart map can reference one upload at several nested variable paths.
+  // Visit each object once, without waiting for any files to arrive.
+  const pending = new Set(batch.map((operation) => operation?.variables));
+  for (const value of pending) {
+    if (value instanceof Upload) {
+      const upload = value as { promise: Promise<FileUpload> };
+      upload.promise = upload.promise.then(guardFile);
+      // Like graphql-upload, handle rejections even for unused files.
+      upload.promise.catch(() => {});
+    } else if (value && typeof value === "object") {
+      for (const child of Object.values(value)) {
+        if (child && typeof child === "object") {
+          pending.add(child);
+        }
+      }
+    }
+  }
+}
+
+export function graphqlUploadExpress(
+  options: GraphQLUploadExpressOptions = {},
+) {
+  const { processRequest = defaultProcessRequest, ...limits } = options;
+  return graphqlUploadExpressImport({
+    ...limits,
+    async processRequest(request, response, requestOptions) {
+      const operations = await processRequest(
+        request,
+        response,
+        requestOptions,
+      );
+      guardUploads(operations);
+      return operations;
+    },
+  });
+}
