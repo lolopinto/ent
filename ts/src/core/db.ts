@@ -388,7 +388,8 @@ function createBunSQLConfig(
     "idle_in_transaction_session_timeout",
   ] as const) {
     const value = config[key];
-    if (typeof value === "number" && !url?.searchParams.has(key)) {
+    // Like pg, omit zero defaults so they cannot reset startup -c settings.
+    if (typeof value === "number" && value !== 0 && !url?.searchParams.has(key)) {
       connection[key] = value;
     }
   }
