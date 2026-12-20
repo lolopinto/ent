@@ -34,7 +34,7 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 ### Fixed
 
 - Resolve generated dev-schema state within the application so nested backends use the same branch for runtime writes and edge IDs during codegen (#2066).
-- Qualify equality for generated unique extension keys, including batched lookups and conflict reloads. Restore SQLAlchemy `CITEXT` and `HSTORE` columns in branch downgrades (#2066).
+- Qualify equality on extension columns in generated unique lookups and conflict reloads, including composite unique constraints and indexes. Restore SQLAlchemy `CITEXT` and `HSTORE` columns in branch downgrades (#2066).
 - Preserve Ent-managed extension provisioning in squashed PostgreSQL history. Reject partial or unknown canonical revision IDs before branch replay (#2066).
 - Compare extension types using PostgreSQL's type identity and modifiers, including alternate spellings and vector dimensions. Validate extension declarations for derived and extra edge fields before generating SQL (#2066).
 - Keep PostgreSQL migration history and unqualified DDL in the branch schema. Exclude Ent's registry from comparisons. Resolve structured extension types and index operator classes during online branch replay, including after a schema move (#2066).

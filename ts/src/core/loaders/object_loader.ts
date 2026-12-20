@@ -587,7 +587,7 @@ export class ObjectCountLoader<V extends Data = Data, K = keyof V>
 }
 
 export interface ObjectLoaderOptions extends SelectDataOptions {
-  // Generated for unique scalar fields declaring dbExtension and postgresType.
+  // Maps scalar extension columns in unique keys to their extension names.
   fieldExtensions?: ReadonlyMap<string, string>;
   // Identifies equivalent dynamic clauses across loader instances. Required by
   // factories; direct loaders without it omit loaderId from batch metrics.

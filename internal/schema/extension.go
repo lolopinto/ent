@@ -33,16 +33,29 @@ func (s *Schema) ExtensionType(f *field.Field) *ExtensionReference {
 	return s.extensionTypes[f]
 }
 
-// LoaderExtensions names the extension for each unique scalar key. Array
-// equality belongs to PostgreSQL, even when its elements come from an extension.
+// LoaderExtensions supplies equality metadata for unique lookups and conflict
+// reloads. PostgreSQL owns array equality even for extension element types.
 func (s *Schema) LoaderExtensions(node *NodeData) map[string]string {
 	columns := make(map[string]string)
-	for _, f := range node.FieldInfo.EntFields() {
-		if !f.Unique() {
-			continue
-		}
+	add := func(f *field.Field) {
 		if ref := s.ExtensionType(f); ref != nil && !strings.HasSuffix(ref.suffix, "[]") {
 			columns[f.GetDbColName()] = ref.Extension.Name
+		}
+	}
+	// processConstraints includes field-level uniqueness and normalizes columns
+	// to storage names. Index definitions still reference schema field names.
+	for _, constraint := range node.Constraints {
+		if constraint.Type == input.UniqueConstraint {
+			for _, col := range constraint.Columns {
+				add(node.FieldInfo.GetFieldByColName(col))
+			}
+		}
+	}
+	for _, index := range node.Indices {
+		if index.Unique {
+			for _, name := range index.Columns {
+				add(node.FieldInfo.GetFieldByName(name))
+			}
 		}
 	}
 	return columns

@@ -274,6 +274,45 @@ func TestFieldWithDeclaredDBExtension(t *testing.T) {
 	assert.Empty(t, schema.LoaderExtensions(schema.Nodes["Location"].NodeData))
 }
 
+func TestLoaderExtensionsForCompositeUniqueKeys(t *testing.T) {
+	withPostgresDialect(t)
+
+	citext := func(name, storageKey string) *input.Field {
+		return &input.Field{
+			Name:       name,
+			StorageKey: storageKey,
+			Type:       &input.FieldType{DBType: input.String, PostgresType: "citext", DBExtension: "citext"},
+		}
+	}
+	node := &input.Node{
+		Fields: []*input.Field{
+			{Name: "id", Type: &input.FieldType{DBType: input.UUID}, PrimaryKey: true},
+			{Name: "workspaceID", Type: &input.FieldType{DBType: input.UUID}},
+			citext("email", "contact_email"),
+			citext("handle", "member_handle"),
+			citext("label", "member_label"),
+		},
+		Constraints: []*input.Constraint{
+			{Name: "workspace_email", Type: input.UniqueConstraint, Columns: []string{"workspaceID", "email"}},
+		},
+		Indices: []*input.Index{
+			{Name: "workspace_handle", Unique: true, Columns: []string{"workspaceID", "handle"}},
+			{Name: "workspace_label", Columns: []string{"workspaceID", "label"}},
+		},
+	}
+	s, err := parseFromInputSchema(&input.Schema{
+		Nodes: map[string]*input.Node{"Member": node},
+		GlobalSchema: &input.GlobalSchema{
+			DBExtensions: []*input.DBExtension{{Name: "citext", InstallSchema: "public"}},
+		},
+	}, base.TypeScript)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{
+		"contact_email": "citext",
+		"member_handle": "citext",
+	}, s.LoaderExtensions(s.Nodes["Member"].NodeData))
+}
+
 func TestDBExtensions(t *testing.T) {
 	inputSchema := &input.Schema{
 		Nodes: map[string]*input.Node{

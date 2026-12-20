@@ -373,10 +373,17 @@ email.type.dbExtension = "citext";
 
 For a `User` schema with that field, `User.loadFromEmail(viewer, input)`,
 `loadIdFromEmail` and `loadRawDataFromEmail` use the qualified equality operator.
-The same applies when an insert conflicts on that unique field and Ent must
-reload the existing row. Batched loaders preserve input order and can return
-the same stored row for two spellings of an email. PostgreSQL decides which
-keys match. Ent does not lowercase inputs or change the connection’s search path.
+Batched loaders preserve input order and can return the same stored row for
+two spellings of an email. PostgreSQL decides which keys match. Ent does not
+lowercase inputs or change the connection’s search path.
+
+**Conflict reloads.** When an insert conflicts and Ent reloads the existing row,
+it qualifies equality for each scalar extension column in the conflict target.
+This includes composite unique constraints and unique indexes. For example,
+with `UNIQUE (workspace_id, email)` and a `citext` email, Ent compares the
+workspace ID normally and the email case-insensitively. Keep the extension
+metadata on the email field and regenerate. Leave `unique: true` off that
+field unless emails must be unique across all workspaces.
 
 ### Comparing PostgreSQL extension types
 
