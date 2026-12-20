@@ -1,4 +1,5 @@
 import sys
+from contextlib import nullcontext
 from logging.config import dictConfig
 
 from sqlalchemy import engine_from_config
@@ -10,7 +11,7 @@ from alembic import context
 from auto_schema import config
 from auto_schema import runner
 from auto_schema.database_revisions import branch_migrations
-from auto_schema.schema_item import legacy_extension_ddl
+from auto_schema.schema_item import extension_ddl
 
 # these 4 needed for custom ops (edges, enums etc)
 from auto_schema import ops
@@ -95,14 +96,12 @@ def run_migrations_offline():
     """
     if config.dev_schema():
         raise ValueError("offline migration ranges require database scope. Disable dev schemas for SQL export")
-    # default
-    output_buffer = sys.stdout
+    file = context.config.attributes.get("sql_output_file")
+    with open(file, "w") if file is not None else nullcontext(sys.stdout) as output_buffer:
+        _write_offline_sql(output_buffer)
 
-    # could be set in Runner.progressive_sql
-    # or in Runner.__init__ for --upgrade foo:bar --sql=schema.sql
-    if config.output_buffer is not None:
-        output_buffer = config.output_buffer
 
+def _write_offline_sql(output_buffer):
     context.configure(
         connection=connection,
         target_metadata=target_metadata,
@@ -154,8 +153,8 @@ def run_migrations_online():
         )
 
         with (
-            branch_migrations(context.get_context(), target_metadata),
-            legacy_extension_ddl(connection, target_metadata),
+            branch_migrations(context.get_context(), target_metadata) as locations,
+            extension_ddl(connection, target_metadata, locations),
             context.begin_transaction(),
         ):
             context.run_migrations()

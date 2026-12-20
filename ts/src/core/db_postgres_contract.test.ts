@@ -33,6 +33,8 @@ beforeAll(async () => {
     CREATE SCHEMA ent_feature;
     CREATE TABLE json_keys (id int, body jsonb);
     INSERT INTO json_keys VALUES (1, '{"tenant":1}'), (2, to_jsonb('{"tenant":1}'::text));
+    INSERT INTO json_keys VALUES (3, NULL), (4, '{}'), (5, '{"tenant":null}'),
+      (6, '{"logValue":"field"}'), (7, '[1,2]'), (8, 'null');
     CREATE TABLE public.marker (source text);
     INSERT INTO public.marker VALUES ('public');
     CREATE TABLE ent_feature.marker (source text);
@@ -464,6 +466,50 @@ test("a cached equality lookup distinguishes the JSON binding type", async () =>
   expect(typed.instanceKey()).not.toBe(
     Eq("body", documentKey, undefined, "json").instanceKey(),
   );
+});
+
+test("cached JSONB lookups distinguish omitted keys from explicit nulls", async () => {
+  connect();
+  const context = {
+    cache: new ContextCache(),
+    getViewer: () => new LoggedOutViewer(),
+  };
+  const lookup = (value: unknown) =>
+    loadRows({
+      ...jsonKeys,
+      context,
+      clause: Eq("body", value, undefined, "jsonb"),
+    });
+  expect(await lookup({})).toEqual([{ id: 4 }]);
+  expect(await lookup(sensitiveValue({ tenant: null }))).toEqual([{ id: 5 }]);
+  expect(await lookup({ tenant: 1 })).toEqual([{ id: 1 }]);
+});
+
+test("redacted SQL null stays distinct from a JSON null", async () => {
+  connect();
+  const clause = Eq("body", sensitiveValue(null), undefined, "jsonb");
+  expect(await loadRows({ ...jsonKeys, clause })).toEqual([{ id: 3 }]);
+  expect(clause.values()).toEqual([]);
+  expect(clause.logValues()).toEqual([]);
+  expect(
+    await loadRows({
+      ...jsonKeys,
+      clause: Eq("body", "null", undefined, "jsonb"),
+    }),
+  ).toEqual([{ id: 8 }]);
+});
+
+test("a JSON property called logValue is ordinary data", async () => {
+  connect();
+  const clause = Eq("body", { logValue: "field" }, undefined, "jsonb");
+  expect(await loadRows({ ...jsonKeys, clause })).toEqual([{ id: 6 }]);
+});
+
+test("JSONB array equality binds a document instead of a PostgreSQL array", async () => {
+  connect();
+  const clause = Eq("body", sensitiveValue([1, 2]), undefined, "jsonb");
+  expect(await loadRows({ ...jsonKeys, clause })).toEqual([{ id: 7 }]);
+  expect(clause.logValues()).toEqual(["***"]);
 });
 
 test("zero pool timeouts preserve limits from startup options", async () => {

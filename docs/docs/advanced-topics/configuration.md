@@ -384,10 +384,14 @@ JOIN pg_catalog.pg_namespace AS n ON n.oid = e.extnamespace;
    migration can install an Ent-managed extension. Use `provisionedBy: "external"`
    for installations you manage separately. A branch validates the current
    declaration and skips structured create, move, update and drop operations.
-   Existing online branch revisions can resolve unqualified custom types and
-   operator classes owned by declared extensions. Raw SQL and offline SQL do
-   not get this resolution. Generate offline migration ranges with dev schemas
-   disabled. Review any relocation or version change as a database-wide operation.
+   Online branch replay resolves unqualified extension types and index operator
+   classes. After a move recorded with `op.set_db_extension_schema`, it also
+   resolves references to the old schema against the current installation.
+   Ent checks that the declared extension owns the object. Keep the literal move
+   in history and update `installSchema` to the new location. Canonical replay
+   still runs the move in order. Review raw SQL and dynamic operations separately.
+   Generate offline migration ranges with dev schemas disabled. A rejected
+   branch export leaves the destination file untouched.
 4. Review existing branch and public histories and objects before retrying an
    interrupted migration. Reconcile discrepancies from backups and migration
    records. Avoid stamping a branch at head or resetting a shared database.

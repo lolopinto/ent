@@ -2,11 +2,14 @@ package db
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/lolopinto/ent/internal/codegen"
 	"github.com/lolopinto/ent/internal/codegen/codegenapi"
 	"github.com/lolopinto/ent/internal/schema"
 	"github.com/lolopinto/ent/internal/schema/base"
@@ -3555,6 +3558,36 @@ func getEdgeByName(edgeName string, t *testing.T) *dbEdgeInfo {
 	}
 	require.Fail(t, "no edge for %s found", edgeName)
 	return nil
+}
+
+func TestNestedAppExtensionPreflight(t *testing.T) {
+	if !strings.HasPrefix(os.Getenv("DB_CONNECTION_STRING"), "postgres") {
+		t.Skip("extension preflight requires PostgreSQL")
+	}
+	t.Setenv("NODE_ENV", "test")
+	t.Setenv("ENT_DEV_SCHEMA_ENABLED", "")
+	root := filepath.Join(t.TempDir(), "backend")
+	path := filepath.Join(root, "src", "schema")
+	require.NoError(t, os.MkdirAll(path, 0755))
+	cfgFile := filepath.Join(root, "ent.yml")
+	require.NoError(t, os.WriteFile(cfgFile, []byte("devSchema:\n  enabled: true\n  schemaName: feature\n"), 0600))
+	cfg, err := codegen.NewConfig(path, "backend")
+	require.NoError(t, err)
+	model, err := schema.ParseFromInputSchema(cfg, &input.Schema{
+		GlobalSchema: &input.GlobalSchema{DBExtensions: []*input.DBExtension{
+			{Name: "ent_missing_extension", InstallSchema: "public", ProvisionedBy: "ent"},
+		}},
+	}, base.TypeScript)
+	require.NoError(t, err)
+	err = newDBSchema(model, cfg).processSchema(cfg)
+	require.ErrorContains(t, err, "provision extension ent_missing_extension")
+	require.NoFileExists(t, filepath.Join(path, "schema.py"))
+
+	// The same app can bootstrap a managed extension in database scope.
+	require.NoError(t, os.WriteFile(cfgFile, []byte("devSchema:\n  enabled: false\n"), 0600))
+	cfg, err = codegen.NewConfig(path, "backend")
+	require.NoError(t, err)
+	require.NoError(t, newDBSchema(model, cfg).checkExtensionLocations())
 }
 
 func TestExtensionReferencesUseGlobalInstallSchema(t *testing.T) {
