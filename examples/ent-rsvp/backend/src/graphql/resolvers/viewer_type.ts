@@ -14,11 +14,8 @@ export class GraphQLViewer {
     async: true,
   })
   async user(): Promise<User | null> {
-    const v = this.viewer.viewerID;
-    if (!v) {
-      return null;
-    }
-    return User.load(this.viewer, v);
+    const ent = await this.viewer.viewer();
+    return ent instanceof User ? ent : null;
   }
 
   @gqlField({
@@ -28,10 +25,7 @@ export class GraphQLViewer {
     async: true,
   })
   async guest(): Promise<Guest | null> {
-    const v = this.viewer.viewerID;
-    if (!v) {
-      return null;
-    }
-    return Guest.load(this.viewer, v);
+    const ent = await this.viewer.viewer();
+    return ent instanceof Guest ? ent : null;
   }
 }

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
-export const LOGGED_IN_CREDS = "logged_in_creds";
+// The previous session format used tokens without a user or guest kind.
+const LOGGED_IN_CREDS = "rsvp_session_v2";
 
 interface Viewer {
   guest: {
@@ -18,7 +19,7 @@ interface LoggedinCreds {
   viewer: Viewer;
 }
 
-function getStoredCreds(): LoggedinCreds | null {
+export function getStoredCreds(): LoggedinCreds | null {
   if (typeof window === "undefined") {
     return null;
   }

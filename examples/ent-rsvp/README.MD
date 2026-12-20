@@ -46,7 +46,37 @@ Diving into the code here shows usage of all the supprted features of the Ent fr
 * [Schema hidden from GraphQL](https://github.com/lolopinto/ent/blob/main/examples/ent-rsvp/backend/src/schema/guest_data.ts#L11)
 * [Storing an id the data field of an edge to create a 3-way edge](https://github.com/lolopinto/ent/blob/main/examples/ent-rsvp/backend/src/ent/event_activity/actions/edit_event_activity_rsvp_status_action.ts#L49-L83)
 
-It currently doesn't send an email to guests so the login link isn't available for anyone without database access.
+## Authentication
+
+The backend uses two GraphQL mutations. Organizers call `authUser` with an email
+address and password. Guests call `authGuest` with the email and code from an
+invitation. Both return a viewer and a 30-day JWT. Send it as
+`Authorization: Bearer <token>` on subsequent requests. The [custom request
+context](backend/src/context/context.ts) verifies the token and loads the
+corresponding user or guest for each request.
+
+Set `JWT_SECRET` at runtime to a cryptographically random value of at least 32
+bytes. Production requires it. Local development and tests generate a temporary
+key at startup if it is unset. Restarting with a new key signs everyone out.
+
+### Guest invitations
+
+Creating a guest with an email address generates a random, URL-safe code.
+This example does not send email. To try a link locally, use the guest's event
+slug and the email address and code in the matching `auth_codes` row. URL-encode
+the email address, including any plus sign.
+
+```text
+/events/<event-slug>/rsvp?email=<encoded-email>&code=<code>
+```
+
+Anyone with the link can RSVP for the guest's party. Keep it private. Guests
+can reopen it for 30 days from creation while the guest's email still matches.
+The web app removes the email and code from the address bar after login.
+
+Clients that used `authAny` should call the matching mutation directly. Existing
+sessions and six-digit invitations are invalid. Sign in again as an organizer
+or use a fresh invitation for a guest.
 
 ## Running locally
 

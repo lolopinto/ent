@@ -103,3 +103,14 @@ jobs:
           git diff --exit-code HEAD -- src/ent/generated/types.ts src/schema/schema.py
         done
         npm test -- ./src/ent/tests/edge_types.test.ts
+
+    - name: Test RSVP organizer and guest authentication
+      working-directory: examples/ent-rsvp/backend
+      env:
+        DB_CONNECTION_STRING: postgres://postgres:postgres@localhost:5432/rsvp_auth?sslmode=disable
+        PGPASSWORD: postgres
+      run: |
+        npm ci
+        createdb -h localhost -U postgres rsvp_auth
+        go run ../../../tsent/main.go upgrade
+        npm test -- --runInBand src/graphql/mutations/auth/auth.test.ts src/ent/tests/guest.test.ts

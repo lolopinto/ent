@@ -1,218 +1,136 @@
-import { Data } from "@snowtop/ent";
-import {
-  expectMutation,
-  expectQueryFromRoot,
-  Option,
-} from "@snowtop/ent-graphql-tests";
-import { createUser, createAndInvitePlusGuests } from "src/testutils";
-import schema from "src/graphql/generated/schema";
-import { AuthCode } from "src/ent/auth_code";
+import { randomBytes, randomUUID } from "node:crypto";
+import { DB, IDViewer } from "@snowtop/ent";
 import { encodeGQLID } from "@snowtop/ent/graphql";
-import { PassportStrategyHandler } from "@snowtop/ent-passport";
+import jwt from "jsonwebtoken";
 import supertest from "supertest";
-import { Guest, User } from "src/ent";
-import each from "jest-each";
+import { AuthCode } from "src/ent";
+import { createApp } from "src/graphql/app";
+import { createUser, createAndInvitePlusGuests } from "src/testutils";
 
-async function confirmNoViewer(st?: supertest.Agent) {
-  await expectQueryFromRoot(
-    {
-      root: "viewer",
-      schema,
-      args: {},
-      test: st,
-      nullQueryPaths: ["guest", "user"],
-    },
-    ["guest.id", null],
-    ["user.id", null],
-  );
+const secret = randomBytes(32).toString("hex");
+const app = createApp({ NODE_ENV: "production", JWT_SECRET: secret });
+const fields = "guest { id } user { id }";
+const anonymous = { user: null, guest: null };
+
+async function login(kind: "User" | "Guest", input: object) {
+  const result = await supertest(app)
+    .post("/graphql")
+    .send({
+      query: `mutation Login($input: Auth${kind}Input!) {
+        login: auth${kind}(input: $input) { token viewer { ${fields} } }
+      }`,
+      variables: { input },
+    })
+    .expect(200);
+  expect(result.headers["set-cookie"]).toBeUndefined();
+  if (result.body.errors) {
+    throw new Error(result.body.errors[0].message);
+  }
+  return result.body.data.login;
 }
 
-test("logged out viewer", async () => {
-  await confirmNoViewer();
-});
+async function viewer(token?: string) {
+  const request = supertest(app).post("/graphql");
+  if (token) {
+    request.set("Authorization", `Bearer ${token}`);
+  }
+  const result = await request
+    .send({ query: `{ viewer { ${fields} } }` })
+    .expect(200);
+  expect(result.body.errors).toBeUndefined();
+  return result.body.data.viewer;
+}
 
-each([[true], [false]]).test("log guest in. any: %s", async (any: boolean) => {
-  const [_, guests] = await createAndInvitePlusGuests(0);
-  const guest = guests[0];
-
-  const code = await AuthCode.loadFromGuestIdX(guest.viewer, guest.id);
-
-  expect(code.emailAddress).toBe(guest.emailAddress);
-  expect(code.guestId).toBe(guest.id);
-
-  let jwtToken: string = "";
-  let st: supertest.Agent;
-
-  let mutation = "authGuest";
-  let args: Data = {
-    emailAddress: code.emailAddress,
-    code: code.code,
+async function invitation() {
+  const [, [guest]] = await createAndInvitePlusGuests(0);
+  const invite = await AuthCode.loadFromGuestIdX(
+    new IDViewer(guest.id),
+    guest.id,
+  );
+  return {
+    guest,
+    input: { emailAddress: invite.emailAddress, code: invite.code },
   };
-  let tests: Option[] = [
-    // guest is returned as viewer
-    ["viewer.guest.id", encodeGQLID(guest)],
-    [
-      "token",
-      function (token: string) {
-        jwtToken = token;
-      },
-    ],
-  ];
-  if (any) {
-    mutation = "authAny";
-    args = {
-      guest: args,
-    };
-    tests = tests.map((t) => {
-      t[0] = `guest.${t[0]}`;
-      return t;
-    });
-  }
-  st = await expectMutation(
-    {
-      mutation,
-      schema,
-      args,
-      init: PassportStrategyHandler.testInitJWTFunction({
-        secretOrKey: "secret",
-        loaderOptions: Guest.loaderOptions(),
-        authOptions: {
-          session: false,
-        },
-      }),
-    },
-    ...tests,
-  );
+}
 
-  let headers: Data = {};
-  if (jwtToken) {
-    headers["Authorization"] = `Bearer ${jwtToken}`;
-  }
-
-  // guest is logged in now and subsequent query returns viewer
-  await expectQueryFromRoot(
-    {
-      root: "viewer",
-      schema,
-      args: {},
-      test: st,
-      headers: headers,
-      nullQueryPaths: ["user"],
-    },
-    ["guest.id", encodeGQLID(guest)],
-    ["guest.emailAddress", guest.emailAddress],
-    ["user.id", null],
+test("production requires a strong signing key", () => {
+  const env = { NODE_ENV: "production" };
+  expect(() => createApp(env)).toThrow("JWT_SECRET");
+  expect(() => createApp({ ...env, JWT_SECRET: "short" })).toThrow(
+    "JWT_SECRET",
   );
 });
 
-test("incorrect guest credentials", async () => {
-  const [_, guests] = await createAndInvitePlusGuests(0);
-  const guest = guests[0];
-
-  const code = await AuthCode.loadFromGuestIdX(guest.viewer, guest.id);
-
-  expect(code.emailAddress).toBe(guest.emailAddress);
-  expect(code.guestId).toBe(guest.id);
-
-  let st = await expectMutation(
-    {
-      mutation: "authGuest",
-      schema,
-      args: {
-        emailAddress: code.emailAddress,
-        code: code.code + "1",
-      },
-      expectedError: "invalid login credentials",
-    },
-    ["viewer.guest.id", null],
-  );
-
-  await confirmNoViewer(st);
+test("guest login and later requests load only the guest", async () => {
+  const { guest, input } = await invitation();
+  const result = await login("Guest", input);
+  const expected = { guest: { id: encodeGQLID(guest) }, user: null };
+  expect(result.viewer).toEqual(expected);
+  expect(await viewer(result.token)).toEqual(expected);
+  expect(await viewer()).toEqual(anonymous);
+  await expect(
+    login("Guest", { ...input, code: randomBytes(32).toString("base64url") }),
+  ).rejects.toThrow("invalid login credentials");
 });
 
-each([[true], [false]]).test("log user in. any: %s", async (any: boolean) => {
+test("an invitation stops working when the guest email changes", async () => {
+  const { guest, input } = await invitation();
+  await DB.getInstance()
+    .getPool()
+    .query("UPDATE guests SET email_address = NULL WHERE id = $1", [guest.id]);
+  await expect(login("Guest", input)).rejects.toThrow(
+    "invalid login credentials",
+  );
+});
+
+test("expired invitations and legacy six-digit codes cannot log in", async () => {
+  const { guest, input } = await invitation();
+  const pool = DB.getInstance().getPool();
+  await pool.query(
+    "UPDATE auth_codes SET created_at = now() - interval '31 days' WHERE guest_id = $1",
+    [guest.id],
+  );
+  await expect(login("Guest", input)).rejects.toThrow(
+    "invalid login credentials",
+  );
+  await pool.query(
+    "UPDATE auth_codes SET created_at = now(), code = '123456' WHERE guest_id = $1",
+    [guest.id],
+  );
+  await expect(login("Guest", { ...input, code: "123456" })).rejects.toThrow(
+    "invalid login credentials",
+  );
+});
+
+test("organizer login and later requests load only the user", async () => {
   const user = await createUser();
+  const input = { emailAddress: user.emailAddress, password: "pa$$w0rd" };
+  await expect(login("User", { ...input, password: "wrong" })).rejects.toThrow(
+    "invalid login credentials",
+  );
+  const result = await login("User", input);
+  const expected = { guest: null, user: { id: encodeGQLID(user) } };
+  expect(result.viewer).toEqual(expected);
+  expect(await viewer(result.token)).toEqual(expected);
+});
 
-  let jwtToken: string = "";
-  let st: supertest.Agent;
-
-  let mutation = "authUser";
-  let args: Data = {
+test("invalid tokens and missing accounts leave the request anonymous", async () => {
+  const user = await createUser();
+  const { token } = await login("User", {
     emailAddress: user.emailAddress,
     password: "pa$$w0rd",
-  };
-  let tests: Option[] = [
-    // user is returned as viewer
-    ["viewer.user.id", encodeGQLID(user)],
-    [
-      "token",
-      function (token: string) {
-        jwtToken = token;
-      },
-    ],
-  ];
-  if (any) {
-    mutation = "authAny";
-    args = {
-      user: args,
-    };
-    tests = tests.map((t) => {
-      t[0] = `user.${t[0]}`;
-      return t;
-    });
+  });
+  const claims = jwt.verify(token, secret) as jwt.JwtPayload;
+  expect(claims).toMatchObject({ kind: "user", sub: user.id });
+  for (const invalid of [
+    "invalid",
+    jwt.sign(claims, randomBytes(32)),
+    jwt.sign({ ...claims, exp: 1 }, secret),
+    jwt.sign({ ...claims, kind: "unknown" }, secret),
+    jwt.sign({ ...claims, kind: "guest" }, secret),
+    jwt.sign({ ...claims, sub: "invalid" }, secret),
+    jwt.sign({ ...claims, sub: randomUUID() }, secret),
+  ]) {
+    expect(await viewer(invalid)).toEqual(anonymous);
   }
-  st = await expectMutation(
-    {
-      mutation,
-      schema,
-      args,
-      init: PassportStrategyHandler.testInitJWTFunction({
-        secretOrKey: "secret",
-        loaderOptions: User.loaderOptions(),
-        authOptions: {
-          session: false,
-        },
-      }),
-    },
-    ...tests,
-  );
-
-  let headers: Data = {};
-  if (jwtToken) {
-    headers["Authorization"] = `Bearer ${jwtToken}`;
-  }
-
-  // guest is logged in now and subsequent query returns viewer
-  await expectQueryFromRoot(
-    {
-      root: "viewer",
-      schema,
-      args: {},
-      test: st,
-      headers: headers,
-      nullQueryPaths: ["guest"],
-    },
-    ["user.id", encodeGQLID(user)],
-    ["user.emailAddress", user.emailAddress],
-    ["guest.id", null],
-  );
-});
-
-test("incorrect user credentials", async () => {
-  const user = await createUser();
-
-  let st = await expectMutation(
-    {
-      mutation: "authUser",
-      schema,
-      args: {
-        emailAddress: user.emailAddress,
-        password: "123423",
-      },
-      expectedError: "invalid login credentials",
-    },
-    ["viewer.user.id", null],
-  );
-
-  await confirmNoViewer(st);
 });

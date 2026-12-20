@@ -29,54 +29,38 @@ const environment = createEnvironment();
 
 export default function Rsvp() {
   const router = useRouter();
-  const [eventSlug, setEventSlug] = useState(null);
+  const { eventSlug, email, code } = router.query;
   const [showError, setShowError] = useState(false);
-  const [session, setSession, clearSession] = useSession();
+  const [session, setSession] = useSession();
 
   useEffect(() => {
-    if (!session?.viewer.guest || !router.query.email) {
+    if (!eventSlug || typeof email !== "string" || typeof code !== "string") {
       return;
     }
-    // wrong email
-    if (session.viewer.guest.emailAddress != router.query.email) {
-      clearSession();
-    }
-  }, [router.query.email, session]);
-
-  useEffect(() => {
-    if (session?.viewer?.guest) {
-      return;
-    }
-    if (!router.query.eventSlug || !router.query.email || !router.query.code) {
-      return;
-    }
-    authGuest(
+    // A new invitation can refer to another event even for the same email.
+    const login = authGuest(
       environment,
-      {
-        code: router.query.code as string,
-        emailAddress: router.query.email as string,
-      },
+      { code, emailAddress: email },
       (response, errors) => {
-        if (errors) {
-          console.error(errors);
+        if (errors || !response?.authGuest) {
           setShowError(true);
           return;
         }
         setSession(response.authGuest.token, response.authGuest.viewer);
+        // Drop the credentials from history and load the new guest in a fresh Relay store.
+        window.location.replace(window.location.pathname);
       },
+      () => setShowError(true),
     );
-  }, [router.query.eventSlug, router.query.email, router.query.code, session]);
-
-  useEffect(() => {
-    setEventSlug(router.query.eventSlug);
-  }, [router.query.eventSlug]);
+    return () => login.dispose();
+  }, [eventSlug, email, code, setSession]);
 
   return (
-    <Layout allowGuest={true}>
+    <Layout allowGuest allowLoggedout={!router.isReady || !!code}>
       <Alert show={showError} variant="danger">
         There was an error logging in
       </Alert>
-      {eventSlug && session?.viewer?.guest ? (
+      {typeof eventSlug === "string" && !code && session?.viewer?.guest ? (
         <QueryRenderer<rsvpQueryOp>
           environment={environment}
           query={query}
