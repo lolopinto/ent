@@ -84,6 +84,11 @@ async function run() {
       prefs: fields.prefs,
     },
   );
+  console.log(
+    "Completed PostgreSQL consumer",
+    db.db.runtime,
+    db.db.postgresDriver,
+  );
 }
 
 run()

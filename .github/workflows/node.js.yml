@@ -66,4 +66,17 @@ jobs:
     - run: npm test -- --runInBand
       env:
         POSTGRES_PASSWORD: 'postgres'
-        POSTGRES_USER: 'postgres'    
+        POSTGRES_USER: 'postgres'
+    - name: Set up Bun for the PostgreSQL package contract
+      if: startsWith(matrix.node-version, '24.')
+      uses: oven-sh/setup-bun@v2
+      with:
+        bun-version: 1.4.4
+    - name: Check pg and native SQL under Bun
+      if: startsWith(matrix.node-version, '24.')
+      run: |
+        ENT_POSTGRES_DRIVER=pg bun test ./src/core/db_postgres_contract.test.ts
+        ENT_POSTGRES_DRIVER=bun bun test ./src/core/db_postgres_contract.test.ts
+      env:
+        POSTGRES_PASSWORD: 'postgres'
+        POSTGRES_USER: 'postgres'
