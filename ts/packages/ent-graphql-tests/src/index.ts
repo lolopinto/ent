@@ -261,11 +261,9 @@ async function makeGraphQLRequest(
     }
   });
 
-  let variables = {
-    ...config.args,
-  };
-  for (const k in config.extraVariables) {
-    variables[k] = config.extraVariables[k].value;
+  const variables = Object.assign(Object.create(null), config.args);
+  for (const [key, variable] of Object.entries(config.extraVariables ?? {})) {
+    variables[key] = variable.value;
   }
 
   if (files.size) {
@@ -312,6 +310,18 @@ async function makeGraphQLRequest(
   }
 }
 
+// GraphQL field names may also be inherited JavaScript property names.
+class QueryTree extends Map<string, QueryTree> {
+  child(key: string): QueryTree {
+    let node = this.get(key);
+    if (!node) {
+      node = new QueryTree();
+      this.set(key, node);
+    }
+    return node;
+  }
+}
+
 function buildTreeFromQueryPaths(
   schema: GraphQLSchema,
   fieldType: GraphQLType,
@@ -322,7 +332,7 @@ function buildTreeFromQueryPaths(
   if (isObjectTypeLike(typ)) {
     fields = typ.getFields();
   }
-  let topLevelTree = {};
+  const topLevelTree = new QueryTree();
   options.forEach((option) => {
     let path = option[0];
     let parts: string[] = [];
@@ -350,33 +360,26 @@ function buildTreeFromQueryPaths(
       if (idx !== -1) {
         part = part.substr(0, idx);
       }
-      // if this part of the tree doesn't exist, put an empty node there
-      if (tree[part] === undefined) {
-        tree[part] = {};
-      }
       if (part !== "") {
-        tree = tree[part];
+        tree = tree.child(part);
       }
       // TODO this needs to be aware of paths etc so this part works for complicated
       // cases but inlineFragmentRoot is a workaround for now.
-      function handleSubtree(obj: {}, tree: {}, parts: string[]) {
-        let parts2 = [...parts];
+      function handleSubtree(obj: unknown, tree: QueryTree, parts: string[]) {
+        if (!obj || typeof obj !== "object") {
+          return;
+        }
         if (Array.isArray(obj)) {
-          for (const obj2 of obj) {
-            handleSubtree(obj2, tree, parts2);
+          for (const element of obj) {
+            handleSubtree(element, tree, parts);
           }
           return;
         }
-        for (const key in obj) {
-          if (tree[key] === undefined) {
-            tree[key] = {};
-          }
-          if (typeof obj[key] === "object") {
-            let parts2 = [...parts, key];
-
-            if (!scalarFieldAtLeaf(parts2)) {
-              handleSubtree(obj[key], tree[key], parts2);
-            }
+        for (const [key, value] of Object.entries(obj)) {
+          const child = tree.child(key);
+          const path = [...parts, key];
+          if (value && typeof value === "object" && !scalarFieldAtLeaf(path)) {
+            handleSubtree(value, child, path);
           }
         }
       }
@@ -413,10 +416,9 @@ function buildTreeFromQueryPaths(
   return topLevelTree;
 }
 
-function constructQueryFromTreePath(treePath: {}) {
+function constructQueryFromTreePath(treePath: QueryTree) {
   let query: string[] = [];
-  for (let key in treePath) {
-    let value = treePath[key];
+  for (const [key, value] of treePath) {
     let valueStr = constructQueryFromTreePath(value);
     if (!valueStr) {
       // leaf node
@@ -582,13 +584,12 @@ async function expectFromRoot(
   });
 
   // add extra variables in queryArgs...
-  for (const key in config.extraVariables) {
-    const v = config.extraVariables[key];
+  for (const [key, v] of Object.entries(config.extraVariables ?? {})) {
     queryParams.push(`$${key}: ${v.graphqlType}`);
   }
 
   let params: string[] = [];
-  for (let key in config.args) {
+  for (const key of Object.keys(config.args)) {
     params.push(`${key}: $${key}`);
   }
   let fieldType: GraphQLType = field.type;

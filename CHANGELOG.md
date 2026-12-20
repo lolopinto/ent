@@ -18,6 +18,7 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 
 - **Breaking for PostgreSQL extensions** — remove `runtimeSchemas` and declare `installSchema` for generated extension types and operator classes. Upgrade runtime, companion packages and migration tools together. Regenerate with `tsent codegen --write-all` and review the diff. See the [upgrade guide](docs/docs/advanced-topics/configuration.md#upgrading-existing-postgresql-projects) (#2066).
 - **Breaking for dev schemas** — provision shared extensions at database scope. Branch migrations validate installations and ignore `includePublic`. Branch downgrades retain revision files. Reserve `public` for database setup and disable dev schemas for squash, revision editing and offline migration ranges (#2066).
+- The Passport test session initializer now rejects production use. Simple now uses `userAuthJWT` as its only login and requires `JWT_SECRET` in production. Run RSVP and Todo migrations as a separate release step (#2064).
 - Release `tsent` v0.3.12 and `auto_schema` 0.0.44 for format 2 PostgreSQL snapshots. Existing snapshots can refresh without an application migration (#2063).
 - PostgreSQL `schema.sql` now preserves installed versions unless explicitly pinned and uses the replay server's defaults and dependencies for unpinned installs. Pin the version when generating seed changes from an Ent-managed extension's tables (#2062).
 - Release `@snowtop/ent` 0.2.17 with custom-query privacy fixes, safer JSON member handling, redacted diagnostics and patched file discovery dependencies (#2061).
@@ -36,6 +37,10 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 - Keep PostgreSQL migration history and unqualified DDL in the branch schema. Exclude Ent's registry from comparisons. Resolve structured extension types and index operator classes during online branch replay, including after a schema move (#2066).
 - Check extension prerequisites in the correct application directory before generating a branch schema. Preserve SQL output files when a branch export is rejected (#2066).
 - Preserve tenant connection settings on Node and Bun. Qualify PostGIS functions and pgvector casts and operators without changing the application's search path (#2066).
+- Simple treats malformed JWT payloads as anonymous requests instead of returning HTTP 500 (#2064).
+- Simple signs and verifies tokens with the key of the app handling the request, even when multiple apps run in the same process (#2064).
+- Preserve Simple’s edge IDs across repeated `npm run codegen` runs starting from an empty PostgreSQL database (#2064).
+- Preserve GraphQL test selections whose field names overlap with JavaScript object properties (#2064).
 - Update file discovery to use patched versions of `glob` and `minimatch`, and refresh the RSVP frontend and documentation dependencies to address security advisories (#2060).
 - Preserve Ent-managed PostgreSQL extensions and external seed baselines in `schema.sql`. Reject unverifiable dependencies and incompatible preinstalled extensions, and support the snapshot-format transition during incremental codegen. Keep CLI snapshot stdout replayable and return a nonzero status on failure (#2057).
 - update example CSV parsers, the RSVP frontend, and documentation dependencies to patched releases; preserve CSV uploads with quoted fields and empty records (#2048).

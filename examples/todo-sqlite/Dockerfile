@@ -1,18 +1,11 @@
 FROM ghcr.io/lolopinto/ent:v0.3.16-nodejs-24-dev
 
 WORKDIR /app
-
-COPY . /app
-
-RUN rm -rf node_modules 
-
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev
+COPY . .
 ENV NODE_ENV=production
-RUN npm install --production
-RUN npm run compile
+RUN npm run compile && node --check dist/graphql/index.js
 
-ARG DB_CONNECTION_STRING=$DB_CONNECTION_STRING
-ENV DB_CONNECTION_STRING=$DB_CONNECTION_STRING
-
-RUN tsent upgrade
-
+# Run tsent upgrade separately at release time with runtime DB credentials.
 CMD ["node", "dist/graphql/index.js"]

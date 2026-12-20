@@ -1343,33 +1343,13 @@ input PhoneAvailableArg {
   phoneNumber: String!
 }
 
-input UserAuthInput {
-  """
-  email address of the user
-  """
-  emailAddress: String!
-  """
-  password of the user
-  """
-  password: String!
-}
-
 input UserAuthJWTInput {
   emailAddress: String!
   password: String!
 }
 
-type UserAuthJWTLogin {
-  token: String!
-  viewerID: ID!
-}
-
 type UserAuthJWTPayload {
   token: String!
-  viewerID: ID!
-}
-
-type UserAuthPayload {
   viewerID: ID!
 }
 
@@ -2335,17 +2315,9 @@ type Mutation {
   phoneAvailable(input: PhoneAvailableArg!): Boolean!
   phoneNumberEdit(input: EditPhoneNumberInput!): EditPhoneNumberPayload!
   """
-  authenticate a user
-  """
-  userAuth(input: UserAuthInput!): UserAuthPayload!
-  """
   authenticate a user with JWT
   """
   userAuthJWT(input: UserAuthJWTInput!): UserAuthJWTPayload!
-  """
-  authenticate a user with JWT
-  """
-  userAuthJWT2(emailAddress: String!, password: String!): UserAuthJWTLogin!
   userCreate(input: UserCreateInput!): UserCreatePayload!
   userDelete(input: UserDeleteInput!): UserDeletePayload!
   userDelete2(input: DeleteUserInput2!): DeleteUserInput2Payload!

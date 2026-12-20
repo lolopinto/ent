@@ -56,3 +56,8 @@ It currently doesn't send an email to guests so the login link isn't available f
 * Run `npm run dev` from `ent-rsvp-web` for the web
 * Run `npm run start-fast` from `backend` to start the web server.
 
+## Docker migrations
+
+Build the backend image without database credentials. Run `tsent upgrade` once as a
+release job using the built image with `DB_CONNECTION_STRING` supplied at runtime.
+Start the app with the same database configuration after the migration succeeds.

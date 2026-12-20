@@ -1,18 +1,7 @@
 name: Go CI
 
 on:
-  pull_request:
-    branches: [ main ]
-    paths:
-      - 'ent/**.go'
-      - 'internal/**.go'
-      - 'internal/**.tmpl'
-      - 'testdata/codegen_matrix/**'
-      - 'ts/src/**'
-      - 'ts/packages/ent-postgis/**'
-      - 'ts/packages/ent-pgvector/**'
-      - .github/workflows/go_ci.yml
-
+  workflow_call:
 
 permissions:
   contents: read
@@ -55,12 +44,12 @@ jobs:
           - 5432:5432
 
     steps:
-    - uses: actions/checkout@v6
+    - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       with:
         persist-credentials: false
       
     - name: Set up Go
-      uses: actions/setup-go@v6
+      uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
       with:
         go-version: '1.26.12'
         check-latest: true
@@ -68,7 +57,7 @@ jobs:
         cache-dependency-path: go.sum
         
     - name: Set up python
-      uses: actions/setup-python@v6
+      uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
       with:
         python-version: '3.14.9'
         cache: pip
@@ -78,19 +67,23 @@ jobs:
       # Older auto_schema releases pin SQLAlchemy 2.0.18, which fails during
       # import on Python 3.14. Keep python-dateutil in the published package:
       # Alembic needs it when auto_schema generates timezone-aware revisions.
-      run: python3 -m pip install wheel auto_schema==0.0.36
+      run: python3 -m pip install wheel auto_schema==0.0.44
 
     - name: Setup nodejs
-      uses: actions/setup-node@v6
+      uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
       with:
         node-version: '24.24.0'
         cache: npm
         cache-dependency-path: ts/package-lock.json
     - name: Setup bun
-      uses: oven-sh/setup-bun@v2
+      uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
       with:
         bun-version: 1.4.4
-    - run: npm install -g ts-node@11.0.0-beta.1 typescript@5.3.2 @swc/core@1.3.100 @swc/cli@0.1.63 @biomejs/biome@2.4.7 prettier@3.8.3
+    - run: npm install -g ts-node@11.0.0-beta.1 typescript@5.3.2 @biomejs/biome@2.4.7 prettier@3.8.3
+    - name: Install locked SWC tools
+      run: |
+        npm ci --prefix ts/swc-tools --ignore-scripts
+        echo "$GITHUB_WORKSPACE/ts/swc-tools/node_modules/.bin" >> "$GITHUB_PATH"
     - run: |
         cd ts 
         npm ci
@@ -139,3 +132,21 @@ jobs:
           DB_CONNECTION_STRING: 'postgres://postgres:postgres@localhost:5432/postgres'
           POSTGRES_PASSWORD: 'postgres'
           POSTGRES_USER: 'postgres'
+
+    - name: Check Simple edge IDs on a fresh database and repeat codegen
+      working-directory: examples/simple
+      env:
+        POSTGRES_USER: postgres
+        POSTGRES_PASSWORD: postgres
+      run: |
+        npm ci --prefix ../../ts/packages/ent-graphql-tests
+        npm ci
+        # Check the committed snapshot before codegen can rewrite it.
+        npm test -- ./src/ent/tests/edge_types.test.ts
+        PGPASSWORD="$POSTGRES_PASSWORD" createdb -h localhost -U "$POSTGRES_USER" simple_codegen
+        for pass in 1 2; do
+          echo "Simple codegen pass $pass"
+          DB_CONNECTION_STRING="postgresql://$POSTGRES_USER:$POSTGRES_PASSWORD@localhost:5432/simple_codegen?sslmode=disable" npm run codegen
+          git diff --exit-code HEAD -- src/ent/generated/types.ts src/schema/schema.py
+        done
+        npm test -- ./src/ent/tests/edge_types.test.ts
