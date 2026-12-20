@@ -939,22 +939,22 @@ func TestPostgresConvertFuncs(t *testing.T) {
 		{
 			name: "string list",
 			typ:  &enttype.ArrayListType{ElemType: &enttype.StringType{}},
-			exp:  []string{"convertList"},
+			exp:  []string{"entConvertList"},
 		},
 		{
 			name: "nullable string list",
 			typ:  &enttype.NullableArrayListType{ElemType: &enttype.StringType{}},
-			exp:  []string{"convertNullableList"},
+			exp:  []string{"entConvertNullableList"},
 		},
 		{
 			name: "date",
 			typ:  &enttype.DateType{},
-			exp:  []string{"convertDBDate"},
+			exp:  []string{"entConvertDBDate"},
 		},
 		{
 			name: "nullable date list",
 			typ:  &enttype.NullableArrayListType{ElemType: &enttype.DateType{}},
-			exp:  []string{"convertNullableDBDateList"},
+			exp:  []string{"entConvertNullableDBDateList"},
 		},
 		{
 			name: "enum list handled by enum converter",

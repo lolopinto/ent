@@ -2050,15 +2050,23 @@ func ConvertImportPaths(t Type, s SchemaType) []*tsimport.ImportPath {
 	return m[config.GetDialect()]
 }
 
+// Separate runtime helpers from application converters such as convertList
+// generated for an enum named List in the same entity.
+func postgresConverter(name string) *tsimport.ImportPath {
+	imp := tsimport.NewEntImportPath("ent" + strings.ToUpper(name[:1]) + name[1:])
+	imp.OriginalImport = name
+	return imp
+}
+
 func PostgresConvertImportPaths(t Type) []*tsimport.ImportPath {
 	if config.GetDialect() != config.Postgres {
 		return nil
 	}
 	switch tt := t.(type) {
 	case *DateType:
-		return []*tsimport.ImportPath{tsimport.NewEntImportPath("convertDBDate")}
+		return []*tsimport.ImportPath{postgresConverter("convertDBDate")}
 	case *NullableDateType:
-		return []*tsimport.ImportPath{tsimport.NewEntImportPath("convertNullableDBDate")}
+		return []*tsimport.ImportPath{postgresConverter("convertNullableDBDate")}
 	case *ArrayListType:
 		return postgresListConvertImportPaths(tt.ElemType, false)
 	case *NullableArrayListType:
@@ -2088,7 +2096,7 @@ func postgresListConvertImportPaths(elem TSType, nullable bool) []*tsimport.Impo
 			imp = "convertList"
 		}
 	}
-	return []*tsimport.ImportPath{tsimport.NewEntImportPath(imp)}
+	return []*tsimport.ImportPath{postgresConverter(imp)}
 }
 
 // this exists because we need to account for lists...

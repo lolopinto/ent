@@ -31,6 +31,16 @@ async function run() {
     ranks: [2, 5],
     prefs: { theme: "dark" },
   };
+  // Privacy builds a partial entity first. Defaults arrive from RETURNING.
+  const defaulted = await Create.create(viewer, {
+    title: "defaults",
+    publishedAt: fields.publishedAt,
+  }).saveX();
+  assert.equal(defaulted.publishedOn, "2024-01-02");
+  assert.deepEqual(defaulted.ranks, []);
+  assert.deepEqual(defaulted.prefs, { theme: "light" });
+  assert.equal(defaulted.category, "general");
+
   const create = (title) => Create.create(viewer, { ...fields, title });
   const first = await create("one").saveX();
   const second = await create("two").saveX();
