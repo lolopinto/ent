@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 
+	entconfig "github.com/lolopinto/ent/ent/config"
 	"github.com/lolopinto/ent/internal/codegen/codegenapi"
 	"github.com/lolopinto/ent/internal/schema/change"
 	"github.com/lolopinto/ent/internal/schema/enum"
@@ -63,10 +64,8 @@ type ConvertMethodInfo struct {
 }
 
 func (cu *CustomUnion) HasConvertFunction(cfg codegenapi.Config) bool {
-	if cfg.PostgresDriver() == codegenapi.PostgresDriverBun {
-		// Same normalization boundary as custom interfaces: Bun Postgres can
-		// return serialized custom payloads, and unions need a converter to
-		// parse first and then narrow to the declared variant.
+	// Normalize serialized and decoded JSON from either PostgreSQL driver.
+	if !entconfig.IsSQLiteDialect() {
 		return true
 	}
 

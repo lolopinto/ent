@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/lolopinto/ent/ent/config"
-	"github.com/lolopinto/ent/internal/codegen/codegenapi"
+
 	"github.com/lolopinto/ent/internal/enttype"
 	"github.com/lolopinto/ent/internal/schema/input"
 	"github.com/lolopinto/ent/internal/tsimport"
@@ -926,25 +926,10 @@ func (fs *fakeSchema) IsGlobalEnumWithDisableUnknownType(typ string) bool {
 	return false
 }
 
-type bunPostgresConfig struct {
-	codegenapi.DummyConfig
-}
-
-func (cfg *bunPostgresConfig) PostgresDriver() codegenapi.PostgresDriver {
-	return codegenapi.PostgresDriverBun
-}
-
-func TestBunPostgresConvertFuncs(t *testing.T) {
+func TestPostgresConvertFuncs(t *testing.T) {
 	if config.GetDialect() != config.Postgres {
-		t.Skip("Bun Postgres converters only apply to Postgres")
+		t.Skip("Postgres converters only apply to Postgres")
 	}
-
-	fs := &fakeSchema{}
-	require.Equal(t, []string{"convertList"}, enttype.BunPostgresConvertFuncs(
-		&enttype.ArrayListType{ElemType: &enttype.StringType{}},
-		fs,
-		&codegenapi.DummyConfig{},
-	))
 
 	testCases := []struct {
 		name string
@@ -982,7 +967,7 @@ func TestBunPostgresConvertFuncs(t *testing.T) {
 
 	for _, tt := range testCases {
 		t.Run(tt.name, func(t *testing.T) {
-			require.Equal(t, tt.exp, enttype.BunPostgresConvertFuncs(tt.typ, fs, &bunPostgresConfig{}))
+			require.Equal(t, tt.exp, enttype.PostgresConvertFuncs(tt.typ))
 		})
 	}
 }

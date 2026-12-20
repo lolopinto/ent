@@ -41,7 +41,15 @@ function run(failAt?: string, cleanupFails = false) {
 test("awaits release before observers", async () => {
   const { events, promise } = run();
   await promise;
-  expect(events).toEqual(["pre", "BEGIN", "write", "COMMIT", "post", "release", "observe"]);
+  expect(events).toEqual([
+    "pre",
+    "BEGIN",
+    "write",
+    "COMMIT",
+    "post",
+    "release",
+    "observe",
+  ]);
 });
 
 test.each([
@@ -50,11 +58,14 @@ test.each([
   ["write", ["pre", "BEGIN", "write", "ROLLBACK"]],
   ["COMMIT", ["pre", "BEGIN", "write", "COMMIT", "ROLLBACK"]],
   ["post", ["pre", "BEGIN", "write", "COMMIT", "post"]],
-] as const)("only rolls back an open transaction after %s fails", async (phase, steps) => {
-  const { events, promise, primary } = run(phase);
-  await expect(promise).rejects.toBe(primary);
-  expect(events).toEqual([...steps, "release"]);
-});
+] as const)(
+  "only rolls back an open transaction after %s fails",
+  async (phase, steps) => {
+    const { events, promise, primary } = run(phase);
+    await expect(promise).rejects.toBe(primary);
+    expect(events).toEqual([...steps, "release"]);
+  },
+);
 
 test("failed rollback and release preserve the write failure", async () => {
   const { events, promise, primary } = run("write", true);

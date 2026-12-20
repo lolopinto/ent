@@ -308,7 +308,16 @@ export function loadConfig(
     if (typeof yaml !== "object") {
       throw new Error(`invalid yaml passed`);
     }
-    setConfig(yaml as Config);
+    const cfg = yaml as Config;
+    // Object configuration is explicit. File and buffer configuration use
+    // the same environment overrides as the codegen launcher.
+    setConfig({
+      ...cfg,
+      runtime: (process.env.ENT_RUNTIME as RuntimeMode | undefined) ?? cfg.runtime,
+      postgresDriver:
+        (process.env.ENT_POSTGRES_DRIVER as PostgresDriver | undefined) ??
+        cfg.postgresDriver,
+    });
   } catch (e) {
     console.error(`error parsing yaml file`, e);
     throw e;

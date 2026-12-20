@@ -27,6 +27,8 @@ func TestRuntimeTarget(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, RuntimeBun, b.Runtime())
 	require.Equal(t, PostgresDriverBun, b.PostgresDriver())
+	require.Equal(t, RuntimeBun, b.Clone().Runtime())
+	require.Equal(t, PostgresDriverBun, b.Clone().PostgresDriver())
 	require.True(t, build_info.NewBuildInfo(b).Changed())
 	t.Setenv("ENT_RUNTIME", "invalid")
 	_, err = NewConfig(schema, "test")

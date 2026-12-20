@@ -1,6 +1,7 @@
 package customtype
 
 import (
+	entconfig "github.com/lolopinto/ent/ent/config"
 	"github.com/lolopinto/ent/internal/codegen/codegenapi"
 	"github.com/lolopinto/ent/internal/field"
 	"github.com/lolopinto/ent/internal/schema/change"
@@ -131,10 +132,8 @@ func (ci *CustomInterface) IsCustomUnion() bool {
 }
 
 func (ci *CustomInterface) HasConvertFunction(cfg codegenapi.Config) bool {
-	if cfg.PostgresDriver() == codegenapi.PostgresDriverBun {
-		// Bun's native Postgres driver can surface JSON-backed custom types as
-		// serialized strings, so Bun mode always emits converters to normalize
-		// string and object payloads into the declared TypeScript shape.
+	// Normalize serialized and decoded JSON from either PostgreSQL driver.
+	if !entconfig.IsSQLiteDialect() {
 		return true
 	}
 

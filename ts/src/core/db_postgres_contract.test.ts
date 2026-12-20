@@ -1,4 +1,4 @@
-import DB, { Dialect } from "./db";
+import DB, { Dialect, getSQLState } from "./db";
 import { TempDB, getSchemaTable } from "../testutils/db/temp_db";
 import {
   SimpleAction,
@@ -127,26 +127,27 @@ test("preserves JSON storage through action inserts and edits", async () => {
   }
 });
 
-test.each([
-  false,
-  true,
-])("dev schema on pooled and reserved connections with includePublic=%s", async (includePublic) => {
-  const db = connect({
-    devSchema: { enabled: true, schemaName: "ent_feature", includePublic },
-  });
-  const reserved = await db.getNewClient();
-  try {
-    for (const client of [reserved, db.getPool()]) {
-      const res = await client.query(`SELECT current_schema() AS schema, source,
+test.each([false, true])(
+  "dev schema on pooled and reserved connections with includePublic=%s",
+  async (includePublic) => {
+    const db = connect({
+      devSchema: { enabled: true, schemaName: "ent_feature", includePublic },
+    });
+    const reserved = await db.getNewClient();
+    try {
+      for (const client of [reserved, db.getPool()]) {
+        const res =
+          await client.query(`SELECT current_schema() AS schema, source,
         to_regclass('public_only') IS NOT NULL AS visible FROM marker`);
-      expect(res.rows).toEqual([
-        { schema: "ent_feature", source: "feature", visible: includePublic },
-      ]);
+        expect(res.rows).toEqual([
+          { schema: "ent_feature", source: "feature", visible: includePublic },
+        ]);
+      }
+    } finally {
+      await reserved.release();
     }
-  } finally {
-    await reserved.release();
-  }
-});
+  },
+);
 
 test("forwards connection settings to PostgreSQL", async () => {
   const db = connect({
@@ -161,8 +162,7 @@ test("forwards connection settings to PostgreSQL", async () => {
       idle_in_transaction_session_timeout: 30000,
     },
   });
-  const { rows } = await db
-    .getPool()
+  const { rows } = await db.getPool()
     .query(`SELECT current_setting('application_name') AS app,
     current_setting('statement_timeout') AS timeout,
     current_setting('lock_timeout') AS lock_timeout,
@@ -255,7 +255,9 @@ test("an explicit PostgreSQL storage type overrides a JSONB field's logical type
   const schema = getBuilderSchemaFromFields({ point }, Ticket);
   await tdb.create(getSchemaTable(schema, Dialect.Postgres));
   const reader = tdb.getPostgresClient();
-  await reader.query("ALTER TABLE tickets ALTER COLUMN point TYPE point USING NULL::point");
+  await reader.query(
+    "ALTER TABLE tickets ALTER COLUMN point TYPE point USING NULL::point",
+  );
   await new SimpleAction(
     new LoggedOutViewer(),
     schema,
@@ -269,9 +271,19 @@ test("an explicit PostgreSQL storage type overrides a JSONB field's logical type
 
 test("reports the database SQLSTATE on the original driver error", async () => {
   const db = connect();
-  const { getSQLState } = require("./db");
-  const err = await db.getPool().query("SELECT 1 / 0").catch((error) => error);
+  const err = await db
+    .getPool()
+    .query("SELECT 1 / 0")
+    .catch((error) => error);
   expect(err).toBeInstanceOf(Error);
   expect(getSQLState(err)).toBe("22012");
   expect(getSQLState(new Error("local"))).toBeUndefined();
 });
+
+if (driver === "bun") {
+  test("native sessions reject pg-only query timeouts", () => {
+    expect(() =>
+      connect({ db: { database: tdb.getDB(), query_timeout: 500 } }),
+    ).toThrow(/query_timeout.*statement_timeout/);
+  });
+}

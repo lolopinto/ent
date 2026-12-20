@@ -368,6 +368,8 @@ export async function executeOperations(
   const client = await DB.getInstance().getNewClient();
 
   const operations: DataOperation<Ent>[] = [];
+  let transactionOpen = false;
+  let releaseError: Error | boolean | undefined;
   try {
     if (executor.preFetch) {
       await executor.preFetch(client, context);
@@ -391,6 +393,7 @@ export async function executeOperations(
     } else {
       logQuery("BEGIN", []);
       await client.query("BEGIN");
+      transactionOpen = true;
       for (const operation of executor) {
         if (operation.shortCircuit && operation.shortCircuit(executor)) {
           continue;
@@ -408,21 +411,33 @@ export async function executeOperations(
       }
       logQuery("COMMIT", []);
       await client.query("COMMIT");
+      transactionOpen = false;
     }
 
     if (executor.postFetch) {
       await executor.postFetch(client, context);
     }
-    client.release();
   } catch (e) {
-    if (!isSyncClient(client)) {
-      // TODO these changes break tests
-      logQuery("ROLLBACK", []);
-      await client.query("ROLLBACK");
+    releaseError = e instanceof Error ? e : true;
+    if (transactionOpen) {
+      try {
+        logQuery("ROLLBACK", []);
+        await client.query("ROLLBACK");
+      } catch (rollbackError) {
+        log("error", rollbackError);
+      }
     }
-    client.release(e);
     log("error", e);
     throw e;
+  } finally {
+    try {
+      await client.release(releaseError);
+    } catch (cleanupError) {
+      if (releaseError === undefined) {
+        throw cleanupError;
+      }
+      log("error", cleanupError);
+    }
   }
 
   if (executor.executeObservers) {

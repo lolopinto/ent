@@ -1,6 +1,5 @@
 import { v1, v4 as uuidv4 } from "uuid";
 import { DateTime } from "luxon";
-import pg from "pg";
 import DB from "../core/db";
 import * as fs from "fs";
 import * as path from "path";
@@ -35,7 +34,7 @@ import {
   getSchemaTable,
   uuidList,
 } from "../testutils/db/temp_db";
-import { defaultTimestampParser, Dialect } from "../core/db";
+import { Dialect } from "../core/db";
 import { DBType, FieldMap } from "./schema";
 import { Ent } from "../core/base";
 import { WriteOperation } from "../action";
@@ -208,13 +207,13 @@ describe("timestamp", () => {
       ]),
     );
 
-    // reset to default ts parser
-    const prevParser = pg.types.getTypeParser(pg.types.builtins.TIMESTAMP);
-    pg.types.setTypeParser(pg.types.builtins.TIMESTAMP, defaultTimestampParser);
-
     const user = await action.saveX();
-    const createdAt: Date = user.data.created_at;
-    const updatedAt: Date = user.data.updated_at;
+    // A separate pg client keeps its original timestamp parser.
+    const { rows } = await tdb.getPostgresClient().query(
+      "SELECT created_at, updated_at FROM users WHERE id = $1",
+      [user.id],
+    );
+    const { created_at: createdAt, updated_at: updatedAt } = rows[0];
 
     // with default parser, value we get back is off
     expect(
@@ -225,9 +224,6 @@ describe("timestamp", () => {
     ).toBeGreaterThanOrEqual(date.getTimezoneOffset() * 60000);
     expectWithinTZ(createdAt, date);
     expectWithinTZ(updatedAt, date);
-
-    // restore parser
-    pg.types.setTypeParser(pg.types.builtins.TIMESTAMP, prevParser);
   });
 
   function expectWithinTZ(date1: Date, date2: Date) {
@@ -275,21 +271,18 @@ describe("timestamp", () => {
         ["updatedAt", date],
       ]),
     );
-    // reset to default ts parser
-    const prevParser = pg.types.getTypeParser(pg.types.builtins.TIMESTAMP);
-    pg.types.setTypeParser(pg.types.builtins.TIMESTAMP, defaultTimestampParser);
-
     const user = await action.saveX();
-    const createdAt: Date = user.data.created_at;
-    const updatedAt: Date = user.data.updated_at;
+    // A separate pg client keeps its original timestamp parser.
+    const { rows } = await tdb.getPostgresClient().query(
+      "SELECT created_at, updated_at FROM users WHERE id = $1",
+      [user.id],
+    );
+    const { created_at: createdAt, updated_at: updatedAt } = rows[0];
 
     // this is fine but depends on db and node server being in sync
     // don't currently have a good way to test this so showing this in action
     expect(createdAt.getTime()).toBe(date.getTime());
     expect(updatedAt.getTime()).toBe(date.getTime());
-
-    // restore parser
-    pg.types.setTypeParser(pg.types.builtins.TIMESTAMP, prevParser);
   });
 });
 

@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/lolopinto/ent/ent/config"
-	"github.com/lolopinto/ent/internal/codegen/codegenapi"
+
 	"github.com/lolopinto/ent/internal/names"
 	"github.com/lolopinto/ent/internal/tsimport"
 )
@@ -2028,8 +2028,8 @@ func ConvertFuncs(t Type, s SchemaType) []string {
 	return ret
 }
 
-func BunPostgresConvertFuncs(t Type, s SchemaType, cfg codegenapi.Config) []string {
-	imps := BunPostgresConvertImportPaths(t, s, cfg)
+func PostgresConvertFuncs(t Type) []string {
+	imps := PostgresConvertImportPaths(t)
 	if imps == nil {
 		return nil
 	}
@@ -2050,8 +2050,8 @@ func ConvertImportPaths(t Type, s SchemaType) []*tsimport.ImportPath {
 	return m[config.GetDialect()]
 }
 
-func BunPostgresConvertImportPaths(t Type, s SchemaType, cfg codegenapi.Config) []*tsimport.ImportPath {
-	if cfg == nil || cfg.PostgresDriver() != codegenapi.PostgresDriverBun || config.GetDialect() != config.Postgres {
+func PostgresConvertImportPaths(t Type) []*tsimport.ImportPath {
+	if config.GetDialect() != config.Postgres {
 		return nil
 	}
 	switch tt := t.(type) {
@@ -2060,15 +2060,15 @@ func BunPostgresConvertImportPaths(t Type, s SchemaType, cfg codegenapi.Config) 
 	case *NullableDateType:
 		return []*tsimport.ImportPath{tsimport.NewEntImportPath("convertNullableDBDate")}
 	case *ArrayListType:
-		return bunPostgresListConvertImportPaths(tt.ElemType, false)
+		return postgresListConvertImportPaths(tt.ElemType, false)
 	case *NullableArrayListType:
-		return bunPostgresListConvertImportPaths(tt.ElemType, true)
+		return postgresListConvertImportPaths(tt.ElemType, true)
 	default:
 		return nil
 	}
 }
 
-func bunPostgresListConvertImportPaths(elem TSType, nullable bool) []*tsimport.ImportPath {
+func postgresListConvertImportPaths(elem TSType, nullable bool) []*tsimport.ImportPath {
 	if _, ok := elem.(EnumeratedType); ok {
 		return nil
 	}

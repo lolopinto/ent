@@ -1,4 +1,4 @@
-import { types as pgTypes, type Pool } from "pg";
+import { TypeOverrides, type Pool } from "pg";
 import {
   buildExtensionSearchPath,
   clearExtensionRuntimes,
@@ -107,17 +107,9 @@ describe("extension initialization", () => {
 
   test("validates configured extensions and batches type parser lookup", async () => {
     const validate = jest.fn();
-    const setTypeParser = jest
-      .spyOn(pgTypes, "setTypeParser")
-      .mockImplementation(() => pgTypes);
-    const getTypeParser = jest
-      .spyOn(pgTypes, "getTypeParser")
-      .mockImplementation((oid: number) => {
-        if (oid === (1009 as any)) {
-          return ((value: string) => ["POINT(-122.4 37.78)"]) as any;
-        }
-        return ((value: string) => value) as any;
-      });
+    const types = new TypeOverrides();
+    const setTypeParser = jest.spyOn(types, "setTypeParser");
+    const getTypeParser = jest.spyOn(types, "getTypeParser");
 
     registerExtensionRuntime({
       name: "postgis",
@@ -181,7 +173,7 @@ describe("extension initialization", () => {
         name: "vector",
         provisionedBy: "external",
       },
-    ]);
+    ], "pg", types);
 
     expect(pool.query).toHaveBeenNthCalledWith(
       1,

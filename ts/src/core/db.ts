@@ -330,6 +330,14 @@ function createBunSQLConfig(
   searchPath: string | undefined,
   enforceDevSchema: boolean,
 ): BunSQLConfig {
+  if (config.query_timeout) {
+    throw new Error(
+      'postgresDriver "bun" cannot enforce pg query_timeout. Use statement_timeout or postgresDriver "pg".',
+    );
+  }
+  if (config.types) {
+    throw new Error('Custom pg type parsers require postgresDriver "pg".');
+  }
   const bunConfig: BunSQLConfig = {};
   const connection: Record<string, string | number> = {};
   // PostgreSQL applies startup parameters after options. Use a direct parameter
@@ -553,7 +561,8 @@ export default class DB {
             resolvedDevSchema.enabled,
           );
         }
-        const pool = new Pool(db.config);
+        const types = createPoolTypes(db.config.types);
+        const pool = new Pool({ ...db.config, types });
         const readyTasks: Promise<void>[] = [];
         if (resolvedDevSchema.enabled && schemaName) {
           readyTasks.push(
@@ -566,7 +575,7 @@ export default class DB {
             ),
           );
         }
-        readyTasks.push(initializeExtensions(pool, extensions, postgresDriver));
+        readyTasks.push(initializeExtensions(pool, extensions, postgresDriver, types));
         const ready =
           readyTasks.length > 0
             ? Promise.all(readyTasks).then(() => undefined)
@@ -659,28 +668,32 @@ export default class DB {
 export const defaultTimestampParser: (value: string) => string =
   pg.types.getTypeParser(pg.types.builtins.TIMESTAMP);
 
-// this is stored in the db without timezone but we want to make sure
-// it's parsed as UTC time as opposed to the local time
-pg.types.setTypeParser(pg.types.builtins.TIMESTAMP, function (val: string) {
-  return DateTime.fromSQL(val + "Z").toJSDate();
-});
-pg.types.setTypeParser(pg.types.builtins.DATE, function (val: string) {
-  return val;
-});
+function createPoolTypes(parent: PoolConfig["types"]) {
+  const types = new pg.TypeOverrides(parent);
+  // Preserve pg defaults for the rest of the process. Ent treats timestamps
+  // without a timezone as UTC and calendar dates as strings.
+  types.setTypeParser(pg.types.builtins.TIMESTAMP, (val) =>
+    DateTime.fromSQL(val + "Z").toJSDate(),
+  );
+  types.setTypeParser(pg.types.builtins.DATE, (val) => val);
+  const TEXT_ARRAY_OID = 1009;
+  const DATE_ARRAY_OID = 1182;
+  const parsers: pg.CustomTypesConfig = types;
+  types.setTypeParser(DATE_ARRAY_OID, parsers.getTypeParser(TEXT_ARRAY_OID as any));
+  return types;
+}
 
-// pg-types only exposes scalar OIDs, so we have to hard-code the array
-// OIDs we care about (DATE[] and TEXT[]). If these ever change upstream,
-// update the constants below.
-const TEXT_ARRAY_OID = 1009;
-const DATE_ARRAY_OID = 1182;
-// TEXT[] already parses to string[], so reuse that parser for DATE[]
-const parseTextArray = pg.types.getTypeParser(TEXT_ARRAY_OID as any);
-pg.types.setTypeParser(DATE_ARRAY_OID as any, function (val: string | null) {
-  if (val === null) {
-    return null;
+/** Read a PostgreSQL SQLSTATE without replacing the driver's error. */
+export function getSQLState(error: unknown): string | undefined {
+  if (error === null || typeof error !== "object") {
+    return undefined;
   }
-  return parseTextArray(val);
-});
+  const { code, errno } = error as { code?: unknown; errno?: unknown };
+  const value = code === "ERR_POSTGRES_SERVER_ERROR" ? errno : code;
+  return typeof value === "string" && /^[A-Z0-9]{5}$/.test(value)
+    ? value
+    : undefined;
+}
 
 export interface Queryer {
   query(query: string, values?: any[]): Promise<QueryResult<QueryResultRow>>;
@@ -725,7 +738,7 @@ interface ExecResult {
 }
 
 export interface Client extends Queryer {
-  release(err?: Error | boolean): void;
+  release(err?: Error | boolean): void | Promise<void>;
 }
 
 export interface SyncClient extends Client, SyncQueryer {

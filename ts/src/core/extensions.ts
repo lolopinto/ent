@@ -1,4 +1,4 @@
-import { types as pgTypes } from "pg";
+import { TypeOverrides, type CustomTypesConfig } from "pg";
 import type { PostgresDriver, RuntimeDBExtension } from "./config";
 import type { ResolvedDevSchema } from "./dev_schema";
 
@@ -26,7 +26,6 @@ export interface ExtensionRuntimeHandler {
 }
 
 const runtimeHandlers = new Map<string, ExtensionRuntimeHandler>();
-const registeredTypeOIDs = new Set<number>();
 
 interface Queryable {
   query<R extends Record<string, any> = any>(
@@ -107,7 +106,6 @@ export function registerExtensionRuntime(handler: ExtensionRuntimeHandler) {
 
 export function clearExtensionRuntimes() {
   runtimeHandlers.clear();
-  registeredTypeOIDs.clear();
 }
 
 export function normalizeExtensions(
@@ -227,26 +225,28 @@ async function getInstalledExtensions(
 }
 
 function registerArrayParser(
+  types: TypeOverrides,
   arrayOID: number,
   parse: (value: string | null) => unknown,
 ) {
-  if (!arrayOID || registeredTypeOIDs.has(arrayOID)) {
+  if (!arrayOID) {
     return;
   }
-  const parseTextArray = pgTypes.getTypeParser(TEXT_ARRAY_OID as any);
-  pgTypes.setTypeParser(arrayOID as any, (value: string | null) => {
+  const parsers: CustomTypesConfig = types;
+  const parseTextArray = parsers.getTypeParser(TEXT_ARRAY_OID as any);
+  types.setTypeParser(arrayOID, (value: string | null) => {
     if (value === null) {
       return null;
     }
     const parsed = parseTextArray(value) as Array<string | null>;
     return parsed.map((entry) => parse(entry));
   });
-  registeredTypeOIDs.add(arrayOID);
 }
 
 async function initializeRegisteredTypeParsers(
   pool: Queryable,
   configuredExtensions: Map<string, RuntimeDBExtension>,
+  types: TypeOverrides,
 ) {
   const registeredTypes = new Map<
     string,
@@ -294,11 +294,8 @@ async function initializeRegisteredTypeParsers(
       continue;
     }
 
-    if (!registeredTypeOIDs.has(row.oid)) {
-      pgTypes.setTypeParser(row.oid as any, typeHandler.parse);
-      registeredTypeOIDs.add(row.oid);
-    }
-    registerArrayParser(row.typarray, typeHandler.parse);
+    types.setTypeParser(row.oid, typeHandler.parse);
+    registerArrayParser(types, row.typarray, typeHandler.parse);
   }
 }
 
@@ -306,6 +303,7 @@ export async function initializeExtensions(
   pool: Queryable,
   extensions: RuntimeDBExtension[],
   postgresDriver: PostgresDriver = "pg",
+  types = new TypeOverrides(),
 ) {
   const normalizedExtensions = normalizeExtensions(extensions);
   const configuredExtensions = new Map(
@@ -343,8 +341,8 @@ export async function initializeExtensions(
   }
 
   if (postgresDriver === "bun") {
-    const unsupportedExtensions = normalizedExtensions
-      .filter((extension) => (runtimeHandlers.get(extension.name)?.types || []).length > 0)
+    const unsupportedExtensions = getRegisteredRuntimeHandlers()
+      .filter((extension) => extension.types?.length)
       .map((extension) => extension.name);
     if (unsupportedExtensions.length > 0) {
       throw new Error(
@@ -356,5 +354,5 @@ export async function initializeExtensions(
     return;
   }
 
-  await initializeRegisteredTypeParsers(pool, configuredExtensions);
+  await initializeRegisteredTypeParsers(pool, configuredExtensions, types);
 }

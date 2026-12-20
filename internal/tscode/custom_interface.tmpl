@@ -2,9 +2,7 @@
 {{ $pkg := .Package }}
 {{ $cfg := .Config }}
 {{ $schema := .Schema }}
-{{ $root := .Root }} 
-{{ $bunPostgres := eq $cfg.PostgresDriver "bun" }}
-
+{{ $root := .Root }}
 
 {{ range $ci.GetAllCustomTypes -}}
   {{ if .IsCustomInterface -}}
@@ -19,15 +17,14 @@
       {{ else -}}
         function {{.GetConvertMethod}}(input: any): {{.TSType}} {
       {{ end -}}
-        {{ if $bunPostgres -}}
-          const data = typeof input === "string" ? JSON.parse(input) : input;
-        {{ end -}}
+        const data = typeof input === "string" ? JSON.parse(input) : input;
+
         return {
           {{range $field := .Fields -}}
             {{ if $field.HasConvertFunction $cfg $schema -}}
-              {{$field.TsFieldName $cfg}}: {{$field.GetConvertMethod $cfg}}({{if $bunPostgres}}data{{else}}input{{end}}.{{$field.GetDbColName}}),
+              {{$field.TsFieldName $cfg}}: {{$field.GetConvertMethod $cfg}}(data.{{$field.GetDbColName}}),
             {{else -}}
-              {{$field.TsFieldName $cfg}}: {{if $bunPostgres}}data{{else}}input{{end}}.{{$field.GetDbColName}},
+              {{$field.TsFieldName $cfg}}: data.{{$field.GetDbColName}},
             {{end -}}
           {{end -}}
         };
@@ -44,27 +41,18 @@
         return {{.GetConvertMethod}}(input);
         }
 
-
       {{ if .GenerateListConvert}}
-        export function {{.GetConvertListMethod}}(input: any[]): {{.TSType}}[] {
-          {{ if $bunPostgres -}}
-            const list: any[] = Array.isArray(input) ? input : JSON.parse(input);
-            return list.map((v: any) => {{.GetConvertMethod}}(v));
-          {{ else -}}
-            return input.map(v => {{.GetConvertMethod}}(v));
-          {{ end -}}
+        export function {{.GetConvertListMethod}}(input: any[] | string): {{.TSType}}[] {
+          const list: any[] = Array.isArray(input) ? input : JSON.parse(input);
+          return list.map((v: any) => {{.GetConvertMethod}}(v));
         }
 
-        export function {{.GetConvertNullableListMethod}}(input: any[] | null): {{.TSType}}[] | null {
+        export function {{.GetConvertNullableListMethod}}(input: any[] | string | null): {{.TSType}}[] | null {
           if (input === null || input === undefined) {
             return null;
           }
-          {{ if $bunPostgres -}}
-            const list: any[] = Array.isArray(input) ? input : JSON.parse(input);
-            return list.map((v: any) => {{.GetConvertMethod}}(v));
-          {{ else -}}
-            return input.map(v => {{.GetConvertMethod}}(v));
-          {{ end -}}
+          const list: any[] = Array.isArray(input) ? input : JSON.parse(input);
+          return list.map((v: any) => {{.GetConvertMethod}}(v));
         }
       {{ end }}
     {{end -}}
@@ -73,20 +61,19 @@
     {{ .GetTypeDeclaration }}
     {{$info := .GetConvertMethodInfo $cfg }}
     function {{$info.Method}}(input: any): {{.TSType}} {
-      {{ if $bunPostgres -}}
-        const data = typeof input === "string" ? JSON.parse(input) : input;
-      {{ end -}}
-      {{range $info.Infos -}} 
+      const data = typeof input === "string" ? JSON.parse(input) : input;
+
+      {{range $info.Infos -}}
         {{if .HasConvertFunction -}}
-          if ({{if $bunPostgres}}data{{else}}input{{end}}.{{.Field}} !== undefined) {
-            return {{.ReturnFunction}}({{if $bunPostgres}}data{{else}}input{{end}});
+          if (data.{{.Field}} !== undefined) {
+            return {{.ReturnFunction}}(data);
           }
         {{ end -}}
       {{ end -}}
       {{ if $info.Default -}}
-        return {{$info.Default}}({{if $bunPostgres}}data{{else}}input{{end}});
+        return {{$info.Default}}(data);
       {{ else -}}
-        return {{if $bunPostgres}}data{{else}}input{{end}};
+        return data;
       {{ end -}}
     }
 

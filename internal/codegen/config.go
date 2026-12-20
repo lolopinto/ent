@@ -22,6 +22,8 @@ import (
 // Config is codegen info/config which is used to pass things
 // down the line
 type Config struct {
+	runtime               Runtime
+	postgresDriver        PostgresDriver
 	relativePathToConfigs string
 	importPathToConfigs   string
 	importPathToModels    string
@@ -58,6 +60,8 @@ const (
 // Clone doesn't clone changes and changedTSFiles
 func (cfg *Config) Clone() *Config {
 	return &Config{
+		runtime:               cfg.runtime,
+		postgresDriver:        cfg.postgresDriver,
 		relativePathToConfigs: cfg.relativePathToConfigs,
 		importPathToConfigs:   cfg.importPathToConfigs,
 		importPathToModels:    cfg.importPathToModels,
@@ -83,35 +87,13 @@ func (cfg *Config) OverrideGraphQLMutationName(mutationName codegenapi.GraphQLMu
 	}
 }
 
-func ParseRuntimeValue(runtime string) (Runtime, error) {
-	switch runtime {
-	case "", string(RuntimeNode):
-		return RuntimeNode, nil
-	case string(RuntimeBun):
-		return RuntimeBun, nil
-	default:
-		return "", fmt.Errorf("invalid runtime %q. valid values: %s, %s", runtime, RuntimeNode, RuntimeBun)
-	}
-}
-
 func normalizeRuntime(runtime string) Runtime {
-	val, _ := ParseRuntimeValue(runtime)
+	val, _ := codegenapi.ParseRuntimeValue(runtime)
 	return val
 }
 
-func ParsePostgresDriverValue(driver string) (PostgresDriver, error) {
-	switch driver {
-	case "", string(PostgresDriverPG):
-		return PostgresDriverPG, nil
-	case string(PostgresDriverBun):
-		return PostgresDriverBun, nil
-	default:
-		return "", fmt.Errorf("invalid postgresDriver %q. valid values: %s, %s", driver, PostgresDriverPG, PostgresDriverBun)
-	}
-}
-
 func normalizePostgresDriver(driver string) PostgresDriver {
-	val, _ := ParsePostgresDriverValue(driver)
+	val, _ := codegenapi.ParsePostgresDriverValue(driver)
 	return val
 }
 
@@ -125,6 +107,14 @@ func NewConfig(configPath, modulePath string) (*Config, error) {
 
 	absPathToRoot := filepath.Join(rootPath, "..", "..")
 	c, err := parseConfig(absPathToRoot)
+	if err != nil {
+		return nil, err
+	}
+	var runtime, driver string
+	if c != nil {
+		runtime, driver = c.Runtime, c.PostgresDriver
+	}
+	target, postgresDriver, err := codegenapi.ResolveRuntime(runtime, driver)
 	if err != nil {
 		return nil, err
 	}
@@ -155,6 +145,8 @@ func NewConfig(configPath, modulePath string) (*Config, error) {
 	}
 
 	return &Config{
+		runtime:               target,
+		postgresDriver:        postgresDriver,
 		relativePathToConfigs: configPath,
 		absPathToRoot:         absPathToRoot,
 		absPathToConfigs:      rootPath, // this is part to configs root but not root of dir TODO...
@@ -167,10 +159,10 @@ func NewConfig(configPath, modulePath string) (*Config, error) {
 
 func NewTestConfig(configPath, modulePath string, codegenCfg *CodegenConfig) (*Config, error) {
 	cfg, err := NewConfig(configPath, modulePath)
-	cfg.writeAll = true
 	if err != nil {
 		return nil, err
 	}
+	cfg.writeAll = true
 	cfg.config = &ConfigurableConfig{
 		Codegen: codegenCfg,
 	}
@@ -270,6 +262,9 @@ func (cfg *Config) getDatabaseMigrationConfig() *DatabaseMigrationConfig {
 }
 
 func (cfg *Config) Runtime() codegenapi.Runtime {
+	if cfg.runtime != "" {
+		return cfg.runtime
+	}
 	if cfg.config != nil {
 		return cfg.config.RuntimeValue()
 	}
@@ -277,6 +272,9 @@ func (cfg *Config) Runtime() codegenapi.Runtime {
 }
 
 func (cfg *Config) PostgresDriver() codegenapi.PostgresDriver {
+	if cfg.postgresDriver != "" {
+		return cfg.postgresDriver
+	}
 	if cfg.config != nil {
 		return cfg.config.PostgresDriverValue()
 	}
@@ -732,10 +730,10 @@ func parseConfig(absPathToRoot string) (*ConfigurableConfig, error) {
 		if err := yaml.Unmarshal(b, &c); err != nil {
 			return nil, err
 		}
-		if _, err := ParseRuntimeValue(c.Runtime); err != nil {
+		if _, err := codegenapi.ParseRuntimeValue(c.Runtime); err != nil {
 			return nil, err
 		}
-		if _, err := ParsePostgresDriverValue(c.PostgresDriver); err != nil {
+		if _, err := codegenapi.ParsePostgresDriverValue(c.PostgresDriver); err != nil {
 			return nil, err
 		}
 		if c.Codegen != nil {
