@@ -1,3 +1,5 @@
+import { once } from "node:events";
+import { createServer, Server } from "node:http";
 import express, { Express, RequestHandler } from "express";
 import {
   getGraphQLParameters,
@@ -147,95 +149,103 @@ type BunTestTarget = {
   url: string;
 };
 
-async function createBunTestHarness(
-  config: queryConfig,
-  persistentAgent: boolean,
-  testFactory?: (app: Express) => supertest.Agent,
-): Promise<{
-  test: supertest.Agent;
-  cleanup?: () => Promise<void>;
-}> {
-  const app = config.server ? config.server : server(config);
-  const httpServer = await new Promise<any>((resolve) => {
-    const srv = app.listen(0, () => resolve(srv));
-  });
-  const address = httpServer.address();
-  if (!address || typeof address === "string") {
-    throw new Error("could not determine test server address");
-  }
-  const url = `http://127.0.0.1:${address.port}`;
-  let closePromise: Promise<void> | undefined;
-  const close = () => {
-    closePromise =
-      closePromise ||
-      new Promise<void>((resolve, reject) => {
-        httpServer.close((err?: Error) => (err ? reject(err) : resolve()));
-      });
-    return closePromise;
-  };
+// Supertest connects to 127.0.0.1 but auto-listens on a wildcard. On macOS
+// another IPv4 listener can own the same port and receive our request.
+const testServers = new WeakMap<supertest.Agent, Server>();
+const listeners = new WeakMap<
+  Server,
+  { ready: Promise<unknown>; users: number }
+>();
 
-  if (persistentAgent) {
-    try {
-      let test: supertest.Agent;
-      // Keep the existing Express app factory contract. If bunTest is present,
-      // it owns the URL-backed agent and testFactory still runs against the app.
-      const factoryAgent = testFactory?.(app);
-      if (config.bunTest) {
-        test = config.bunTest({ app, url });
-      } else if (factoryAgent) {
-        test = factoryAgent;
-      } else {
-        test = supertest.agent(url);
-      }
-      (test as any)[bunAgentServerClose] = registerBunAgentServerCleanup(close);
-      return { test };
-    } catch (err) {
-      await close();
-      throw err;
-    }
+async function bindLoopback(srv: unknown) {
+  if (!(srv instanceof Server)) {
+    return;
   }
-  return {
-    test: supertest(url),
-    cleanup: close,
+
+  let listener = listeners.get(srv);
+  if (!listener) {
+    if (srv.listening) {
+      return; // The caller owns this listener.
+    }
+    listener = {
+      ready: once(srv.listen(0, "127.0.0.1"), "listening"),
+      users: 0,
+    };
+    listeners.set(srv, listener);
+  }
+  // Overlapping queries on the same agent share startup and the last one closes it.
+  listener.users++;
+  try {
+    await listener.ready;
+  } catch (err) {
+    listeners.delete(srv);
+    throw err;
+  }
+  return async () => {
+    if (--listener.users === 0) {
+      listeners.delete(srv);
+      await new Promise<void>((resolve, reject) => {
+        srv.close((err) => (err ? reject(err) : resolve()));
+      });
+    }
   };
 }
 
-async function makeGraphQLRequest(
+async function getTestAgent(config: queryConfig) {
+  let client: supertest.Agent;
+  if (config.test && typeof config.test !== "function") {
+    client = config.test;
+  } else {
+    const app = config.server ?? server(config);
+    if (process.versions.bun && config.bunTest) {
+      // A URL-backed Bun agent needs the same port until explicit cleanup.
+      const srv = typeof app === "function" ? createServer(app) : app;
+      const close = await bindLoopback(srv);
+      try {
+        const address = srv.address();
+        if (!address || typeof address === "string") {
+          throw new Error("could not determine test server address");
+        }
+        config.test?.(app);
+        client = config.bunTest({
+          app,
+          url: `http://127.0.0.1:${address.port}`,
+        });
+        if (close) {
+          (client as any)[bunAgentServerClose] =
+            registerBunAgentServerCleanup(close);
+        }
+        return { test: client, cleanup: undefined };
+      } catch (err) {
+        await close?.();
+        throw err;
+      }
+    }
+    if (config.test) {
+      client = config.test(app);
+      if (!client) {
+        throw new Error("config.test must return a supertest agent");
+      }
+    } else {
+      const target = typeof app === "function" ? createServer(app) : app;
+      client = supertest(target);
+      // Plain supertest(server) keeps the server private. Remember it for reuse.
+      if (target instanceof Server) {
+        testServers.set(client, target);
+      }
+    }
+  }
+  // supertest.agent(app) stores the HTTP server on the agent itself.
+  const srv = testServers.get(client) ?? (client as { app?: unknown }).app;
+  return { test: client, cleanup: await bindLoopback(srv) };
+}
+
+function makeGraphQLRequest(
+  test: supertest.Agent,
   config: queryConfig,
   query: string,
   fieldArgs: Readonly<GraphQLArgument[]>,
-): Promise<{
-  test: supertest.Agent;
-  request: supertest.Test;
-  cleanup?: () => Promise<void>;
-}> {
-  let test: supertest.Agent;
-  let cleanup: (() => Promise<void>) | undefined;
-
-  if (config.test) {
-    if (typeof config.test === "function") {
-      if (process.versions.bun) {
-        ({ test } = await createBunTestHarness(config, true, config.test));
-      } else {
-        const factoryAgent = config.test(
-          config.server ? config.server : server(config),
-        );
-        if (!factoryAgent) {
-          throw new Error("config.test must return a supertest agent");
-        }
-        test = factoryAgent;
-      }
-    } else {
-      test = config.test;
-    }
-  } else if (process.versions.bun && config.bunTest) {
-    ({ test } = await createBunTestHarness(config, true));
-  } else if (process.versions.bun) {
-    ({ test, cleanup } = await createBunTestHarness(config, false));
-  } else {
-    test = supertest(config.server ? config.server : server(config));
-  }
-
+): supertest.Test {
   let files = new Map();
 
   // handle files
@@ -296,20 +306,12 @@ async function makeGraphQLRequest(
       idx++;
     }
 
-    return { test, request: ret, cleanup };
-  } else {
-    return {
-      test,
-      request: test
-        .post(config.graphQLPath || "/graphql")
-        .set(config.headers || {})
-        .send({
-          query: query,
-          variables,
-        }),
-      cleanup,
-    };
+    return ret;
   }
+  return test
+    .post(config.graphQLPath || "/graphql")
+    .set(config.headers || {})
+    .send({ query, variables });
 }
 
 function buildTreeFromQueryPaths(
@@ -450,7 +452,7 @@ interface queryConfig {
   // to init express e.g. session, passport initialize etc
   init?: (app: Express) => void;
   test?: supertest.Agent | ((express: Express) => supertest.Agent);
-  // Bun supertest must target a listening URL; use this for Bun-specific agent setup.
+  // Use a persistent listening URL for Bun-specific agent setup.
   bunTest?: (target: BunTestTarget) => supertest.Agent;
   // TODO
   // if none indicated, defaults to logged out viewer
@@ -625,13 +627,10 @@ async function expectFromRoot(
   if (config.debugMode) {
     console.log(q);
   }
-  const {
-    test: st,
-    request,
-    cleanup,
-  } = await makeGraphQLRequest(config, q, fieldArgs);
+  const { test: st, cleanup } = await getTestAgent(config);
   let res: supertest.Response;
   try {
+    const request = makeGraphQLRequest(st, config, q, fieldArgs);
     res = await request.expect("Content-Type", /json/);
   } finally {
     if (cleanup) {
