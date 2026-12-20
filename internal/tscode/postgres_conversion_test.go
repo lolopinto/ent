@@ -29,10 +29,6 @@ func TestPostgresServerDefaultsAndEnumConverters(t *testing.T) {
 				{Name: "meta", Type: &input.FieldType{DBType: input.JSONB, Type: "ItemMeta", GraphQLType: "ItemMeta", SubFields: []*input.Field{
 					{Name: "label", Type: &input.FieldType{DBType: input.String}},
 				}}, ServerDefault: &meta},
-			},
-		}, "Task": {
-			Fields: []*input.Field{
-				{Name: "id", Type: &input.FieldType{DBType: input.UUID}, PrimaryKey: true},
 				{Name: "list", Type: &input.FieldType{DBType: input.StringEnum, Type: "List", GraphQLType: "List", Values: []string{"INBOX", "DONE"}}},
 			},
 		}},
@@ -48,7 +44,7 @@ func TestPostgresServerDefaultsAndEnumConverters(t *testing.T) {
 	}
 	for _, name := range []string{"day", "tags", "meta"} {
 		t.Run(name, func(t *testing.T) {
-			require.Contains(t, generated("item_base.ts"), "data."+name+" === undefined ? undefined : convert")
+			require.Regexp(t, "data[.]"+name+" === undefined [?] undefined : (entConvert|convert)", generated("item_base.ts"))
 		})
 	}
 	t.Run("List", func(t *testing.T) {

@@ -229,7 +229,7 @@ interface importedObject {
   alias?: string;
 }
 
-function setConfig(cfg: Config) {
+function setConfig(cfg: Config, source: "object" | "yaml" = "object") {
   if (cfg.log) {
     setLogLevels(cfg.log);
   }
@@ -246,6 +246,7 @@ function setConfig(cfg: Config) {
     DB.initDB({
       runtime: cfg.runtime,
       postgresDriver: cfg.postgresDriver,
+      ...(source === "yaml" ? { runtimeSource: source } : {}),
       connectionString: cfg.dbConnectionString,
       dbFile: cfg.dbFile,
       db: cfg.db,
@@ -307,16 +308,7 @@ export function loadConfig(
     if (typeof yaml !== "object") {
       throw new Error(`invalid yaml passed`);
     }
-    const cfg = yaml as Config;
-    // Object configuration is explicit. File and buffer configuration use
-    // the same environment overrides as the codegen launcher.
-    setConfig({
-      ...cfg,
-      runtime: (process.env.ENT_RUNTIME as RuntimeMode | undefined) ?? cfg.runtime,
-      postgresDriver:
-        (process.env.ENT_POSTGRES_DRIVER as PostgresDriver | undefined) ??
-        cfg.postgresDriver,
-    });
+    setConfig(yaml as Config, "yaml");
   } catch (e) {
     console.error(`error parsing yaml file`, e);
     throw e;

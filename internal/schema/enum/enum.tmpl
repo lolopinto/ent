@@ -17,7 +17,7 @@ export enum {{.Name}} {
 {{ $conv := .GetConvertFunctionInfo }}
 {{if $conv }}
   {{ if $conv.ConvertListFromString -}}
-    {{ reserveImport "@snowtop/ent/core/convert" "convertList" }}
+    {{ reserveAllImport "@snowtop/ent/core/convert" "entConvert" }}
   {{ end -}}
   {{$enumName := .Name}}
   export function {{$conv.Name}}(val: {{$conv.ConvertFuncTSType}}): {{$enumName}} {
@@ -40,7 +40,7 @@ export enum {{.Name}} {
 
   export function {{$conv.ListName}}(val: {{$conv.ConvertFuncTSType}}[]{{if $conv.ConvertListFromString}} | string{{end}}): {{$enumName}}[] {
     {{ if $conv.ConvertListFromString -}}
-      const input = {{useImport "convertList"}}<{{$conv.ConvertFuncTSType}}>(
+      const input = {{useImport "entConvert"}}.convertList<{{$conv.ConvertFuncTSType}}>(
         val,
         {{if eq $conv.ConvertFuncTSType "number" -}}
           (v: any) => (typeof v === "string" ? Number(v) : v),

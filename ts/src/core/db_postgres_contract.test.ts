@@ -395,8 +395,9 @@ test("URL session values override pool settings even with a dev schema", async (
 
 if (driver === "pg") {
   test("pool defaults respect caller parsers without borrowing unrelated overrides", async () => {
-    const types = new TypeOverrides();
-    types.setTypeParser(1082, (value) => "custom " + value);
+    const parent = new TypeOverrides();
+    parent.setTypeParser(1082, (value) => "custom " + value);
+    const types = new TypeOverrides(parent);
     types.setTypeParser(1009, () => ["custom text"]);
     const db = connect({
       db: {
@@ -514,8 +515,11 @@ test("loading log settings leaves the active dev schema and pool intact", async 
     expect(current).toBe(db);
   } finally {
     delete process.env.DB_CONNECTION_STRING;
-    if (oldRuntime === undefined) delete process.env.ENT_RUNTIME;
-    else process.env.ENT_RUNTIME = oldRuntime;
+    if (oldRuntime === undefined) {
+      delete process.env.ENT_RUNTIME;
+    } else {
+      process.env.ENT_RUNTIME = oldRuntime;
+    }
   }
 });
 
