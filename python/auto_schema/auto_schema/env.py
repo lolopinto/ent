@@ -1,4 +1,5 @@
 import sys
+from contextlib import nullcontext
 from logging.config import dictConfig
 
 from sqlalchemy import engine_from_config
@@ -9,6 +10,7 @@ from alembic import context
 # env.py apparently cannot be relative because of how it's loaded.
 from auto_schema import config
 from auto_schema import runner
+from auto_schema.schema_item import dev_extension_types
 
 # these 4 needed for custom ops (edges, enums etc)
 from auto_schema import ops
@@ -154,7 +156,8 @@ def run_migrations_online():
             transaction_per_migration=True,
         )
 
-        with context.begin_transaction():
+        types = dev_extension_types(connection, target_metadata) if config.schema_name else nullcontext()
+        with context.begin_transaction(), types:
             migration_context = context.get_context()
             if runner.Runner.is_autogenerate_context(migration_context):
                 with runner.Runner.dev_schema_compare_search_path(connection):

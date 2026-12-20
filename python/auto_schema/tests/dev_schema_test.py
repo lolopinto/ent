@@ -1,6 +1,7 @@
 import uuid
 import pytest
 import sqlalchemy as sa
+from alembic.operations import ops
 
 from auto_schema import schema_item
 
@@ -33,6 +34,76 @@ class TestPostgresDevSchema(object):
         r.get_connection().commit()
 
         assert r.compute_changes() == []
+
+    @pytest.mark.parametrize("include_public", [False, True])
+    def test_existing_extension_type_outside_search_path(
+        self, new_test_runner, empty_metadata, include_public
+    ):
+        setup = new_test_runner(empty_metadata)
+        conn = setup.get_connection()
+        conn.execute(sa.text('CREATE SCHEMA "Shared Addons"'))
+        conn.execute(sa.text('CREATE EXTENSION hstore WITH SCHEMA "Shared Addons"'))
+        conn.execute(sa.text('CREATE TABLE "Shared Addons".private_records (id integer)'))
+        conn.commit()
+
+        metadata = sa.MetaData()
+        metadata.info["db_extensions"] = {
+            "public": [{"name": "hstore", "provisioned_by": "external",
+                        "runtime_schemas": ["public"]}]
+        }
+        sa.Table("preferences", metadata, sa.Column(
+            "attrs", schema_item.CustomSQLAlchemyType("hstore"),
+        ))
+        r = new_test_runner(
+            metadata, prev_runner=setup,
+            args_override={"db_schema": "ent_feature", "db_schema_include_public": include_public},
+        )
+        r.run()
+        conn = r.get_connection()
+        conn.commit()
+        assert r.compute_changes() == []
+        expected = "ent_feature, public" if include_public else "ent_feature"
+        assert conn.scalar(sa.text("SHOW search_path")) == expected
+        assert conn.scalar(sa.text("SELECT to_regclass('private_records')")) is None
+        assert conn.scalar(sa.text("""
+            SELECT a.atttypid = '"Shared Addons".hstore'::regtype
+            FROM pg_catalog.pg_attribute a
+            WHERE a.attrelid = 'ent_feature.preferences'::regclass AND a.attname = 'attrs'
+        """))
+
+    @pytest.mark.parametrize("prefix", ["", '"extensions".'])
+    def test_pgvector_type_and_index_comparison(self, new_test_runner, empty_metadata, prefix):
+        setup = new_test_runner(empty_metadata)
+        conn = setup.get_connection()
+        if not conn.scalar(sa.text("SELECT 1 FROM pg_available_extensions WHERE name = 'vector'")):
+            pytest.skip("pgvector is required")
+        conn.execute(sa.text("CREATE SCHEMA extensions"))
+        conn.execute(sa.text("CREATE EXTENSION vector WITH SCHEMA extensions"))
+        conn.commit()
+
+        metadata = sa.MetaData()
+        metadata.info["db_extensions"] = {
+            "public": [{"name": "vector", "provisioned_by": "external"}]
+        }
+        table = sa.Table("chunks", metadata, sa.Column(
+            "embedding", schema_item.CustomSQLAlchemyType(prefix + "vector(6)"),
+        ))
+        for method in ("hnsw", "ivfflat"):
+            sa.Index(
+                method + "_idx", table.c.embedding, postgresql_using=method,
+                postgresql_ops={"embedding": '"extensions".vector_cosine_ops'},
+            )
+        r = new_test_runner(
+            metadata, prev_runner=setup, args_override={"db_schema": "ent_feature"},
+        )
+        r.run()
+        r.get_connection().commit()
+        assert r.compute_changes() == []
+        table.c.embedding.type = schema_item.CustomSQLAlchemyType(prefix + "vector(7)")
+        change, = r.compute_changes()
+        alter, = change.ops
+        assert isinstance(alter, ops.AlterColumnOp)
+        assert alter.modify_type.type_name == prefix + "vector(7)"
 
     def test_compute_changes_empty_after_dev_schema_upgrade_with_extension_type(
         self, new_test_runner

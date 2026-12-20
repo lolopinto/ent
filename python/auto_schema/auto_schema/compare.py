@@ -18,7 +18,7 @@ from sqlalchemy.sql.elements import TextClause
 
 from auto_schema.clause_text import compile_index_predicate, literal_sql_dialect, normalize_clause_text
 from auto_schema.postgresql_parser import column_name_at_position, type_name_at_position
-from auto_schema.schema_item import FullTextIndex
+from auto_schema.schema_item import CustomSQLAlchemyType, FullTextIndex, resolve_extension_type
 
 from . import ops
 from . import migration_ordering
@@ -969,8 +969,19 @@ def _compare_indexes(autogen_context: AutogenContext,
 
         # Alembic does not compare partial-index predicates or all dialect options.
         if name in conn_indexes and isinstance(index, sa.Index):
-            meta_signature = _get_index_signature(index, all_conn_indexes.get(name, {}))
-            conn_signature = _get_index_signature(conn_indexes[name], all_conn_indexes.get(name, {}))
+            raw = all_conn_indexes.get(name, {})
+            meta_signature = _get_index_signature(index, raw)
+            conn_signature = _get_index_signature(conn_indexes[name], raw)
+            # SQLAlchemy omits operator-class namespaces. Compare and render
+            # the actual namespace when the metadata asks for a qualified opclass.
+            for col, namespace in raw.get("operator_schemas", {}).items():
+                expected = meta_signature["postgresql_ops"].get(col, "")
+                if "." in expected:
+                    preparer = autogen_context.connection.dialect.identifier_preparer
+                    quote = preparer.quote_identifier if expected.startswith('"') else preparer.quote
+                    conn_signature["postgresql_ops"][col] = (
+                        f'{quote(namespace)}.{raw["postgresql_ops"][col]}'
+                    )
 
             predicates_differ = _index_predicates_differ(
                 autogen_context, index, conn_indexes[name],
@@ -1118,6 +1129,8 @@ def _get_raw_db_indexes(autogen_context: AutogenContext, conn_table: sa.Table | 
         operator_class = row_dict.get('operator_class')
         if column_name and operator_class:
             payload['postgresql_ops'][column_name] = operator_class
+            if row_dict.get('operator_schema'):
+                payload.setdefault('operator_schemas', {})[column_name] = row_dict['operator_schema']
 
     for row in _get_db_index_storage_rows(
         autogen_context.connection,
@@ -1162,7 +1175,8 @@ def _get_db_index_key_rows(
                 CASE
                     WHEN opc.opcdefault THEN NULL
                     ELSE opc.opcname
-                END AS operator_class
+                END AS operator_class,
+                opns.nspname AS operator_schema
             FROM pg_index AS i
             JOIN pg_class AS idx
                 ON idx.oid = i.indexrelid
@@ -1180,6 +1194,8 @@ def _get_db_index_key_rows(
                 ON opclasses.ord = key_parts.ord
             LEFT JOIN pg_opclass AS opc
                 ON opc.oid = opclasses.opclass_oid
+            LEFT JOIN pg_namespace AS opns
+                ON opns.oid = opc.opcnamespace
             WHERE tbl.relname = :table_name
               AND ns.nspname = COALESCE(:schema_name, current_schema())
             ORDER BY idx.relname, key_parts.ord
@@ -1795,6 +1811,38 @@ def _parse_postgres_using_internals(internals: str, index_type: str):
         }
 
     return {}
+
+
+@comparators.dispatch_for("column", subgroup="types")
+def _compare_unknown_extension_type(
+    autogen_context, alter_column_op, schema, tname, cname, conn_col, metadata_col,
+):
+    # SQLAlchemy reflects external types such as vector as NullType. Alembic
+    # skips compare_type for these, including changes to the vector dimensions.
+    if (
+        conn_col is None
+        or metadata_col is None
+        or not isinstance(conn_col.type, sa.types.NullType)
+        or not isinstance(metadata_col.type, CustomSQLAlchemyType)
+        or _dialect_name(autogen_context) != "postgresql"
+    ):
+        return PriorityDispatchResult.CONTINUE
+
+    from .runner import Runner
+
+    connection = autogen_context.connection
+    resolved = resolve_extension_type(
+        connection, metadata_col.table.metadata, metadata_col.type.type_name,
+    )
+    if not resolved:
+        return PriorityDispatchResult.CONTINUE
+    reflected = Runner._get_reflected_postgres_column_type(connection, tname, cname, schema)
+    if not reflected:
+        return PriorityDispatchResult.CONTINUE
+    alter_column_op.existing_type = CustomSQLAlchemyType(reflected)
+    if Runner._normalize_postgres_type(reflected) != Runner._normalize_postgres_type(resolved.formatted):
+        alter_column_op.modify_type = metadata_col.type
+    return PriorityDispatchResult.STOP
 
 
 @ comparators.dispatch_for(

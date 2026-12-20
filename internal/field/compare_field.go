@@ -2,6 +2,7 @@ package field
 
 import (
 	"fmt"
+	"regexp"
 
 	"github.com/lolopinto/ent/internal/edge"
 	"github.com/lolopinto/ent/internal/enttype"
@@ -124,6 +125,18 @@ func foreignKeyInfoEqual(existing, fkey *ForeignKeyInfo) bool {
 		existing.OnDelete == fkey.OnDelete
 }
 
+// Extension helpers can add one quoted schema to an existing type. Keep
+// rejecting changes to the type, its modifiers, or an existing qualifier.
+var qualifiedExtensionType = regexp.MustCompile(`^"(?:[^"]|"")+"\.(\w+(?:\([^()]*\))?(?:\[\])*)$`)
+
+func addsExtensionSchema(old, next *Field) bool {
+	if old.dbExtension == "" || old.dbExtension != next.dbExtension {
+		return false
+	}
+	match := qualifiedExtensionType.FindStringSubmatch(next.dbTypeOverride)
+	return match != nil && match[1] == old.dbTypeOverride
+}
+
 func compareFieldMap(m1, m2 map[string]*Field) ([]change.Change, error) {
 	var ret []change.Change
 
@@ -141,7 +154,7 @@ func compareFieldMap(m1, m2 map[string]*Field) ([]change.Change, error) {
 
 		} else {
 			if !FieldEqual(f1, f2) {
-				if f1.GetDbTypeForField() != f2.GetDbTypeForField() {
+				if f1.GetDbTypeForField() != f2.GetDbTypeForField() && !addsExtensionSchema(f1, f2) {
 					return nil, fmt.Errorf("changing the database type of a field isn't currently supported. you should drop field %s and add it back if you really want to do that", f1.FieldName)
 				}
 				ret = append(ret, change.Change{
