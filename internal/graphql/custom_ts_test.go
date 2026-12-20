@@ -1556,3 +1556,12 @@ func TestCustomStructUUIDFieldInferenceAvoidsExplicitEdgeNameCollision(t *testin
 	assert.Equal(t, "sheep", obj.Fields[1].Name)
 	assert.True(t, obj.Fields[1].HasResolveFunction)
 }
+
+func TestCustomResolverRequestContext(t *testing.T) {
+	inline := CustomField{FunctionContents: "return context.request.method;"}
+	explicit := CustomField{Args: []CustomItem{{IsContextArg: true}}}
+	ordinary := CustomField{Args: []CustomItem{{Name: "id"}}}
+	assert.True(t, inline.hasContextArgument())
+	assert.True(t, explicit.hasContextArgument())
+	assert.False(t, ordinary.hasContextArgument())
+}

@@ -116,3 +116,24 @@ test("SQLite enforces foreign keys and cascades deletes", () => {
   db.execSync("DELETE FROM parents WHERE id = 1");
   expect(db.queryAllSync("SELECT * FROM children").rows).toEqual([]);
 });
+
+test("SQLite rejects out-of-range BigInts before writing either sign", () => {
+  const db = open();
+  db.execSync("CREATE TABLE numbers (n INTEGER)");
+  const limit = 1n << 63n;
+  for (const n of [-limit, limit - 1n]) {
+    expect(db.querySync("SELECT CAST(? AS TEXT) AS n", [n]).rows).toEqual([
+      { n: n.toString() },
+    ]);
+  }
+  for (const n of [limit, -limit - 1n]) {
+    expect(() => db.execSync("INSERT INTO numbers VALUES (?)", [n])).toThrow(
+      /bigint/i,
+    );
+  }
+  expect(db.queryAllSync("SELECT * FROM numbers").rows).toEqual([]);
+});
+
+test("SQLite waits up to five seconds for a concurrent writer", () => {
+  expect(open().querySync("PRAGMA busy_timeout").rows[0].timeout).toBe(5000);
+});
