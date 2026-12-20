@@ -232,72 +232,73 @@ The extension packages register parsers on import. They leave the PostgreSQL
 search path alone. Outside dev mode, configure your tenant path on the role,
 database or connection. Keep application table lookup separate from extension SQL.
 
-Declare each extension once in your [global schema](/docs/ent-schema/global-schema#database-extensions).
-For example, a project with a shared pgvector installation and an external
-PostGIS installation can use the following declarations.
+Declare PostgreSQL extensions once in `src/ent.config.ts`. The TypeScript
+schema reader accepts this file or `ent.config.ts` at the application root.
+Use only one. Keeping it under `src` works with projects that compile that
+directory to `dist`. Projects without extensions can omit the file.
 
-```ts title="src/schema/__global__schema.ts"
+```ts title="src/ent.config.ts"
+import { defineConfig } from "@snowtop/ent/config";
 import { PgVectorExtension } from "@snowtop/ent-pgvector";
 import { PostGISExtension } from "@snowtop/ent-postgis";
 
-export default {
-  dbExtensions: [
+export default defineConfig({
+  extensions: [
     PgVectorExtension({ installSchema: "extensions" }),
     PostGISExtension({ installSchema: "public", provisionedBy: "external" }),
   ],
-};
+});
 ```
 
-Run `tsent codegen`. It writes `src/schema/.ent/extensions.json` and removes
-that file when the last extension is removed. The file contains extension
-declarations only. The runtime reads it automatically, including in production
-and before the first lazy connection. The database connection checks installed
-extensions against the declared locations and version pins. Use the `pg` driver
-for extension type parsers. Bun SQL rejects configured extensions that need them.
+Only `extensions` is supported here. Keep codegen, migration and driver
+settings in `ent.yml`. The schema reader imports the default export during
+codegen. Keep the module free of database connections, server startup and
+imports of generated entities. A plain default export with the same shape
+also works. See [extension options](/docs/ent-schema/global-schema#database-extensions).
 
-**Ship the generated file with the application.** If you deploy from Git, track
-the file or regenerate it during the build. For projects that ignore `.ent`,
-add these rules to the application package's `.gitignore`. They keep local
-branch state ignored.
+Import that module in each application entry point, including workers and
+test setup. Call `loadConfig` before constructing extension expressions or
+opening a connection. If other modules construct expressions during import,
+load a startup module first.
 
-```gitignore
-!src/schema/.ent/
-src/schema/.ent/*
-!src/schema/.ent/extensions.json
+```ts title="src/setup.ts"
+import { loadConfig } from "@snowtop/ent";
+import config from "./ent.config";
+
+loadConfig(config);
 ```
 
-Start the process in the application directory. Ent looks for the file relative
-to the working directory and its ancestors up to the nearest package or Git root.
-For a distribution containing only compiled JavaScript, copy the file to
-`src/schema/.ent/extensions.json` under the runtime working directory. Check
-the packaging rules for hidden files. The runtime does not import schema code.
+Loading only extension declarations leaves the connection lazy. You can
+also pass them with connection options in one call, for example
+`loadConfig({ ...config, dbConnectionString })`. The runtime uses compiled
+application imports. It does not look for TypeScript or generated JSON on
+disk. Calling `loadConfig()` alone still reads `ent.yml`. Passing a config
+object bypasses YAML.
 
-A missing file means no generated declarations. A malformed file raises a
-configuration error. If you need a runtime override, `loadConfig({ extensions })`
-replaces the whole generated list. An explicit empty list disables loading the
-file. Keep the runtime consistent with the generated SQL for that database.
+On connection, Ent checks installed extensions against declared locations
+and version pins. Use the `pg` driver for extension type parsers. Bun SQL
+rejects configured extensions that need them.
 
 ### pgvector outside the application schema
 
 ```ts
-import { loadConfig } from "@snowtop/ent";
 import { HNSWIndex, nearestNeighbor, VectorType } from "@snowtop/ent-pgvector";
 
-// The global schema supplies the namespace for both schema inputs.
+// Schema inputs use the namespace in ent.config.ts.
 const embedding = VectorType({ dimensions: 6 });
 const index = HNSWIndex({ name: "chunks_embedding_idx", column: "embedding" });
 
-// The runtime reads that same namespace from the generated file.
-loadConfig({ dbConnectionString: process.env.DB_CONNECTION_STRING });
+// In application code, after loadConfig(config).
 const nearest = nearestNeighbor("embedding", [1, 0, 0, 0, 0, 0], { metric: "cosine" });
 ```
 
 Codegen qualifies the type and operator class using `installSchema`. The runtime
 qualifies vector casts, distance operators and PostGIS functions. Query helpers
-use an explicit `schema` option, then the resolved extension declaration, then
-`public`. You can also inspect the configured location with
+use an explicit `schema` option or the configured `installSchema`. If both
+are absent they throw, including for installations in `public`. Inspect the
+configured location with
 `DB.getExtensionSchema("vector")` without opening a connection. Restart clients
-after changing the installation and regenerating metadata.
+after changing the installation and rebuilding the application.
 
 ### Comparing PostgreSQL extension types
 
@@ -371,8 +372,12 @@ operations and restrict the branch role's privileges.
    type or operator class. Add `dbExtension` to custom field and index metadata.
    Declare portable names without a namespace. Qualify handwritten references
    yourself. Keep locations identical wherever the generated SQL will run.
-   [Ship the generated extension metadata](#db-extensions-at-runtime) and remove
-   any duplicate runtime declarations that would override it.
+   Move `GlobalSchema.dbExtensions` to [`extensions` in ent.config.ts](#db-extensions-at-runtime).
+   Remove the old property and any duplicate declarations in runtime config.
+   Pass the imported config to `loadConfig` in every process. If the global
+   schema contained only extensions, remove the file and its `globalSchemaPath`
+   setting. Earlier drafts generated `src/schema/.ent/extensions.json`. Delete
+   that file and any packaging exceptions for it.
 
 ```sql
 SELECT e.extname, e.extversion, n.nspname

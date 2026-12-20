@@ -1,9 +1,7 @@
-import * as fs from "fs";
-import * as os from "os";
-import * as path from "path";
+import { defineConfig } from "../config";
 import DB from "./db";
 import { loadConfig } from "./config";
-import { types as pgTypes, type Pool } from "pg";
+import { types as pgTypes, Pool } from "pg";
 import {
   clearExtensionRuntimes,
   initializeExtensions,
@@ -47,65 +45,62 @@ describe("extension config resolution", () => {
   });
 });
 
-describe("generated extension metadata", () => {
-  const cwd = process.cwd();
-  const previousEnv = process.env.NODE_ENV;
-  let root: string;
-  let file: string;
-
-  beforeEach(() => {
-    root = fs.mkdtempSync(path.join(os.tmpdir(), "ent-extensions-"));
-    fs.mkdirSync(path.join(root, ".git"));
-    const app = path.join(root, "backend");
-    file = path.join(app, "src/schema/.ent/extensions.json");
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(path.join(app, "package.json"), "{}");
-    fs.writeFileSync(file, JSON.stringify({
-      extensions: [{ name: "vector", installSchema: 'Shared "Types"' }],
-    }));
-    process.chdir(app);
-  });
-
+describe("shared extension config", () => {
   afterEach(() => {
-    process.chdir(cwd);
-    if (previousEnv === undefined) {
-      delete process.env.NODE_ENV;
-    } else {
-      process.env.NODE_ENV = previousEnv;
-    }
-    fs.rmSync(root, { recursive: true, force: true });
+    loadConfig({ extensions: [] });
   });
 
-  test("resolves lazy queries before opening a connection in production", () => {
-    process.env.NODE_ENV = "production";
-    loadConfig({});
+  test("resolves SQL before connecting without reading runtime files", () => {
+    const config = defineConfig({
+      extensions: [{ name: "vector", installSchema: 'Shared "Types"' }],
+    });
+    expect(DB.getExtensionSchema("vector")).toBeUndefined();
+    loadConfig(config);
     expect(DB.getExtensionSchema("vector")).toBe('Shared "Types"');
     expect(DB.getExtensionSchema("missing")).toBeUndefined();
     expect(DB.instance).toBeUndefined();
-    process.chdir("src");
-    expect(resolveExtensions()[0].installSchema).toBe('Shared "Types"');
+    loadConfig({ extensions: [] });
+    expect(DB.getExtensionSchema("vector")).toBeUndefined();
   });
 
-  test("does not inherit a parent application's extensions", () => {
-    fs.writeFileSync("src/package.json", "{}");
-    process.chdir("src");
-    expect(resolveExtensions()).toEqual([]);
-  });
-
-  test("explicit config replaces generated metadata, including an empty list", () => {
-    fs.writeFileSync(file, "invalid");
-    expect(resolveExtensions([])).toEqual([]);
-    expect(resolveExtensions([{ name: "vector", installSchema: "other" }]))
-      .toMatchObject([{ name: "vector", installSchema: "other" }]);
+  test("a lazy connection validates the same declarations used by early queries", async () => {
+    const previousURL = process.env.DB_CONNECTION_STRING;
+    const query = jest.spyOn(Pool.prototype, "query").mockImplementation(
+      (async () => ({ rows: [] })) as any,
+    );
+    try {
+      process.env.DB_CONNECTION_STRING = "postgres://localhost/extension_test";
+      loadConfig(defineConfig({
+        extensions: [{ name: "vector", installSchema: "shared" }],
+      }));
+      expect(DB.getExtensionSchema("vector")).toBe("shared");
+      expect(query).not.toHaveBeenCalled();
+      const db = DB.getInstance();
+      expect(DB.getExtensionSchema("vector")).toBe("shared");
+      await expect(db.getPool().query("SELECT 1")).rejects.toThrow(
+        'required db extension "vector" is not installed',
+      );
+      expect(query).toHaveBeenCalledTimes(1);
+    } finally {
+      await DB.instance?.endPool();
+      Reflect.deleteProperty(DB, "instance");
+      Reflect.deleteProperty(DB, "dialect");
+      query.mockRestore();
+      if (previousURL === undefined) {
+        delete process.env.DB_CONNECTION_STRING;
+      } else {
+        process.env.DB_CONNECTION_STRING = previousURL;
+      }
+    }
   });
 
   test.each([
-    "{", "null", "{}", '{"extensions":{}}', '{"extensions":[null]}',
-    '{"extensions":[{"name":"vector","installSchema":""}]}',
-    '{"extensions":[{"name":"vector"},{"name":"VECTOR"}]}',
-  ])("reports invalid metadata without silently falling back to public (%s)", (raw) => {
-    fs.writeFileSync(file, raw);
-    expect(() => resolveExtensions()).toThrow("extensions.json");
+    null, {}, { codegen: {}, extensions: [] }, { extensions: [null] },
+    { extensions: [{ name: "vector", installSchema: "" }] },
+    { extensions: [{ name: "vector" }, { name: "VECTOR" }] },
+    { extensions: [{ name: "example", runtimeSchemas: ["addons"] }] },
+  ])("rejects invalid declarations %j", (config) => {
+    expect(() => defineConfig(config as any)).toThrow();
   });
 });
 

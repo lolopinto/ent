@@ -11,12 +11,12 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 
 ### Added
 
-- PostgreSQL runtimes now read extension locations from `src/schema/.ent/extensions.json`. Declare `installSchema` once in the global schema and ship the generated file with the app. Explicit runtime `extensions` override that file (#2066).
+- Share PostgreSQL extension declarations between codegen and the runtime with `ent.config.ts`. Pass the imported config to `loadConfig` before opening a database connection or building queries (#2066).
 - PostgreSQL projects can mark database-wide revisions in `database_revisions.json`. Branches verify the owner's history and optional shared tables and columns before skipping those revisions in both directions (#2066).
 
 ### Changed
 
-- **Breaking for PostgreSQL extensions** — remove `runtimeSchemas` and declare `installSchema` for generated extension types and operator classes. Upgrade runtime, companion packages and migration tools together. Regenerate with `tsent codegen --write-all` and review the diff. See the [upgrade guide](docs/docs/advanced-topics/configuration.md#upgrading-existing-postgresql-projects) (#2066).
+- **Breaking for PostgreSQL extensions** — move `GlobalSchema.dbExtensions` to `extensions` in `ent.config.ts` and remove `runtimeSchemas`. Set `installSchema` for generated types and operator classes. PostGIS and pgvector query helpers now require a configured or explicit schema, including for `public`. Upgrade runtime, companion packages and migration tools together. Regenerate with `tsent codegen --write-all` and review the diff. See the [upgrade guide](docs/docs/advanced-topics/configuration.md#upgrading-existing-postgresql-projects) (#2066).
 - **Breaking for dev schemas** — provision shared extensions at database scope. Branch migrations validate installations and ignore `includePublic`. Branch downgrades retain revision files. Reserve `public` for database setup and disable dev schemas for squash, revision editing and offline migration ranges (#2066).
 - The Passport test session initializer now rejects production use. Simple now uses `userAuthJWT` as its only login and requires `JWT_SECRET` in production. Run RSVP and Todo migrations as a separate release step (#2064).
 - Release `tsent` v0.3.12 and `auto_schema` 0.0.44 for format 2 PostgreSQL snapshots. Existing snapshots can refresh without an application migration (#2063).
