@@ -323,15 +323,26 @@ after changing the installation and rebuilding the application.
 
 ### Equality on extension columns
 
-Ordinary filters such as `query.Eq`, `query.NotEq` and `query.TextIn` emit
-ordinary SQL. They do not discover column types. When an extension schema is
-outside `search_path`, PostgreSQL may reject a bare operator or choose different
-semantics. For example, `email = $1` can miss a `citext` row whose casing differs
-from the input.
+**Extensions in `public`.** With dev schemas disabled and PostgreSQL’s
+default `search_path` (`"$user", public`), you can keep existing `query.Eq`,
+`query.NotEq` and `query.TextIn` filters as long as the same extension operators
+remain visible. The [configuration changes](#upgrading-existing-postgresql-projects)
+still apply, including `installSchema: "public"` for generated extension types.
 
-For handwritten filters, use the extension’s query helpers. For scalar types
-that provide `=` in their installation schema, use `query.ExtensionEq` or
-`query.ExtensionNotEq`. Pass the declared extension name as the third argument.
+**Custom search paths.** Run `SELECT current_schemas(false);` on an application
+connection to check which schemas are visible. Role, database or connection
+settings can exclude `public` even with dev schemas off. Ent no longer adds
+extension schemas to the path.
+
+Generic filters emit SQL without looking up the column type. If PostgreSQL
+cannot see the extension operator, it may reject the query or use a different
+operator. For example, `email = $1` can become case-sensitive and miss a `citext`
+row whose casing differs from the input.
+
+To make handwritten filters independent of `search_path`, use the extension’s
+query helpers. For scalar types that provide `=` in their installation schema,
+use `query.ExtensionEq` or `query.ExtensionNotEq`. Pass the declared extension
+name as the third argument.
 Ent reads `installSchema` from the config you registered at startup. For example,
 with `citext` installed in `addons`, the first predicate below emits
 `email OPERATOR("addons".=) $1`.
@@ -433,10 +444,10 @@ operations and restrict the branch role's privileges.
 1. Upgrade the Ent runtime, extension packages, `tsent` and `auto_schema` together,
    including CI and container pins. Remove `runtimeSchemas`. Imports and configured
    extensions no longer set a startup path. Audit pool options, role defaults,
-   raw SQL, triggers and functions that relied on the old path. Review
-   handwritten equality and membership filters on extension columns and use
-   [explicit extension helpers](#equality-on-extension-columns). Regenerate
-   unique loaders before running with an isolated search path.
+   raw SQL, triggers and functions that relied on the old path. Use
+   [explicit extension helpers](#equality-on-extension-columns) for handwritten
+   filters that relied on Ent adding a schema to the path. Regenerate unique
+   loaders for extension fields after updating their metadata and configuration.
 2. Check each database before generating. Use the actual namespace for
    `installSchema`, including `public`, whenever an extension provides a generated
    type or operator class. Add `dbExtension` to custom field and index metadata.
