@@ -96,7 +96,7 @@ async function run() {
     null,
   );
 
-  // This row predates the required author field on revisions.
+  // Older revisions omit the optional author.
   await db.getPool().query(
     `UPDATE matrix_pg_search_documents SET
        review_dates = ARRAY[DATE '2026-02-13', NULL, DATE '2026-02-15'],
@@ -139,6 +139,14 @@ async function run() {
     reviewDates: ["2026-02-13", null, "2026-02-15"],
     prefs: { history: [{ title: "original", author: null }] },
   });
+
+  await db.getPool().query(
+    `UPDATE matrix_pg_search_documents SET
+       prefs = '{"theme":"light","history":[{"title":"invalid","author":{}}]}'::jsonb
+       WHERE id = $1`,
+    [defaulted.id],
+  );
+  await assert.rejects(SearchDocument.loadX(viewer, defaulted.id), /full_name/);
 
   const create = (title) => Create.create(viewer, { ...fields, title });
   const first = await create("one").saveX();
