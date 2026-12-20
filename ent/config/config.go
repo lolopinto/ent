@@ -38,7 +38,11 @@ type DBConfig struct {
 
 func (db *DBConfig) GetConnectionStr() string {
 	if db.Dialect == "postgres" {
-		return db.getConnectionStr("postgres", true, true)
+		res, err := devschema.Resolve(nil, devschema.Options{})
+		if err != nil {
+			log.Printf("devschema resolve failed: %v", err)
+		}
+		return db.getConnectionStr("postgres", true, res)
 	}
 	return db.connString
 }
@@ -48,7 +52,7 @@ func (db *DBConfig) GetConnectionStr() string {
 // prune_schemas use this path so dry-runs stay free of dev-schema side effects.
 func (db *DBConfig) GetConnectionStrWithoutDevSchema() string {
 	if db.Dialect == "postgres" {
-		return db.getConnectionStr("postgres", true, false)
+		return db.getConnectionStr("postgres", true, nil)
 	}
 	return db.connString
 }
@@ -59,24 +63,28 @@ func (db *DBConfig) GetSQLAlchemyDatabaseURIgo() string {
 		explicitSSLMode := db.SslMode != "" && !(db.sslModeDefaulted && db.SslMode == "disable")
 		// psycopg2 rejects a search_path URL parameter. auto_schema receives
 		// the resolved schema and public fallback via its own CLI flags.
-		return db.getConnectionStr("postgresql+psycopg2", explicitSSLMode, false)
+		return db.getConnectionStr("postgresql+psycopg2", explicitSSLMode, nil)
 	}
 	return db.connString
 }
 
 func (db *DBConfig) Init() (*sqlx.DB, error) {
+	// Resolve once before opening the pool. A stale state file must not
+	// allow even the initial connection to fall back to the default path.
+	res, err := devschema.Resolve(nil, devschema.Options{})
+	if err != nil {
+		return nil, err
+	}
 	var driverName, connString string
 	if db.Dialect == "sqlite" {
-		if res, err := devschema.Resolve(nil, devschema.Options{}); err != nil {
-			return nil, err
-		} else if res != nil && res.Enabled {
+		if res != nil && res.Enabled {
 			return nil, fmt.Errorf("dev branch schemas are only supported for postgres")
 		}
 		driverName = "sqlite3"
 		connString = db.FilePath
 	} else {
 		driverName = "postgres"
-		connString = db.GetConnectionStr()
+		connString = db.getConnectionStr("postgres", true, res)
 	}
 
 	db2, err := sqlx.Open(driverName, connString)
@@ -96,9 +104,7 @@ func (db *DBConfig) Init() (*sqlx.DB, error) {
 		fmt.Println("DB unreachable", err)
 		return nil, err
 	}
-	if res, err := devschema.Resolve(nil, devschema.Options{}); err != nil {
-		return nil, err
-	} else if res != nil && res.Enabled {
+	if res != nil && res.Enabled {
 		if res.SchemaName != "" {
 			if err := devschema.EnsureSchema(db2, res.SchemaName); err != nil {
 				return nil, err
@@ -150,7 +156,7 @@ func (r *DBConfig) setSSLMode(val string) {
 	r.sslModeDefaulted = false
 }
 
-func (dbData *DBConfig) getConnectionStr(driver string, sslmode bool, includeDevSchema bool) string {
+func (dbData *DBConfig) getConnectionStr(driver string, sslmode bool, res *devschema.Result) string {
 	format := "{driver}://{user}:{password}@{host}/{dbname}"
 	parts := []string{
 		"{driver}", driver,
@@ -171,21 +177,17 @@ func (dbData *DBConfig) getConnectionStr(driver string, sslmode bool, includeDev
 		)
 	}
 
-	if includeDevSchema {
-		if res, err := devschema.Resolve(nil, devschema.Options{}); err != nil {
-			log.Printf("devschema resolve failed: %v", err)
-		} else if res != nil && res.Enabled && res.SchemaName != "" {
-			searchPath := res.SchemaName
-			if res.IncludePublic {
-				searchPath = fmt.Sprintf("%s,public", res.SchemaName)
-			}
-			if strings.Contains(format, "?") {
-				format = format + "&search_path={search_path}"
-			} else {
-				format = format + "?search_path={search_path}"
-			}
-			parts = append(parts, "{search_path}", url.QueryEscape(searchPath))
+	if res != nil && res.Enabled && res.SchemaName != "" {
+		searchPath := res.SchemaName
+		if res.IncludePublic {
+			searchPath = fmt.Sprintf("%s,public", res.SchemaName)
 		}
+		if strings.Contains(format, "?") {
+			format = format + "&search_path={search_path}"
+		} else {
+			format = format + "?search_path={search_path}"
+		}
+		parts = append(parts, "{search_path}", url.QueryEscape(searchPath))
 	}
 	r := strings.NewReplacer(parts...)
 

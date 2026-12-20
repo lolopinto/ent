@@ -439,6 +439,40 @@ def write_revision(runner, revision, parent, upgrade, downgrade):
 
 
 class TestPostgresMigrationOwnership:
+    @pytest.mark.parametrize("type_name", ["CITEXT", "HSTORE"])
+    def test_restore_native_extension_columns(self, new_test_runner, empty_metadata, type_name):
+        # SQLAlchemy reflects these as native types in generated downgrades.
+        extension = type_name.lower()
+        empty_metadata.info["db_extensions"] = {"public": [
+            {"name": extension, "install_schema": "Shared Types", "provisioned_by": "external"}
+        ]}
+        owner = new_test_runner(empty_metadata)
+        conn = owner.get_connection()
+        conn.execute(sa.text('CREATE SCHEMA "Shared Types"'))
+        conn.execute(sa.text(f'CREATE EXTENSION {extension} WITH SCHEMA "Shared Types"'))
+        conn.commit()
+        write_revision(owner, "initial", None, f"""
+op.create_table("items", sa.Column("id", sa.Integer()),
+    sa.Column("value", CustomSQLAlchemyType('"Shared Types".{extension}')))
+""", 'op.drop_table("items")')
+        write_revision(owner, "remove", "initial", 'op.drop_column("items", "value")', f"""
+from sqlalchemy.dialects import postgresql
+op.add_column("items", sa.Column("value", postgresql.{type_name}()))
+op.add_column("items", sa.Column("values", postgresql.ARRAY(postgresql.{type_name}())))
+""")
+        branch = new_test_runner(empty_metadata, prev_runner=owner, args_override={"db_schema": "feature"})
+        branch.upgrade()
+        branch.downgrade("initial", delete_files=False)
+        conn = branch.get_connection()
+        assert conn.scalar(sa.text("SHOW search_path")) == "feature"
+        assert conn.scalar(sa.text(f"""
+            SELECT array_agg(atttypid ORDER BY attnum) =
+                   ARRAY['"Shared Types".{extension}'::regtype::oid, '"Shared Types".{extension}[]'::regtype::oid]
+            FROM pg_attribute WHERE attrelid = 'feature.items'::regclass AND attname IN ('value','values')
+                   AND NOT attisdropped
+        """))
+        assert str(getattr(sa.dialects.postgresql, type_name)().compile(dialect=conn.dialect)) == type_name
+
     @pytest.mark.parametrize("fallback", [False, True])
     @pytest.mark.parametrize("public_head", ["initial", "latest"])
     def test_upgrade_failure_retry_and_downgrade(self, new_test_runner, empty_metadata, fallback, public_head):

@@ -887,6 +887,10 @@ export async function loadRow(options: LoadRowOptions): Promise<Data | null> {
     }
   }
 
+  const ready = DB.getExtensionReady();
+  if (ready) {
+    await ready;
+  }
   const queryData = buildQueryData(options);
   logQuery(queryData.query, queryData.logValues);
   const pool = DB.getInstance().getPool();
@@ -946,6 +950,10 @@ export async function loadRows(options: LoadRowsOptions): Promise<Data[]> {
     }
   }
 
+  const ready = DB.getExtensionReady();
+  if (ready) {
+    await ready;
+  }
   const queryData = buildQueryData(options);
   const r = await performRawQuery(
     queryData.query,
@@ -1014,6 +1022,8 @@ export function buildGroupQuery<T extends Data = Data, K = keyof T>(
       options.groupColumn
     } ${orderby}) as row_num FROM ${options.tableName} WHERE ${cls.clause(
       1,
+      undefined,
+      options,
     )}) t WHERE row_num <= ${options.limit}`,
     cls,
   ];
@@ -1207,7 +1217,7 @@ export function buildUpdateQuery(
 
   let query = `UPDATE ${options.tableName} SET ${vals} WHERE `;
 
-  query = query + options.whereClause.clause(idx);
+  query = query + options.whereClause.clause(idx, undefined, options);
   values.push(...options.whereClause.values());
   if (options.fieldsToLog) {
     logValues.push(...options.whereClause.logValues());
@@ -1261,7 +1271,7 @@ export async function deleteRows(
   options: DataOptions,
   cls: clause.Clause,
 ): Promise<void> {
-  const query = `DELETE FROM ${options.tableName} WHERE ${cls.clause(1)}`;
+  const query = `DELETE FROM ${options.tableName} WHERE ${cls.clause(1, undefined, options)}`;
   await mutateRow(queryer, query, cls.values(), cls.logValues(), options);
 }
 
@@ -1270,7 +1280,7 @@ export function deleteRowsSync(
   options: DataOptions,
   cls: clause.Clause,
 ): void {
-  const query = `DELETE FROM ${options.tableName} WHERE ${cls.clause(1)}`;
+  const query = `DELETE FROM ${options.tableName} WHERE ${cls.clause(1, undefined, options)}`;
   mutateRowSync(queryer, query, cls.values(), cls.logValues(), options);
 }
 

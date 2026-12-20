@@ -202,10 +202,19 @@ If you pass `devSchema` to runtime `loadConfig`, that config is self-sufficient:
 schema directly from the current git branch unless `schemaName` is explicitly provided. It does not
 require `src/schema/.ent/dev_schema.json`.
 
-If runtime config is not provided, ent falls back to `src/schema/.ent/dev_schema.json`, which is
-written by Go codegen. In that state-file mode, ent fails closed if the current branch cannot be
-determined or does not match the stored `branchName`. After switching branches, rerun `tsent codegen`
-before using the generated state again.
+Without an explicit `devSchema` at runtime, Ent uses the application’s generated
+`src/schema/.ent/dev_schema.json`. This applies to `loadConfig(config)` when
+`config` only declares extensions. Run `tsent codegen` from the application
+directory before starting a branch. Without generated state or an explicit
+setting, dev schemas are off by default.
+
+In a monorepo, start each process in its application directory (for example,
+`backend/`) or a subdirectory of that package. TypeScript and Go look for
+`src/schema` starting in the working directory and stop at a package, `ent.yml`
+or Git boundary. An application without state does not inherit another
+application’s state. Git still identifies the branch. If the file records a
+`branchName`, a different or unknown branch stops startup. Run `tsent codegen`
+after switching branches.
 
 Dev connections use the branch schema alone by default. With `includePublic: true`,
 Node and Bun add `public` after the branch schema. This can redirect **writes as
@@ -270,10 +279,22 @@ loadConfig(config);
 
 Loading only extension declarations leaves the connection lazy. You can
 also pass them with connection options in one call, for example
-`loadConfig({ ...config, dbConnectionString })`. The runtime uses compiled
-application imports. It does not look for TypeScript or generated JSON on
-disk. Calling `loadConfig()` alone still reads `ent.yml`. Passing a config
-object bypasses YAML.
+`loadConfig({ ...config, dbConnectionString })`. The runtime uses the compiled
+application import for extension declarations. It never searches the disk
+for `ent.config.ts` or `extensions.json`.
+
+Passing an object to `loadConfig` skips YAML. If your app already calls
+`loadConfig()` for runtime settings in `ent.yml`, keep that call **after**
+registering the extension declarations. Do this before the first query.
+
+```ts
+loadConfig(config);
+loadConfig(); // Loads ent.yml from the application working directory.
+```
+
+Keep `extensions` only in `ent.config.ts`. An explicit extension list in a
+later connection configuration replaces the defaults. A `devSchema` supplied
+by YAML takes precedence over generated state.
 
 On connection, Ent checks installed extensions against declared locations
 and version pins. Use the `pg` driver for extension type parsers. Bun SQL
@@ -299,6 +320,23 @@ are absent they throw, including for installations in `public`. Inspect the
 configured location with
 `DB.getExtensionSchema("vector")` without opening a connection. Restart clients
 after changing the installation and rebuilding the application.
+
+### Equality on extension columns
+
+For declared extensions, Ent checks PostgreSQL’s catalog when the pool opens.
+It identifies visible columns whose type and matching equality operator belong
+to the extension. `query.Eq`, `query.NotEq` and membership filters use the
+qualified operator for these columns. A `citext` column can compare
+case-insensitively while a `text` column with the same name on another table
+keeps ordinary text equality. Extension schemas stay off the branch search path.
+
+Prefer `loadRow` or `loadRows` for indexed lookups. They wait for the pool’s
+column metadata before rendering the first query. When you render SQL before
+connecting or call `clause()` without a table, Ent asks PostgreSQL to compare
+typed records. This keeps the comparison independent of `search_path` but may
+prevent an index lookup. Restart application pools after migrations that change
+column types. Handwritten SQL must qualify extension operators explicitly,
+for example `email OPERATOR("addons".=) $1`.
 
 ### Comparing PostgreSQL extension types
 
@@ -390,7 +428,8 @@ JOIN pg_catalog.pg_namespace AS n ON n.oid = e.extnamespace;
    for installations you manage separately. A branch validates the current
    declaration and skips structured create, move, update and drop operations.
    Online branch replay resolves unqualified extension types and index operator
-   classes. After a move recorded with `op.set_db_extension_schema`, it also
+   classes, including SQLAlchemy’s native `CITEXT` and `HSTORE` column types in
+   historical downgrades. After a move recorded with `op.set_db_extension_schema`, it also
    resolves references to the old schema against the current installation.
    Ent checks that the declared extension owns the object. Keep the literal move
    in history and update `installSchema` to the new location. Canonical replay

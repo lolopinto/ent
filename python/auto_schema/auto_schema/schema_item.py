@@ -3,6 +3,8 @@ from contextvars import ContextVar
 from copy import copy
 
 import sqlalchemy as sa
+from sqlalchemy.dialects import postgresql
+from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.sql.schema import Index
 from sqlalchemy.types import UserDefinedType
 
@@ -51,6 +53,27 @@ def extension_ddl(connection, metadata, previous_locations):
         sa.event.remove(connection, "before_execute", qualify_index)
 
 
+def _migration_type(declaration: str) -> str:
+    migration = _migration_types.get()
+    if migration:
+        connection, locations = migration
+        return qualify_extension_reference(connection, locations, declaration)
+    return declaration
+
+
+# Reflected columns in historical downgrades use SQLAlchemy's native
+# extension types. The PostgreSQL compiler also visits these inside ARRAY.
+# Delegate to the original dialect visitors outside online migration scope.
+@compiles(postgresql.CITEXT, "postgresql")
+def _compile_citext(type_, compiler, **kw):
+    return _migration_type(compiler.visit_CITEXT(type_, **kw))
+
+
+@compiles(postgresql.HSTORE, "postgresql")
+def _compile_hstore(type_, compiler, **kw):
+    return _migration_type(compiler.visit_HSTORE(type_, **kw))
+
+
 class CustomSQLAlchemyType(UserDefinedType):
     cache_ok = True
 
@@ -58,11 +81,7 @@ class CustomSQLAlchemyType(UserDefinedType):
         self.type_name = type_name
 
     def get_col_spec(self, **kw) -> str:
-        migration = _migration_types.get()
-        if migration:
-            connection, locations = migration
-            return qualify_extension_reference(connection, locations, self.type_name)
-        return self.type_name
+        return _migration_type(self.type_name)
 
     def __repr__(self) -> str:
         return f"CustomSQLAlchemyType({self.type_name!r})"

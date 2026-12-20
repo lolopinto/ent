@@ -4,7 +4,7 @@ import {
   SelectExpressionField,
   SelectField,
 } from "./base";
-import { QueryExpression } from "./query_expression";
+import { QueryExpression, QueryScope } from "./query_expression";
 
 export interface OrderByOption {
   column: string;
@@ -84,6 +84,7 @@ function getFieldsInfo(
   alias?: string,
   disableFieldsAlias?: boolean,
   clauseIdx = 1,
+  scope?: QueryScope,
 ): QueryFragmentInfo {
   let valuesUsed = 0;
   const values: any[] = [];
@@ -101,6 +102,7 @@ function getFieldsInfo(
         const rendered = expression.clause(
           clauseIdx + valuesUsed,
           disableFieldsAlias ? undefined : alias,
+          scope,
         );
         const expressionValues = expression.values();
         valuesUsed += expressionValues.length;
@@ -127,6 +129,7 @@ export function getOrderByInfo(
   orderby: OrderBy,
   alias?: string,
   clauseIdx = 1,
+  scope?: QueryScope,
 ): QueryFragmentInfo {
   let valuesUsed = 0;
   const values: any[] = [];
@@ -148,6 +151,7 @@ export function getOrderByInfo(
         const rendered = entry.expression.clause(
           clauseIdx + valuesUsed,
           orderByAlias,
+          scope,
         );
         const expressionValues = entry.expression.values();
         valuesUsed += expressionValues.length;
@@ -184,6 +188,7 @@ interface JoinInfo extends QueryFragmentInfo {}
 export function getJoinInfo(
   join: NonNullable<QueryableDataOptions["join"]>,
   clauseIdx = 1,
+  scope?: QueryScope,
 ): JoinInfo {
   let valuesUsed = 0;
   const values: any[] = [];
@@ -194,7 +199,11 @@ export function getJoinInfo(
         ? `${join.tableName} ${join.alias}`
         : join.tableName;
       const joinValues = join.clause.values();
-      const renderedClause = join.clause.clause(clauseIdx + valuesUsed);
+      const renderedClause = join.clause.clause(
+        clauseIdx + valuesUsed,
+        undefined,
+        scope,
+      );
       valuesUsed += joinValues.length;
       values.push(...joinValues);
       logValues.push(...join.clause.logValues());
@@ -238,6 +247,7 @@ export function buildQueryData(
     fieldsAlias,
     options.disableFieldsAlias,
     startIdx,
+    options,
   );
 
   const values = [...fieldInfo.values];
@@ -255,14 +265,16 @@ export function buildQueryData(
   }
 
   if (options.join) {
-    const joinInfo = getJoinInfo(options.join, clauseIdx);
+    const joinInfo = getJoinInfo(options.join, clauseIdx, options);
     parts.push(joinInfo.phrase);
     values.push(...joinInfo.values);
     logValues.push(...joinInfo.logValues);
     clauseIdx += joinInfo.valuesUsed;
   }
 
-  parts.push(`WHERE ${options.clause.clause(clauseIdx, options.alias)}`);
+  parts.push(
+    `WHERE ${options.clause.clause(clauseIdx, options.alias, options)}`,
+  );
   values.push(...options.clause.values());
   logValues.push(...options.clause.logValues());
   clauseIdx += options.clause.values().length;
@@ -275,6 +287,7 @@ export function buildQueryData(
       options.orderby,
       options.disableDefaultOrderByAlias ? undefined : fieldsAlias,
       clauseIdx,
+      options,
     );
     parts.push(`ORDER BY ${orderByInfo.phrase}`);
     values.push(...orderByInfo.values);
