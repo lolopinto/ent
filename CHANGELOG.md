@@ -11,7 +11,8 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 
 ### Added
 
-- Fetch applications can use `buildFetchContext` and `createGraphQLFetchHandler` for GraphQL JSON requests. Bun now opens SQLite databases with `bun:sqlite` and shares read and write count handling with Node (#2070).
+- Fetch applications can use `buildFetchContext` and `createGraphQLFetchHandler` for GraphQL JSON requests. Bun now opens SQLite databases with `bun:sqlite` and shares read and write count handling with Node. The SQLite test helper exposes the shared driver interface (#2070).
+
 ### Changed
 
 - Environment settings override YAML runtime targets for generation and startup. PostgreSQL field conversions work with either driver, pg parsers are pool-local and unsupported native parser and query timeout settings now fail explicitly. `getSQLState` reads driver errors and transaction cleanup preserves the original failure (#2068).
