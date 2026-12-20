@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import type { Application, Request } from "express";
 
 export function loadAuthConfig(env: NodeJS.ProcessEnv) {
   const production = env.NODE_ENV === "production";
@@ -34,4 +35,17 @@ export function loadAuthConfig(env: NodeJS.ProcessEnv) {
 let config: ReturnType<typeof loadAuthConfig> | undefined;
 export function getAuthConfig() {
   return (config ??= loadAuthConfig(process.env));
+}
+
+// Passport registers strategies process-wide. Resolve the key from the app
+// handling this request, even if another app was initialized more recently.
+const jwtSecrets = new WeakMap<Application, string>();
+
+export function setAppJWTSecret(app: Application, secret: string) {
+  jwtSecrets.set(app, secret);
+}
+
+export function getJWTSecret(request: Request) {
+  // Standalone GraphQL tests can run mutations without createApp().
+  return jwtSecrets.get(request.app) ?? getAuthConfig().jwtSecret;
 }

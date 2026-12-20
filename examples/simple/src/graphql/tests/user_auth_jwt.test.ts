@@ -1,4 +1,5 @@
-import { getAuthConfig } from "../auth_config";
+import { createApp } from "../app";
+import { getAuthConfig, loadAuthConfig } from "../auth_config";
 import supertest from "supertest";
 import jwt, { JwtPayload } from "jsonwebtoken";
 import { Express } from "express";
@@ -157,3 +158,45 @@ test("right credentials", async () => {
     ["id", null],
   );
 });
+
+test.each(["userAuthJWT", "userAuthJWT2"])(
+  "%s issues a bearer token scoped to the configured app",
+  async (mutation) => {
+    const password = random();
+    const user = await createUser({ password });
+    const auth = loadAuthConfig({});
+    const app = createApp(auth);
+    const otherApp = createApp();
+    const args =
+      mutation === "userAuthJWT"
+        ? "input: {emailAddress: $email, password: $password}"
+        : "emailAddress: $email, password: $password";
+    const login = await supertest(app)
+      .post("/graphql")
+      .send({
+        query: `mutation Login($email: String!, $password: String!) {
+          login: ${mutation}(${args}) { viewerID token }
+        }`,
+        variables: { email: user.emailAddress, password },
+      })
+      .expect(200);
+    expect(login.body.errors).toBeUndefined();
+    const { token, viewerID } = login.body.data.login;
+    expect(viewerID).toBe(encodeGQLID(user));
+    expect(jwt.verify(token, auth.jwtSecret)).toMatchObject({
+      viewerID: user.id,
+    });
+
+    async function viewer(server: Express) {
+      const result = await supertest(server)
+        .post("/graphql")
+        .set("Authorization", `Bearer ${token}`)
+        .send({ query: "{ viewer { viewerID } }" })
+        .expect(200);
+      expect(result.body.errors).toBeUndefined();
+      return result.body.data.viewer.viewerID;
+    }
+    expect(await viewer(app)).toBe(viewerID);
+    expect(await viewer(otherApp)).toBeNull();
+  },
+);

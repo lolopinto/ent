@@ -1,5 +1,5 @@
 import type { Request } from "express";
-import { getAuthConfig } from "../auth_config";
+import { getJWTSecret } from "../auth_config";
 import {
   gqlMutation,
   gqlContextType,
@@ -107,7 +107,7 @@ export class AuthResolver {
         return data?.id;
       },
       {
-        secretOrKey: getAuthConfig().jwtSecret,
+        secretOrKey: getJWTSecret(context.request as Request),
         signInOptions: {
           algorithm: "HS256",
           audience: "https://foo.com/website",
@@ -162,7 +162,7 @@ export class AuthResolver {
         return data?.id;
       },
       {
-        secretOrKey: getAuthConfig().jwtSecret,
+        secretOrKey: getJWTSecret(context.request as Request),
         signInOptions: {
           algorithm: "HS256",
           audience: "https://foo.com/website",

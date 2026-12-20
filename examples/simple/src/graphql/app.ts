@@ -9,6 +9,7 @@ import {
 } from "graphql-helix";
 import schema from "./generated/schema";
 import passport from "passport";
+import { ExtractJwt } from "passport-jwt";
 import session from "express-session";
 import { DB, ID, RequestContext } from "@snowtop/ent";
 import { buildContext, registerAuthHandler } from "@snowtop/ent/auth";
@@ -19,10 +20,11 @@ import {
 import { graphqlUploadExpress } from "@snowtop/ent/graphql/upload";
 import { User } from "../ent";
 import { ExampleViewer } from "../viewer/viewer";
-import { getAuthConfig } from "./auth_config";
+import { getAuthConfig, getJWTSecret, setAppJWTSecret } from "./auth_config";
 
 export function createApp(auth = getAuthConfig()) {
   const app = express();
+  setAppJWTSecret(app, auth.jwtSecret);
   if (auth.trustedProxies.length) {
     // Express checks the peer address before honoring forwarded headers.
     app.set("trust proxy", auth.trustedProxies);
@@ -48,7 +50,11 @@ export function createApp(auth = getAuthConfig()) {
   registerAuthHandler(
     "jwtViewer",
     PassportStrategyHandler.jwtHandler({
-      secretOrKey: auth.jwtSecret,
+      strategyOpts: {
+        jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
+        secretOrKeyProvider: (req, _token, done) =>
+          done(null, getJWTSecret(req)),
+      },
       authOptions: {
         session: false,
       },
