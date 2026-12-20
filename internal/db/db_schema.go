@@ -447,7 +447,7 @@ type dbSchema struct {
 	tableMap       map[string]*dbTable
 	cfg            codegenapi.Config
 	before         *dbFileInfo
-	references     map[extensionReference]bool
+	references     map[schema.ExtensionReference]bool
 }
 
 func (s *dbSchema) validateConstraintName(tableName string, constraint dbConstraint) error {
@@ -1134,13 +1134,11 @@ func (s *dbSchema) getIndexOps(index *input.Index, cols []*dbColumn) map[string]
 		}
 	}
 
-	method := strings.ToLower(string(index.IndexType))
-	if method == "" {
-		method = "btree"
-	}
 	ret := make(map[string]string)
 	for key, value := range ops {
-		value = s.qualifyExtension(index.DBExtension, value, method)
+		if ref := s.schema.OperatorClass(index, key); ref != nil {
+			value = s.useExtension(ref)
+		}
 		if col, ok := colMap[key]; ok {
 			ret[col] = value
 		} else {
@@ -1349,8 +1347,8 @@ func (s *dbSchema) getColumnInfoForField(f *field.Field, nodeData *schema.NodeDa
 
 func (s *dbSchema) getColumnInfoForFieldWithTable(f *field.Field, tableName string, constraints *[]dbConstraint) *dbColumn {
 	dbType := f.GetDbTypeForField()
-	if typ := f.GetPostgresType(); typ != "" && f.GetDBExtension() != "" {
-		qualified := s.qualifyExtension(f.GetDBExtension(), typ, "")
+	if ref := s.schema.ExtensionType(f); ref != nil {
+		qualified := s.useExtension(ref)
 		dbType = fmt.Sprintf("auto_schema.schema_item.CustomSQLAlchemyType(%s)", strconv.Quote(qualified))
 	}
 	var extraParts []string

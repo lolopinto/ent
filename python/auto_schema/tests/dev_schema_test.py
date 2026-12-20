@@ -6,7 +6,7 @@ import pytest
 import sqlalchemy as sa
 from alembic.operations import ops
 
-from auto_schema import schema_item
+from auto_schema import extension_types, schema_item
 
 
 class TestPostgresDevSchema(object):
@@ -75,7 +75,8 @@ class TestPostgresDevSchema(object):
         """))
 
     @pytest.mark.parametrize("prefix", ["", '"extensions".'])
-    def test_pgvector_type_and_index_comparison(self, new_test_runner, empty_metadata, prefix):
+    @pytest.mark.parametrize("type_name", ["vector", "VECTOR"])
+    def test_pgvector_type_and_index_comparison(self, new_test_runner, empty_metadata, prefix, type_name):
         setup = new_test_runner(empty_metadata)
         conn = setup.get_connection()
         if not conn.scalar(sa.text("SELECT 1 FROM pg_available_extensions WHERE name = 'vector'")):
@@ -89,7 +90,7 @@ class TestPostgresDevSchema(object):
             "public": [{"name": "vector", "provisioned_by": "external"}]
         }
         table = sa.Table("chunks", metadata, sa.Column(
-            "embedding", schema_item.CustomSQLAlchemyType(prefix + "vector(6)"),
+            "embedding", schema_item.CustomSQLAlchemyType(prefix + type_name + "(6)"),
         ))
         # Older pgvector releases only provide IVFFlat. L2 is its default
         # operator class, which SQLAlchemy omits from reflected indexes.
@@ -101,19 +102,98 @@ class TestPostgresDevSchema(object):
             for metric in ("cosine", "l2"):
                 sa.Index(
                     f"{method}_{metric}_idx", table.c.embedding, postgresql_using=method,
-                    postgresql_ops={"embedding": f"{prefix}vector_{metric}_ops"},
+                    postgresql_ops={"embedding": f"{prefix}{type_name}_{metric}_ops"},
                 )
         r = new_test_runner(
             metadata, prev_runner=setup, args_override={"db_schema": "ent_feature"},
         )
         r.run()
         r.get_connection().commit()
+        r.get_connection().exec_driver_sql("SET TRANSACTION READ ONLY")
         assert r.compute_changes() == []
-        table.c.embedding.type = schema_item.CustomSQLAlchemyType(prefix + "vector(7)")
+        table.c.embedding.type = schema_item.CustomSQLAlchemyType(prefix + type_name + "(7)")
         change, = r.compute_changes()
         alter, = change.ops
         assert isinstance(alter, ops.AlterColumnOp)
-        assert alter.modify_type.type_name == prefix + "vector(7)"
+        assert alter.modify_type.type_name == prefix + type_name + "(7)"
+
+    def test_read_only_modifier_resolution(self, new_test_runner, empty_metadata):
+        # The ordinary PostgreSQL matrix has no PostGIS or vector packages.
+        # Exercise the same modifier API on every supported server version.
+        conn = new_test_runner(empty_metadata).get_connection()
+        conn.commit()
+        conn.exec_driver_sql("SET TRANSACTION READ ONLY")
+        numeric = conn.exec_driver_sql("""
+            SELECT t.typname, n.nspname, p.proname AS parser, pn.nspname AS parser_schema
+            FROM pg_catalog.pg_type t
+            JOIN pg_catalog.pg_namespace n ON t.typnamespace = n.oid
+            JOIN pg_catalog.pg_proc p ON t.typmodin = p.oid
+            JOIN pg_catalog.pg_namespace pn ON p.pronamespace = pn.oid
+            WHERE t.oid = 'pg_catalog.numeric'::regtype
+        """).one()
+        for declaration in ("(8, 2)", "(08,2)", "(8,2)"):
+            modifier = extension_types._type_modifier(conn, numeric, declaration)
+            assert conn.scalar(sa.text(
+                "SELECT pg_catalog.format_type('numeric'::regtype, :modifier)"
+            ), {"modifier": modifier}) == "numeric(8,2)"
+        assert extension_types._type_modifier(conn, numeric, None) == -1
+
+    def test_extension_type_array_and_comparison_cache(self, new_test_runner, empty_metadata):
+        setup = new_test_runner(empty_metadata)
+        conn = setup.get_connection()
+        conn.exec_driver_sql('CREATE SCHEMA "Shared Types"')
+        conn.exec_driver_sql('CREATE EXTENSION hstore WITH SCHEMA "Shared Types"')
+        metadata = sa.MetaData()
+        metadata.info["db_extensions"] = {"public": [{"name": "hstore", "provisioned_by": "external"}]}
+        table = sa.Table("prefs", metadata, *[
+            sa.Column(col, schema_item.CustomSQLAlchemyType('"Shared Types".HSTORE[]'))
+            for col in ("before", "after")
+        ])
+        branch = new_test_runner(metadata, prev_runner=setup, args_override={"db_schema": "feature"})
+        branch.run()
+        conn = branch.get_connection()
+        conn.commit()
+        conn.exec_driver_sql("SET TRANSACTION READ ONLY")
+        lookups = []
+
+        @sa.event.listens_for(conn, "before_cursor_execute")
+        def record_lookup(connection, cursor, statement, parameters, context, executemany):
+            if "t.typmodin" in statement:
+                lookups.append(statement)
+
+        assert branch.compute_changes() == []
+        assert len(lookups) == 1
+        assert branch.compute_changes() == []
+        assert len(lookups) == 2
+        table.c.before.type = schema_item.CustomSQLAlchemyType('"Shared Types".HSTORE')
+        change, = branch.compute_changes()
+        alter, = change.ops
+        assert alter.column_name == "before"
+
+    def test_postgis_type_modifiers(self, new_test_runner, empty_metadata):
+        setup = new_test_runner(empty_metadata)
+        conn = setup.get_connection()
+        if not conn.scalar(sa.text("SELECT 1 FROM pg_available_extensions WHERE name = 'postgis'")):
+            pytest.skip("PostGIS is required")
+        conn.exec_driver_sql("CREATE EXTENSION IF NOT EXISTS postgis WITH SCHEMA public")
+        metadata = sa.MetaData()
+        metadata.info["db_extensions"] = {"public": [{"name": "postgis", "install_schema": "public"}]}
+        column = sa.Column("location", schema_item.CustomSQLAlchemyType('"public".geography(Point)'))
+        sa.Table("places", metadata, column)
+        branch = new_test_runner(metadata, prev_runner=setup, args_override={"db_schema": "feature"})
+        branch.run()
+        conn = branch.get_connection()
+        conn.commit()
+        conn.exec_driver_sql("SET TRANSACTION READ ONLY")
+        for args in ("Point", "Point, 4326", "Point,4326"):
+            column.type = schema_item.CustomSQLAlchemyType(f'"public".geography({args})')
+            assert branch.compute_changes() == []
+        for args in ("Point,4269", "LineString,4326"):
+            column.type = schema_item.CustomSQLAlchemyType(f'"public".geography({args})')
+            change, = branch.compute_changes()
+            alter, = change.ops
+            assert isinstance(alter, ops.AlterColumnOp)
+            assert alter.modify_type.type_name == column.type.type_name
 
     def test_compute_changes_empty_after_dev_schema_upgrade_with_extension_type(
         self, new_test_runner
@@ -357,6 +437,107 @@ class TestPostgresMigrationOwnership:
         branch.downgrade("base", delete_files=False)
         assert not target.scalar(sa.text("SELECT to_regclass('feature.items')"))
         assert shared_state() == before
+
+    @pytest.mark.parametrize("head", ["123abc", "head", "unrelated"])
+    def test_reject_non_exact_owner_heads(self, new_test_runner, empty_metadata, head):
+        owner = new_test_runner(empty_metadata)
+        write_revision(owner, "123abcdef789", None, 'op.execute("CREATE TABLE public.shared_records (id int)")', "pass")
+        write_revision(owner, "234abcdef789", "123abcdef789", 'op.execute("CREATE TABLE items (id int)")', "pass")
+        manifest = Path(owner.get_schema_path()) / "database_revisions.json"
+        manifest.write_text('{"revisions":["123abcdef789"]}')
+        conn = owner.get_connection()
+        conn.exec_driver_sql("CREATE TABLE public.alembic_version (version_num varchar(32) PRIMARY KEY)")
+        conn.execute(sa.text("INSERT INTO public.alembic_version VALUES (:head)"), {"head": head})
+        branch = new_test_runner(empty_metadata, prev_runner=owner, args_override={"db_schema": "feature"})
+        with pytest.raises(ValueError, match="unknown canonical heads"):
+            branch.upgrade()
+        assert conn.exec_driver_sql("SELECT to_regclass('feature.items')").scalar() is None
+        assert conn.exec_driver_sql("SELECT to_regclass('feature.alembic_version')").scalar() is None
+
+    def test_branch_cannot_rewrite_history_without_manifest(self, new_test_runner, empty_metadata):
+        owner = new_test_runner(empty_metadata)
+        write_revision(owner, "first", None, 'op.execute("CREATE TABLE items (id int)")', 'op.drop_table("items")')
+        write_revision(owner, "last", "first", 'op.execute("CREATE TABLE orders (id int)")', 'op.drop_table("orders")')
+        branch = new_test_runner(empty_metadata, prev_runner=owner, args_override={"db_schema": "feature"})
+        branch.upgrade()
+        conn = branch.get_connection()
+        versions = Path(branch.get_schema_path()) / "versions"
+        def files():
+            return {path.name: path.read_bytes() for path in versions.glob("*.py")}
+        original = files()
+        for mode in ("2", "all"):
+            with pytest.raises(ValueError, match="squash requires database scope"):
+                branch.squash(mode)
+            assert files() == original
+            assert conn.exec_driver_sql("SELECT version_num FROM feature.alembic_version").scalar() == "last"
+        with pytest.raises(ValueError, match="editing migration history"):
+            branch.edit("head")
+        conn.commit()
+        branch.downgrade("base", delete_files=True)
+        assert files() == original
+        branch.upgrade()
+        assert conn.exec_driver_sql("SELECT version_num FROM feature.alembic_version").scalar() == "last"
+
+    @pytest.mark.parametrize("mode, prefix", [("all", None), ("2", None), ("2", "empty"), ("2", "owner")])
+    def test_canonical_squash_replays_on_fresh_database(self, new_test_runner, empty_metadata, mode, prefix):
+        # Compare against a database which already has the managed extension.
+        comparison = new_test_runner(empty_metadata)
+        comparison.get_connection().exec_driver_sql("CREATE EXTENSION hstore WITH SCHEMA public")
+        comparison.get_connection().commit()
+        metadata = sa.MetaData()
+        metadata.info["db_extensions"] = {
+            "public": [{"name": "hstore", "install_schema": "public", "provisioned_by": "ent"}]
+        }
+        sa.Table("items", metadata, sa.Column("attrs", schema_item.CustomSQLAlchemyType('"public".hstore')))
+        sa.Table("orders", metadata, sa.Column("id", sa.Integer()))
+        owner = new_test_runner(metadata, new_database=True)
+        # Older downgrades sometimes leave the provisioned extension in place.
+        create = 'op.create_db_extension({"name": "hstore", "install_schema": "public"})'
+        if prefix:
+            write_revision(owner, "start", None, create if prefix == "owner" else "pass", "pass")
+        table = 'op.create_table("items", sa.Column("attrs", CustomSQLAlchemyType("public.hstore")))'
+        write_revision(owner, "first", "start" if prefix else None,
+                       table if prefix == "owner" else create + "\n" + table, 'op.drop_table("items")')
+        write_revision(owner, "last", "first", 'op.create_table("orders",sa.Column("id",sa.Integer()))', 'op.drop_table("orders")')
+        owner.upgrade()
+        owner.squash(mode, database=comparison.engine.url.database)
+        files = list((Path(owner.get_schema_path()) / "versions").glob("*.py"))
+        assert len(files) == (2 if prefix else 1)
+        assert sum(f.read_text().count("op.create_db_extension(") for f in files) == 1
+        if prefix == "owner":
+            assert all("drop_db_extension" not in f.read_text() for f in files)
+        fresh = new_test_runner(metadata, new_database=True)
+        versions = Path(fresh.get_schema_path()) / "versions"
+        versions.mkdir(exist_ok=True)
+        for script in files:
+            (versions / script.name).write_bytes(script.read_bytes())
+        fresh.upgrade()
+        assert fresh.compute_changes() == []
+        assert fresh.get_connection().exec_driver_sql("SELECT version_num FROM alembic_version").scalar() == "last"
+
+    def test_unavailable_extension_stops_squash_before_downgrade(self, new_test_runner, empty_metadata):
+        empty_metadata.info["db_extensions"] = {"public": [{"name": "ent_missing_package"}]}
+        owner = new_test_runner(empty_metadata)
+        write_revision(owner, "first", None, "pass", "pass")
+        write_revision(owner, "last", "first", "pass", "pass")
+        owner.upgrade()
+        with pytest.raises(ValueError, match="ent_missing_package"):
+            owner.squash("2")
+        assert len(owner.cmd.get_history()) == 2
+        assert owner.get_connection().exec_driver_sql("SELECT version_num FROM alembic_version").scalar() == "last"
+
+    def test_partial_squash_checks_ownership_before_downgrade(self, new_test_runner, empty_metadata):
+        empty_metadata.info["db_extensions"] = {"public": [{"name": "hstore"}]}
+        owner = new_test_runner(empty_metadata)
+        write_revision(owner, "start", None, "pass", "pass")
+        write_revision(owner, "mid", "start",
+                       'ext = {"name": "hstore"}\nop.create_db_extension(ext)', "pass")
+        write_revision(owner, "last", "mid", "pass", "pass")
+        owner.upgrade()
+        with pytest.raises(ValueError, match="dynamic extension declaration in revision mid"):
+            owner.squash("2")
+        assert len(owner.cmd.get_history()) == 3
+        assert owner.get_connection().exec_driver_sql("SELECT version_num FROM alembic_version").scalar() == "last"
 
     def test_database_revisions_require_canonical_history_and_resources(self, new_test_runner, empty_metadata):
         owner = new_test_runner(empty_metadata)
