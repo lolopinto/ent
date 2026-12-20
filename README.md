@@ -29,7 +29,8 @@ start your application. Run the application with the selected runtime.
 
 Ent opens `sqlite:///app.db` with `bun:sqlite` on Bun and `better-sqlite3` on
 Node. The empty path `sqlite:///` opens an in-memory database. The two
-adapters share synchronous transactions and enable WAL for files.
+adapters enforce foreign keys, share synchronous transactions and enable WAL
+for files.
 
 ### Fetch GraphQL
 

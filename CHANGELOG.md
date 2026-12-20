@@ -11,7 +11,7 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 
 ### Added
 
-- Fetch applications can use `buildFetchContext` and `createGraphQLFetchHandler` for GraphQL JSON requests. Bun now opens SQLite databases with `bun:sqlite` and shares read and write count handling with Node. The SQLite test helper exposes the shared driver interface (#2070).
+- Fetch applications can use `buildFetchContext` and `createGraphQLFetchHandler` for GraphQL JSON requests. Bun now opens SQLite databases with `bun:sqlite` and matches Node’s foreign key enforcement and read and write counts. The SQLite test helper exposes the shared driver interface (#2070).
 - PostgreSQL runtimes now read extension locations from `src/schema/.ent/extensions.json`. Declare `installSchema` once in the global schema and ship the generated file with the app. Explicit runtime `extensions` override that file (#2066).
 - PostgreSQL projects can mark database-wide revisions in `database_revisions.json`. Branches verify the owner's history and optional shared tables and columns before skipping those revisions in both directions (#2066).
 

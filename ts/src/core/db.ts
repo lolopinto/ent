@@ -809,6 +809,7 @@ export function openSQLite(filePath = ""): SqliteDatabase {
     db = require("better-sqlite3")(filePath);
   }
   try {
+    db.exec("PRAGMA foreign_keys = ON");
     db.exec("PRAGMA journal_mode = WAL");
     return db;
   } catch (error) {
