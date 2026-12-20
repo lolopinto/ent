@@ -1,3 +1,4 @@
+import { normalizeExtensions } from "../core/extensions";
 import { PACKAGE } from "../core/const";
 import {
   Pattern,
@@ -676,32 +677,6 @@ interface ProcessedGlobalSchema {
   dbExtensions?: DBExtension[];
 }
 
-function normalizeProvisionedBy(extension: DBExtension): "ent" | "external" {
-  if (
-    extension.provisionedBy === "ent" ||
-    extension.provisionedBy === "external"
-  ) {
-    return extension.provisionedBy;
-  }
-  if (extension.provisionedBy) {
-    throw new Error(
-      `invalid provisionedBy ${extension.provisionedBy} for db extension ${extension.name}`,
-    );
-  }
-  return "ent";
-}
-
-function processDBExtensions(src: DBExtension[]): DBExtension[] {
-  return src
-    .map((extension) => ({
-      ...extension,
-      provisionedBy: normalizeProvisionedBy(extension),
-      runtimeSchemas: extension.runtimeSchemas || [],
-      dropCascade: extension.dropCascade === true,
-    }))
-    .sort((lhs, rhs) => lhs.name.localeCompare(rhs.name));
-}
-
 async function parseGlobalSchema(
   s: GlobalSchema,
 ): Promise<ProcessedGlobalSchema> {
@@ -735,7 +710,7 @@ async function parseGlobalSchema(
   }
 
   if (s.dbExtensions) {
-    ret.dbExtensions = processDBExtensions(s.dbExtensions);
+    ret.dbExtensions = normalizeExtensions(s.dbExtensions);
   }
 
   return ret;

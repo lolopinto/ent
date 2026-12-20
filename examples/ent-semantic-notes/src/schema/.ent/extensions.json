@@ -1,0 +1,10 @@
+{
+  "extensions": [
+    {
+      "name": "vector",
+      "provisionedBy": "ent",
+      "installSchema": "public",
+      "dropCascade": false
+    }
+  ]
+}

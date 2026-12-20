@@ -16,7 +16,6 @@ const globalSchema: GlobalSchema = {
       name: "pg_trgm",
       provisionedBy: "ent",
       installSchema: "public",
-      runtimeSchemas: ["public"],
     },
   ],
 };

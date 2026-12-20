@@ -447,6 +447,7 @@ type dbSchema struct {
 	tableMap       map[string]*dbTable
 	cfg            codegenapi.Config
 	before         *dbFileInfo
+	references     map[extensionReference]bool
 }
 
 func (s *dbSchema) validateConstraintName(tableName string, constraint dbConstraint) error {
@@ -573,7 +574,7 @@ func (s *dbSchema) processConstraints(nodeData *schema.NodeData, columns []*dbCo
 			indexType:    index.IndexType,
 			concurrently: index.Concurrently,
 			where:        index.Where,
-			ops:          getIndexOps(index.Columns, cols, index.Ops),
+			ops:          s.getIndexOps(index, cols),
 			indexParams:  index.IndexParams,
 		}
 		if index.IndexType == "" {
@@ -603,13 +604,13 @@ func (s *dbSchema) addTable(table *dbTable) {
 	s.tableMap[table.TableName] = table
 }
 
-// this processes the schema and writes the schema.py file but doesn't
-// acutally make any changes to the db yet
 func (s *dbSchema) processSchema(cfg *codegen.Config) error {
 	if err := s.generateShemaTables(); err != nil {
 		return err
 	}
-
+	if err := s.checkExtensionLocations(); err != nil {
+		return err
+	}
 	return s.writeSchemaFile(cfg)
 }
 
@@ -1026,24 +1027,12 @@ func getPythonNullableString(val string) string {
 	return strconv.Quote(val)
 }
 
-func getPythonStringList(values []string) string {
-	if len(values) == 0 {
-		return "[]"
-	}
-	var parts []string
-	for _, value := range values {
-		parts = append(parts, strconv.Quote(value))
-	}
-	return fmt.Sprintf("[%s]", strings.Join(parts, ", "))
-}
-
 func getDBExtensionLine(extension *input.DBExtension) string {
 	kvPairs := []string{
 		getKVPair("name", strconv.Quote(extension.Name)),
 		getKVPair("provisioned_by", strconv.Quote(extension.ProvisionedBy)),
 		getKVPair("version", getPythonNullableString(extension.Version)),
 		getKVPair("install_schema", getPythonNullableString(extension.InstallSchema)),
-		getKVPair("runtime_schemas", getPythonStringList(extension.RuntimeSchemas)),
 		getKVPair("drop_cascade", getPythonBool(extension.DropCascade)),
 	}
 	return getKVDict(kvPairs)
@@ -1131,7 +1120,8 @@ func getInterfaceMapDict(m map[string]interface{}) string {
 	return getKVDict(kvPairs)
 }
 
-func getIndexOps(columnNames []string, cols []*dbColumn, ops map[string]string) map[string]string {
+func (s *dbSchema) getIndexOps(index *input.Index, cols []*dbColumn) map[string]string {
+	columnNames, ops := index.Columns, index.Ops
 	if len(ops) == 0 {
 		return nil
 	}
@@ -1144,8 +1134,13 @@ func getIndexOps(columnNames []string, cols []*dbColumn, ops map[string]string) 
 		}
 	}
 
+	method := strings.ToLower(string(index.IndexType))
+	if method == "" {
+		method = "btree"
+	}
 	ret := make(map[string]string)
 	for key, value := range ops {
+		value = s.qualifyExtension(index.DBExtension, value, method)
 		if col, ok := colMap[key]; ok {
 			ret[col] = value
 		} else {
@@ -1338,7 +1333,7 @@ func (s *dbSchema) addEdgeIndices(tableName string, columns []*dbColumn, constra
 			indexType:    index.IndexType,
 			concurrently: index.Concurrently,
 			where:        index.Where,
-			ops:          getIndexOps(index.Columns, cols, index.Ops),
+			ops:          s.getIndexOps(index, cols),
 			indexParams:  index.IndexParams,
 		}
 		if index.FullText != nil {
@@ -1354,6 +1349,10 @@ func (s *dbSchema) getColumnInfoForField(f *field.Field, nodeData *schema.NodeDa
 
 func (s *dbSchema) getColumnInfoForFieldWithTable(f *field.Field, tableName string, constraints *[]dbConstraint) *dbColumn {
 	dbType := f.GetDbTypeForField()
+	if typ := f.GetPostgresType(); typ != "" && f.GetDBExtension() != "" {
+		qualified := s.qualifyExtension(f.GetDBExtension(), typ, "")
+		dbType = fmt.Sprintf("auto_schema.schema_item.CustomSQLAlchemyType(%s)", strconv.Quote(qualified))
+	}
 	var extraParts []string
 	if f.Nullable() {
 		extraParts = append(extraParts, "nullable=True")

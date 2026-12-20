@@ -32,30 +32,40 @@ export class TestDatabaseCleanupError extends Error {
 export class PostgresTestDatabase {
   readonly user = process.env.POSTGRES_USER || "";
   readonly password = process.env.POSTGRES_PASSWORD || "";
-  readonly connection = {
-    host: "localhost",
-    port: 5432,
-    user: this.user,
-    password: this.password,
+  readonly connection: {
+    host: string;
+    port: number;
+    user: string;
+    password: string;
   };
-  private readonly admin = new PGClient({
-    ...this.connection,
-    connectionTimeoutMillis: 5000,
-    statement_timeout: 5000,
-    options: "-c lock_timeout=2000",
-  });
+  private readonly admin: PGClient;
   private oid?: string;
   private started = false;
   private cleanupPromise?: Promise<void>;
   private cleanups: (() => Promise<unknown>)[] = [];
   private pools = new Set<DB>();
 
-  constructor(readonly name = `ent_test_${randomBytes(12).toString("hex")}`) {
+  constructor(
+    readonly name = `ent_test_${randomBytes(12).toString("hex")}`,
+    port = 5432,
+  ) {
     // PostgreSQL truncates identifiers beyond 63 bytes. Never claim ownership
     // of a truncated name or interpolate an unquoted caller-supplied name.
     if (!name || name.includes("\0") || Buffer.byteLength(name) > 63) {
       throw new Error("Invalid test database name");
     }
+    this.connection = {
+      host: "localhost",
+      port,
+      user: this.user,
+      password: this.password,
+    };
+    this.admin = new PGClient({
+      ...this.connection,
+      connectionTimeoutMillis: 5000,
+      statement_timeout: 5000,
+      options: "-c lock_timeout=2000",
+    });
   }
 
   private identifier() {

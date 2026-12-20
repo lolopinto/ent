@@ -227,7 +227,9 @@ export class EditNodeOperation<
     // assumes onConflict has been checked already...
     const clauses: clause.Clause[] = [];
     for (const col of this.options.onConflict!.onConflictCols) {
-      clauses.push(clause.Eq(col, options.fields[col]));
+      clauses.push(
+        clause.Eq(col, options.fields[col], undefined, options.jsonColumns?.get(col)),
+      );
     }
     const cls = clause.AndOptional(...clauses);
     const query = this.buildReloadQuery(options, cls);

@@ -1,9 +1,77 @@
+-- ent schema snapshot format: 2
 CREATE TABLE alembic_version (
     version_num VARCHAR(32) NOT NULL,
     CONSTRAINT alembic_version_pkc PRIMARY KEY (version_num)
 );
 
-CREATE EXTENSION IF NOT EXISTS "postgis";
+DO $ent$
+DECLARE
+    req record;
+    installed record;
+    install_version text;
+    deps name[];
+    missing text;
+    blocked text;
+    progress boolean;
+BEGIN
+    LOOP
+        progress := false;
+        blocked := NULL;
+        FOR req IN SELECT * FROM (VALUES
+            ('postgis', NULL, 'public')
+        ) AS requested(pkg, pin, dest) ORDER BY pkg COLLATE "C"
+        LOOP
+            SELECT e.extversion, n.nspname INTO installed
+            FROM pg_catalog.pg_extension e JOIN pg_catalog.pg_namespace n ON n.oid = e.extnamespace
+            WHERE e.extname = req.pkg;
+            IF FOUND THEN
+                IF (req.pin IS NOT NULL AND installed.extversion <> req.pin)
+                    OR (req.dest IS NOT NULL AND installed.nspname <> req.dest) THEN
+                    RAISE EXCEPTION USING MESSAGE = 'schema.sql requires db extension "' || req.pkg ||
+                        '" version ' || coalesce(req.pin, 'any') || ' in schema ' || coalesce(req.dest, 'any'),
+                        DETAIL = 'Installed version: ' || installed.extversion || ', schema: ' || installed.nspname;
+                END IF;
+                CONTINUE;
+            END IF;
+
+            SELECT v.version, v.requires INTO install_version, deps
+            FROM pg_catalog.pg_available_extensions a JOIN pg_catalog.pg_available_extension_versions v
+                ON v.name = a.name AND v.version = coalesce(req.pin, a.default_version)
+            WHERE a.name = req.pkg;
+            IF NOT FOUND THEN
+                RAISE EXCEPTION USING MESSAGE = 'Missing extension package ' || req.pkg ||
+                    ' version ' || coalesce(req.pin, 'default');
+            END IF;
+            -- Earlier install scripts can have requirements absent from the final version.
+            IF EXISTS (
+                SELECT FROM pg_catalog.pg_extension_update_paths(req.pkg) p
+                JOIN pg_catalog.pg_available_extension_versions v ON v.name = req.pkg AND v.version = p.source
+                WHERE p.target = install_version AND p.path IS NOT NULL
+                    AND NOT (v.requires <@ coalesce(deps, '{}'::name[]))
+            ) THEN
+                RAISE EXCEPTION USING MESSAGE = 'cannot verify installation prerequisites for ' ||
+                    req.pkg || ' version ' || install_version;
+            END IF;
+            SELECT dep INTO missing FROM pg_catalog.unnest(deps) dep
+            WHERE NOT EXISTS (SELECT FROM pg_catalog.pg_extension e WHERE e.extname = dep)
+            ORDER BY dep LIMIT 1;
+            IF FOUND THEN
+                blocked := pg_catalog.concat_ws(', ', blocked, req.pkg || ' requires ' || missing);
+                CONTINUE;
+            END IF;
+            EXECUTE 'CREATE EXTENSION ' || pg_catalog.quote_ident(req.pkg) ||
+                ' WITH VERSION ' || pg_catalog.quote_literal(install_version) ||
+                coalesce(' SCHEMA ' || pg_catalog.quote_ident(req.dest), '');
+            progress := true;
+        END LOOP;
+        -- Recheck newly installed extensions against the declared constraints.
+        EXIT WHEN blocked IS NULL AND NOT progress;
+        IF NOT progress THEN
+            RAISE EXCEPTION USING MESSAGE = 'Missing or cyclic extension prerequisite: ' || blocked;
+        END IF;
+    END LOOP;
+END
+$ent$;
 
 CREATE TABLE assoc_edge_config (
     edge_type UUID NOT NULL,
@@ -52,7 +120,7 @@ CREATE TABLE places (
     website TEXT,
     category TEXT NOT NULL,
     creator_id UUID NOT NULL,
-    location geography(Point,4326) NOT NULL,
+    location "public".geography(Point,4326) NOT NULL,
     CONSTRAINT places_id_pkey PRIMARY KEY (id),
     CONSTRAINT places_unique_slug UNIQUE (slug)
 );

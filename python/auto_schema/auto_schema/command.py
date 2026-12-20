@@ -1,4 +1,5 @@
 import os
+from pathlib import Path
 
 from alembic.config import Config
 from alembic import command
@@ -11,6 +12,8 @@ class Command(object):
 
     def __init__(self, connection, schema_path):
         alembic_cfg = Config()
+        self.database_revisions_path = Path(schema_path) / "database_revisions.json"
+        alembic_cfg.attributes["database_revisions"] = self.database_revisions_path
 
         # script location is where we're running this from so keep that local
         alembic_cfg.set_main_option(
@@ -90,6 +93,9 @@ class Command(object):
     # Simulates running the `alembic downgrade` command
 
     def downgrade(self, revision='', delete_files=True):
+        # A rollback must not invalidate a shared revision manifest.
+        if self.database_revisions_path.exists():
+            delete_files = False
         paths = self._get_paths_to_delete(revision) if delete_files else []
         command.downgrade(self.alembic_cfg, revision)
 

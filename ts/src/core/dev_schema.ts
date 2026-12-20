@@ -31,7 +31,7 @@ export function resolveDevSchema(
   }
 
   if (cfg?.schemaName) {
-    const schemaName = sanitizeIdentifier(cfg.schemaName);
+    const schemaName = devSchemaIdentifier(cfg.schemaName);
     return {
       enabled: true,
       schemaName,
@@ -70,7 +70,7 @@ export function resolveDevSchema(
 
     return {
       enabled: true,
-      schemaName: sanitizeIdentifier(state.schemaName),
+      schemaName: devSchemaIdentifier(state.schemaName),
       branchName,
       includePublic: state.includePublic === true,
     };
@@ -321,4 +321,25 @@ function findGitRoot(start: string): string | undefined {
     }
     dir = parent;
   }
+}
+
+function devSchemaIdentifier(value: string): string {
+  const name = sanitizeIdentifier(value);
+  if (name === "public") {
+    throw new Error("devSchema.schemaName must be different from public");
+  }
+  return name;
+}
+
+export function devSchemaSearchPath(
+  resolved: ResolvedDevSchema,
+): string | undefined {
+  if (!resolved.enabled) {
+    return undefined;
+  }
+  const { schemaName, includePublic } = resolved;
+  if (!schemaName) {
+    throw new Error("An enabled dev schema requires a resolved schema name");
+  }
+  return includePublic ? `${schemaName},public` : schemaName;
 }

@@ -21,7 +21,6 @@ import {
   Observer,
 } from "../action";
 import { getFields, getFieldsWithPrivacy, FieldMap, Schema } from "../schema";
-import { QueryRecorder } from "./db_mock";
 import pluralize from "pluralize";
 import { ObjectLoaderFactory } from "../core/loaders";
 import { convertDate } from "../core/convert";
@@ -262,6 +261,8 @@ export class SimpleBuilder<
     if (this.operation === WriteOperation.Insert) {
       for (const [key, value] of fields) {
         if (key === "id" && value === "{id}") {
+          // Only mock ID placeholders need the Jest-backed query recorder.
+          const { QueryRecorder } = require("./db_mock") as typeof import("./db_mock");
           fields.set(key, QueryRecorder.newID());
         }
       }

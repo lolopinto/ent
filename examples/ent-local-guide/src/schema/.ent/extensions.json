@@ -1,0 +1,10 @@
+{
+  "extensions": [
+    {
+      "name": "postgis",
+      "provisionedBy": "ent",
+      "installSchema": "public",
+      "dropCascade": false
+    }
+  ]
+}

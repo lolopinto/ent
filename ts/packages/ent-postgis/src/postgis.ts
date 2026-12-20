@@ -1,6 +1,7 @@
 import {
   BaseField,
   Clause,
+  DB,
   DBExtension,
   DBType,
   Data,
@@ -39,13 +40,14 @@ export interface PostGISExtensionOptions {
    * that it is present. The default is true so Ent manages the lifecycle.
    */
   managed?: boolean;
+  provisionedBy?: "ent" | "external";
   version?: string;
   installSchema?: string;
-  runtimeSchemas?: string[];
   dropCascade?: boolean;
 }
 
 export interface PostGISQueryOptions {
+  schema?: string;
   key?: string;
   kind?: PostGISPointKind;
   srid?: number;
@@ -54,12 +56,14 @@ export interface PostGISQueryOptions {
 export function PostGISExtension(
   options: PostGISExtensionOptions = {},
 ): DBExtension {
+  if ("runtimeSchemas" in options) {
+    throw new Error("Remove runtimeSchemas from PostGISExtension. Use installSchema.");
+  }
   return {
     name: "postgis",
-    managed: options.managed !== false,
+    provisionedBy: options.provisionedBy ?? (options.managed === false ? "external" : "ent"),
     version: options.version,
     installSchema: options.installSchema,
-    runtimeSchemas: options.runtimeSchemas || ["public"],
     dropCascade: options.dropCascade === true,
   };
 }
@@ -189,11 +193,25 @@ function getColumnReference(column: string, alias?: string) {
   return alias ? `${alias}.${column}` : column;
 }
 
-function getPointSQL(kind: PostGISPointKind, idx: number) {
-  if (kind === "geometry") {
-    return `ST_GeomFromEWKT($${idx})`;
+function postgisPrefix(options: PostGISQueryOptions): string {
+  // Older peer releases only expose explicitly configured installations.
+  const db = DB.instance?.db;
+  const schema = options.schema ??
+    ("getExtensionSchema" in DB && typeof DB.getExtensionSchema === "function"
+      ? DB.getExtensionSchema("postgis")
+      : db?.extensions?.find((ext) => ext.name === "postgis")?.installSchema) ??
+    "public";
+  if (!schema || schema.includes("\0")) {
+    throw new Error("PostGIS schema must be a non-empty PostgreSQL identifier");
   }
-  return `ST_GeogFromText($${idx})`;
+  return '"' + schema.replace(/"/g, '""') + '".';
+}
+
+function getPointSQL(kind: PostGISPointKind, idx: number, prefix: string) {
+  if (kind === "geometry") {
+    return `${prefix}ST_GeomFromEWKT($${idx})`;
+  }
+  return `${prefix}ST_GeogFromText($${idx})`;
 }
 
 function getDistanceKey(
@@ -254,10 +272,11 @@ export function distance(
   const normalized = normalizeGeoPoint(point, options.srid ?? 4326);
   const ewkt = toEWKT(normalized, options.srid ?? 4326);
   const kind = options.kind ?? "geography";
+  const prefix = postgisPrefix(options);
   return ParameterizedExpression(
-    options.key || getDistanceKey("distance", column, normalized, undefined, kind),
+    options.key || getDistanceKey(prefix + "distance", column, normalized, undefined, kind),
     (idx, alias) =>
-      `ST_Distance(${getColumnReference(column, alias)}, ${getPointSQL(kind, idx)})`,
+      `${prefix}ST_Distance(${getColumnReference(column, alias)}, ${getPointSQL(kind, idx, prefix)})`,
     [ewkt],
   );
 }
@@ -300,10 +319,11 @@ export function dWithin<T extends Data, K = keyof T>(
   const normalized = normalizeGeoPoint(point, options.srid ?? 4326);
   const ewkt = toEWKT(normalized, options.srid ?? 4326);
   const kind = options.kind ?? "geography";
+  const prefix = postgisPrefix(options);
   return new PostGISClause<T, K>(
     options.key ||
       getDistanceKey(
-        "dwithin",
+        prefix + "dwithin",
         `${column as string}`,
         normalized,
         distanceValue,
@@ -311,9 +331,10 @@ export function dWithin<T extends Data, K = keyof T>(
       ),
     column,
     (idx, alias) =>
-      `ST_DWithin(${getColumnReference(column as string, alias)}, ${getPointSQL(
+      `${prefix}ST_DWithin(${getColumnReference(column as string, alias)}, ${getPointSQL(
         kind,
         idx,
+        prefix,
       )}, $${idx + 1})`,
     [ewkt, distanceValue],
   );
@@ -431,7 +452,6 @@ export function parsePostGISValue(value: unknown): unknown {
 
 export const postgisRuntimeHandler = {
   name: "postgis",
-  runtimeSchemas: ["public"],
   types: [
     {
       name: "geometry",

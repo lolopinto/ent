@@ -145,6 +145,10 @@ func Resolve(cfg *Config, opts Options) (*Result, error) {
 		return &Result{Enabled: false}, nil
 	}
 
+	if strings.EqualFold(schemaName, "public") {
+		return nil, fmt.Errorf("devSchema.schemaName must be different from public")
+	}
+
 	return &Result{
 		Enabled:        true,
 		SchemaName:     schemaName,

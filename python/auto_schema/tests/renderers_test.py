@@ -174,7 +174,7 @@ def test_render_create_db_extension():
     rendered = renderers.render_create_db_extension(None, op)
     assert "op.create_db_extension" in rendered
     assert "'name': 'vector'" in rendered
-    assert "'runtime_schemas': ['public']" in rendered
+    assert "runtime_schemas" not in rendered
 
 
 def test_render_drop_db_extension():
