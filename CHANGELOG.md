@@ -26,7 +26,8 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 
 ### Fixed
 
-- Preserve explicit PostgreSQL search paths over extension defaults on Node and Bun when dev schemas are disabled (#2064).
+- Preserve PostgreSQL database, role, URL and pool search paths on Node and Bun when extension packages are imported or use their public-only defaults (#2064).
+- Support schema-qualified pgvector fields, indexes and distance queries. Online dev-schema migrations resolve declared extension types without adding shared schemas to the search path (#2064).
 - Use the JWT secret supplied to Simple’s `createApp` for both login mutations and token verification, including when multiple apps run in the same process (#2064).
 - Preserve Simple’s edge IDs across repeated `npm run codegen` runs starting from an empty PostgreSQL database (#2064).
 - Apply the PostgreSQL dev-schema search path on every Bun SQL connection and preserve it when a node-postgres URL supplies `options`. Bun now honors the database in the URL even when `PGDATABASE` is set (#2064).
