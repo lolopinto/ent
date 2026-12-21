@@ -1,4 +1,6 @@
 import { Observer, WriteOperation } from "../action";
+import { EditNodeOperation } from "./operations";
+import { ObjectLoaderFactory } from "../core/loaders";
 import { Ent } from "../core/base";
 import { loadEdges, loadRow } from "../core/ent";
 import { buildQuery } from "../core/query_impl";
@@ -138,6 +140,52 @@ const getTables = () => {
 describe("postgres", () => {
   setupPostgres(getTables);
   commonTests();
+
+  test("reloads an existing citext key after ON CONFLICT DO NOTHING", async () => {
+    const pool = DB.getInstance().getPool();
+    await pool.query("CREATE SCHEMA addons");
+    await pool.query("CREATE EXTENSION citext WITH SCHEMA addons");
+    await pool.query(
+      "CREATE TABLE handles (id integer PRIMARY KEY, handle addons.citext UNIQUE)",
+    );
+    await pool.query("INSERT INTO handles VALUES (1, 'HELLO')");
+    const schema = jest
+      .spyOn(DB, "getExtensionSchema")
+      .mockReturnValue("addons");
+    try {
+      const options = {
+        tableName: "handles",
+        fields: ["id", "handle"],
+        key: "id",
+      };
+      const loaderFactory = new ObjectLoaderFactory({
+        ...options,
+        fieldExtensions: new Map([["handle", "citext"]]),
+      });
+      const action = new SimpleAction(
+        new LoggedOutViewer(),
+        UserSchemaExtended,
+        new Map(),
+        WriteOperation.Insert,
+        null,
+      );
+      const op = new EditNodeOperation({
+        builder: action.builder,
+        tableName: options.tableName,
+        fields: { id: 2, handle: "hello" },
+        fieldsToResolve: [],
+        loadEntOptions: { ...options, loaderFactory, ent: UserExtended },
+        key: options.key,
+        whereClause: clause.Eq("id", 2),
+        onConflict: { onConflictCols: ["handle"] },
+      });
+      await op.performWrite(pool);
+      expect(op.returnedRow()).toEqual({ id: 1, handle: "HELLO" });
+      expect(schema).toHaveBeenCalledWith("citext");
+    } finally {
+      schema.mockRestore();
+    }
+  });
 });
 
 describe("sqlite", () => {

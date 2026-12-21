@@ -447,6 +447,7 @@ type dbSchema struct {
 	tableMap       map[string]*dbTable
 	cfg            codegenapi.Config
 	before         *dbFileInfo
+	references     map[schema.ExtensionReference]bool
 }
 
 func (s *dbSchema) validateConstraintName(tableName string, constraint dbConstraint) error {
@@ -573,7 +574,7 @@ func (s *dbSchema) processConstraints(nodeData *schema.NodeData, columns []*dbCo
 			indexType:    index.IndexType,
 			concurrently: index.Concurrently,
 			where:        index.Where,
-			ops:          getIndexOps(index.Columns, cols, index.Ops),
+			ops:          s.getIndexOps(index, cols),
 			indexParams:  index.IndexParams,
 		}
 		if index.IndexType == "" {
@@ -603,13 +604,13 @@ func (s *dbSchema) addTable(table *dbTable) {
 	s.tableMap[table.TableName] = table
 }
 
-// this processes the schema and writes the schema.py file but doesn't
-// acutally make any changes to the db yet
 func (s *dbSchema) processSchema(cfg *codegen.Config) error {
 	if err := s.generateShemaTables(); err != nil {
 		return err
 	}
-
+	if err := s.checkExtensionLocations(); err != nil {
+		return err
+	}
 	return s.writeSchemaFile(cfg)
 }
 
@@ -743,6 +744,22 @@ func checkDBFilesInfo(cfg *codegen.Config) *dbFileInfo {
 	}
 }
 
+const sharedRevisionPrefix = `metadata.info["shared_revisions"] = `
+
+// The generator emits one JSON-compatible assignment. Classification alone
+// changes migration replay, not DDL. Keep checking every other byte for drift.
+func withoutSharedRevisions(contents string) string {
+	before, rest, found := strings.Cut(contents, "\n"+sharedRevisionPrefix)
+	if !found {
+		return contents
+	}
+	value, after, ok := strings.Cut(rest, "\n")
+	if !ok || !json.Valid([]byte(value)) {
+		return contents
+	}
+	return before + "\n" + after
+}
+
 func compareDbFilesInfo(processor *codegen.Processor, before, after *dbFileInfo) error {
 	// TODO we need a different way to handle this
 	if processor.Config.WriteAllFiles() {
@@ -762,7 +779,7 @@ func compareDbFilesInfo(processor *codegen.Processor, before, after *dbFileInfo)
 	// time is not enough. we need to check the contents of the files
 	// should this be a prompt????
 	if after.schemaPy.exists && before.schemaPy.exists &&
-		string(before.schemaPy.contents) != string(after.schemaPy.contents) {
+		withoutSharedRevisions(string(before.schemaPy.contents)) != withoutSharedRevisions(string(after.schemaPy.contents)) {
 		return fmt.Errorf("schema.py changed when no version files changed. there's an ent db error. you should file a bug report about what you were trying to do. it's probably unsupported")
 	}
 
@@ -818,8 +835,24 @@ func (s *dbSchema) makeDBChanges(processor *codegen.Processor) error {
 	return compareDbFilesInfo(processor, s.before, after)
 }
 
-func UpgradeDB(cfg *codegen.Config, revision string, sql bool) error {
+// Standalone upgrades always use schema.py. During codegen it still describes
+// the previous build, so supply the current declaration (including removal).
+func UpgradeDB(cfg *codegen.Config, revision string, sql bool, codegenInput *input.Schema) error {
+	previous, err := os.ReadFile(filepath.Join(cfg.GetRootPathToConfigs(), "schema.py"))
+	if os.IsNotExist(err) {
+		return nil // First generation has no migrations to replay.
+	}
+	if err != nil {
+		return err
+	}
 	extraArgs := []string{fmt.Sprintf("-u=%s", revision)}
+	if codegenInput != nil && (codegenInput.SharedRevisions != nil || strings.Contains(string(previous), sharedRevisionPrefix)) {
+		data, err := json.Marshal(codegenInput.SharedRevisions)
+		if err != nil {
+			return err
+		}
+		extraArgs = append(extraArgs, "--codegen_shared_revisions="+string(data))
+	}
 	if sql {
 		extraArgs = append(extraArgs, "--sql=true")
 	}
@@ -999,6 +1032,15 @@ func (s *dbSchema) getSchemaForTemplate(cfg codegenapi.Config) (*dbSchemaTemplat
 		return ret.Data[i].TableName < ret.Data[j].TableName
 	})
 
+	if raw := s.schema.GetInputSchema(); raw != nil && raw.SharedRevisions != nil {
+		// Only strings, lists and maps. JSON quoting is valid Python for these
+		// values and produces deterministic output for the prerequisite maps.
+		data, err := json.Marshal(raw.SharedRevisions)
+		if err != nil {
+			return nil, err
+		}
+		ret.SharedRevisions = sharedRevisionPrefix + string(data)
+	}
 	dbExtensions := s.schema.DBExtensions()
 	if len(dbExtensions) > 0 {
 		extensions := append([]*input.DBExtension{}, dbExtensions...)
@@ -1026,24 +1068,12 @@ func getPythonNullableString(val string) string {
 	return strconv.Quote(val)
 }
 
-func getPythonStringList(values []string) string {
-	if len(values) == 0 {
-		return "[]"
-	}
-	var parts []string
-	for _, value := range values {
-		parts = append(parts, strconv.Quote(value))
-	}
-	return fmt.Sprintf("[%s]", strings.Join(parts, ", "))
-}
-
 func getDBExtensionLine(extension *input.DBExtension) string {
 	kvPairs := []string{
 		getKVPair("name", strconv.Quote(extension.Name)),
 		getKVPair("provisioned_by", strconv.Quote(extension.ProvisionedBy)),
 		getKVPair("version", getPythonNullableString(extension.Version)),
 		getKVPair("install_schema", getPythonNullableString(extension.InstallSchema)),
-		getKVPair("runtime_schemas", getPythonStringList(extension.RuntimeSchemas)),
 		getKVPair("drop_cascade", getPythonBool(extension.DropCascade)),
 	}
 	return getKVDict(kvPairs)
@@ -1131,7 +1161,8 @@ func getInterfaceMapDict(m map[string]interface{}) string {
 	return getKVDict(kvPairs)
 }
 
-func getIndexOps(columnNames []string, cols []*dbColumn, ops map[string]string) map[string]string {
+func (s *dbSchema) getIndexOps(index *input.Index, cols []*dbColumn) map[string]string {
+	columnNames, ops := index.Columns, index.Ops
 	if len(ops) == 0 {
 		return nil
 	}
@@ -1146,6 +1177,9 @@ func getIndexOps(columnNames []string, cols []*dbColumn, ops map[string]string) 
 
 	ret := make(map[string]string)
 	for key, value := range ops {
+		if ref := s.schema.OperatorClass(index, key); ref != nil {
+			value = s.useExtension(ref)
+		}
 		if col, ok := colMap[key]; ok {
 			ret[col] = value
 		} else {
@@ -1338,7 +1372,7 @@ func (s *dbSchema) addEdgeIndices(tableName string, columns []*dbColumn, constra
 			indexType:    index.IndexType,
 			concurrently: index.Concurrently,
 			where:        index.Where,
-			ops:          getIndexOps(index.Columns, cols, index.Ops),
+			ops:          s.getIndexOps(index, cols),
 			indexParams:  index.IndexParams,
 		}
 		if index.FullText != nil {
@@ -1354,6 +1388,10 @@ func (s *dbSchema) getColumnInfoForField(f *field.Field, nodeData *schema.NodeDa
 
 func (s *dbSchema) getColumnInfoForFieldWithTable(f *field.Field, tableName string, constraints *[]dbConstraint) *dbColumn {
 	dbType := f.GetDbTypeForField()
+	if ref := s.schema.ExtensionType(f); ref != nil {
+		qualified := s.useExtension(ref)
+		dbType = fmt.Sprintf("auto_schema.schema_item.CustomSQLAlchemyType(%s)", strconv.Quote(qualified))
+	}
 	var extraParts []string
 	if f.Nullable() {
 		extraParts = append(extraParts, "nullable=True")
@@ -1744,9 +1782,10 @@ type dbDataInfo struct {
 
 // wrapper object to represent the list of tables that will be passed to a schema template file
 type dbSchemaTemplate struct {
-	Config       codegenapi.Config
-	Tables       []dbSchemaTableInfo
-	Edges        []dbEdgeInfo
-	Data         []dbDataInfo
-	DBExtensions []string
+	Config          codegenapi.Config
+	Tables          []dbSchemaTableInfo
+	Edges           []dbEdgeInfo
+	Data            []dbDataInfo
+	DBExtensions    []string
+	SharedRevisions string
 }

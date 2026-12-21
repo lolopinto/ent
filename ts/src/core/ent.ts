@@ -465,30 +465,15 @@ export async function loadEnts<
   options: LoadEntOptions<TEnt, TViewer>,
   ...ids: ID[]
 ): Promise<Map<ID, TEnt>> {
-  if (!ids.length) {
-    return new Map();
+  const byID = new Map<ID, TEnt>();
+  for (const ent of await loadEntsList(viewer, options, ...ids)) {
+    byID.set(ent.id, ent);
   }
-
-  // result
-  let m: Map<ID, TEnt> = new Map();
-
-  const ret = await getEntLoader(viewer, options).loadMany(ids);
-  for (const r of ret) {
-    if (rowIsError(r)) {
-      throw r;
-    }
-    if (r instanceof ErrorWrapper) {
-      continue;
-    }
-
-    m.set(r.id, r);
-  }
-
-  return m;
+  return byID;
 }
 
-// calls loadEnts and returns the results sorted in the order they were passed in
-// useful for EntQuery and other paths where the order matters
+// The loader already associates results with input positions. A stored ID
+// can differ from the requested key under PostgreSQL equality (e.g. citext).
 export async function loadEntsList<
   TEnt extends Ent<TViewer>,
   TViewer extends Viewer,
@@ -497,14 +482,18 @@ export async function loadEntsList<
   options: LoadEntOptions<TEnt, TViewer>,
   ...ids: ID[]
 ): Promise<TEnt[]> {
-  const m = await loadEnts(viewer, options, ...ids);
+  if (!ids.length) {
+    return [];
+  }
   const result: TEnt[] = [];
-  ids.forEach((id) => {
-    let ent = m.get(id);
-    if (ent) {
-      result.push(ent);
+  for (const row of await getEntLoader(viewer, options).loadMany(ids)) {
+    if (rowIsError(row)) {
+      throw row;
     }
-  });
+    if (!(row instanceof ErrorWrapper)) {
+      result.push(row);
+    }
+  }
   return result;
 }
 

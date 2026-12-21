@@ -35,8 +35,4 @@ export * from "./workspace/query/workspace_to_members_query";
 export * from "./workspace/query/workspace_to_note_chunks_query";
 export * from "./workspace/query/workspace_to_notes_query";
 export * from "./workspace/query/workspace_to_tags_query";
-import { setGlobalSchema } from "@snowtop/ent";
 import "../global_augment";
-import globalSchema from "../schema/__global__schema";
-
-setGlobalSchema(globalSchema);

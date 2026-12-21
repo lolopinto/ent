@@ -817,6 +817,47 @@ export function Eq<T extends Data, K = keyof T>(
   });
 }
 
+// Extension operators can live outside the application's search_path.
+// PostgreSQL infers the bound value's type from the column on the left.
+function extensionEqualityOperator(extension: string) {
+  const schema = DB.getExtensionSchema(extension);
+  if (!schema || schema.includes("\0")) {
+    throw new Error(
+      `Configure ${extension}.installSchema in ent.config.ts and call loadConfig before building extension comparisons`,
+    );
+  }
+  return `OPERATOR("${schema.replace(/"/g, '""')}".=)`;
+}
+
+export function ExtensionEq<T extends Data, K = keyof T>(
+  col: K,
+  value: any,
+  extension: string,
+  overrideAlias?: string | null,
+): Clause<T, K> {
+  return new simpleClause(col, value, extensionEqualityOperator(extension), {
+    handleNull: new isNullClause(col, overrideAlias),
+    overrideAlias,
+  });
+}
+
+export function ExtensionNotEq<T extends Data, K = keyof T>(
+  col: K,
+  value: any,
+  extension: string,
+  overrideAlias?: string | null,
+): Clause<T, K> {
+  // Some types, including PostGIS geography, only provide equality.
+  const eq = ExtensionEq<T, K>(col, value, extension, overrideAlias);
+  return {
+    clause: (idx, alias) => `NOT (${eq.clause(idx, alias)})`,
+    columns: () => eq.columns(),
+    values: () => eq.values(),
+    logValues: () => eq.logValues(),
+    instanceKey: () => `NOT (${eq.instanceKey()})`,
+  };
+}
+
 export function StartsWith<T extends Data, K = keyof T>(
   col: K,
   value: string,

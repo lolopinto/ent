@@ -1,3 +1,4 @@
+import type { EntConfig } from "../config";
 import { PACKAGE } from "../core/const";
 import {
   Pattern,
@@ -524,6 +525,7 @@ interface Result {
   schemas: schemasDict;
   patterns: patternsDict;
   globalSchema?: ProcessedGlobalSchema;
+  sharedRevisions?: EntConfig["sharedRevisions"];
 }
 
 declare type PotentialSchemas = {
@@ -570,13 +572,26 @@ class ProcessPatterns {
 export async function parseSchema(
   potentialSchemas: PotentialSchemas,
   globalSchema?: GlobalSchema,
+  config?: EntConfig,
 ): Promise<Result> {
   const schemas: schemasDict = {};
   const processPatterns = new ProcessPatterns();
   let parsedGlobalSchema: ProcessedGlobalSchema | undefined;
 
+  if (globalSchema && "dbExtensions" in globalSchema) {
+    throw new Error(
+      "Move GlobalSchema.dbExtensions to extensions in ent.config.ts and pass the config to loadConfig().",
+    );
+  }
+  if (globalSchema || config?.extensions?.length) {
+    parsedGlobalSchema = await parseGlobalSchema(globalSchema ?? {});
+    if (config?.extensions?.length) {
+      // Keep the existing schema wire format for Go and auto_schema. Config
+      // alone must not generate an import of a nonexistent global schema.
+      parsedGlobalSchema.dbExtensions = config.extensions;
+    }
+  }
   if (globalSchema) {
-    parsedGlobalSchema = await parseGlobalSchema(globalSchema);
     // set this so that we can use it, if we're trying to process server default or anything
     // that ends up parsing,validating and formatting fields
     setGlobalSchema(globalSchema);
@@ -664,6 +679,7 @@ export async function parseSchema(
     schemas,
     patterns: processPatterns.patternsDict,
     globalSchema: parsedGlobalSchema,
+    sharedRevisions: config?.sharedRevisions,
   };
 }
 interface ProcessedGlobalSchema {
@@ -674,32 +690,6 @@ interface ProcessedGlobalSchema {
   transformsEdges?: boolean;
   globalFields?: ProcessedField[];
   dbExtensions?: DBExtension[];
-}
-
-function normalizeProvisionedBy(extension: DBExtension): "ent" | "external" {
-  if (
-    extension.provisionedBy === "ent" ||
-    extension.provisionedBy === "external"
-  ) {
-    return extension.provisionedBy;
-  }
-  if (extension.provisionedBy) {
-    throw new Error(
-      `invalid provisionedBy ${extension.provisionedBy} for db extension ${extension.name}`,
-    );
-  }
-  return "ent";
-}
-
-function processDBExtensions(src: DBExtension[]): DBExtension[] {
-  return src
-    .map((extension) => ({
-      ...extension,
-      provisionedBy: normalizeProvisionedBy(extension),
-      runtimeSchemas: extension.runtimeSchemas || [],
-      dropCascade: extension.dropCascade === true,
-    }))
-    .sort((lhs, rhs) => lhs.name.localeCompare(rhs.name));
 }
 
 async function parseGlobalSchema(
@@ -713,8 +703,7 @@ async function parseGlobalSchema(
       !!s.edgeIndices ||
       s.transformEdgeRead !== undefined ||
       s.transformEdgeWrite !== undefined ||
-      s.fields !== undefined ||
-      !!s.dbExtensions?.length,
+      s.fields !== undefined,
     transformsEdges: !!s.transformEdgeRead || !!s.transformEdgeWrite,
   };
 
@@ -732,10 +721,6 @@ async function parseGlobalSchema(
 
   if (s.fields) {
     ret.globalFields = await processFields(s.fields);
-  }
-
-  if (s.dbExtensions) {
-    ret.dbExtensions = processDBExtensions(s.dbExtensions);
   }
 
   return ret;

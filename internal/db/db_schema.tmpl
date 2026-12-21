@@ -6,7 +6,9 @@ import auto_schema
 from auto_schema.schema_item import FullTextIndex
 
 metadata = sa.MetaData()
-
+{{with .SharedRevisions -}}
+{{ . }}
+{{end}}
 {{with .Tables -}}
   {{- range . }} 
 sa.Table({{- .TableName}}, metadata,

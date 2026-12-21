@@ -11,14 +11,6 @@ const globalSchema: GlobalSchema = {
       where: "time IS NOT NULL",
     },
   ],
-  dbExtensions: [
-    {
-      name: "pg_trgm",
-      provisionedBy: "ent",
-      installSchema: "public",
-      runtimeSchemas: ["public"],
-    },
-  ],
 };
 
 export default globalSchema;

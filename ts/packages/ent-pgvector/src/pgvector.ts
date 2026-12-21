@@ -1,6 +1,7 @@
 import {
   type Clause,
   BaseField,
+  DB,
   type DBExtension,
   DBType,
   type Field,
@@ -18,11 +19,16 @@ export type VectorLike = number[] | Float32Array | Float64Array;
 
 export type VectorMetric = "l2" | "cosine" | "inner_product" | "l1";
 
+export interface VectorSchemaOptions {
+  /** PostgreSQL schema containing the pgvector extension, as a raw identifier. */
+  schema?: string;
+}
+
 export interface VectorFieldOptions extends FieldOptions {
   dimensions: number;
 }
 
-export interface VectorExpressionOptions {
+export interface VectorExpressionOptions extends VectorSchemaOptions {
   metric?: VectorMetric;
   key?: string;
 }
@@ -63,7 +69,6 @@ export interface IVFFlatIndexOptions {
 
 const VECTOR_EXTENSION_NAME = "vector";
 const VECTOR_TYPE_NAME = "vector";
-const DEFAULT_RUNTIME_SCHEMAS = ["public"];
 const DEFAULT_DISTANCE_ALIAS = "distance";
 
 const VECTOR_OPERATORS: Record<VectorMetric, string> = {
@@ -111,8 +116,14 @@ function hashString(value: string): string {
   return (hash >>> 0).toString(16);
 }
 
-function vectorKey(prefix: string, column: string, metric: VectorMetric, vector: string) {
-  return `${prefix}:${column}:${metric}:${vector.length}:${hashString(vector)}`;
+function vectorKey(
+  prefix: string,
+  column: string,
+  metric: VectorMetric,
+  vector: string,
+  schema: string,
+) {
+  return `${schemaPrefix(schema)}${prefix}:${column}:${metric}:${vector.length}:${hashString(vector)}`;
 }
 
 function validatePositiveInteger(value: number, name: string) {
@@ -180,8 +191,61 @@ export function parseVectorLiteral(value: string | null | undefined): number[] |
   });
 }
 
-function getOperator(metric?: VectorMetric): string {
-  return VECTOR_OPERATORS[normalizeMetric(metric)];
+function vectorSchema(explicit?: string): string {
+  // Older peer releases only expose explicitly configured installations.
+  const db = DB.instance?.db;
+  const schema = explicit ??
+    ("getExtensionSchema" in DB && typeof DB.getExtensionSchema === "function"
+      ? DB.getExtensionSchema(VECTOR_EXTENSION_NAME)
+      : db?.extensions?.find((ext) => ext.name === VECTOR_EXTENSION_NAME)?.installSchema);
+  if (schema === undefined) {
+    throw new Error("Configure vector.installSchema in ent.config.ts and call loadConfig before building vector queries, or pass schema explicitly");
+  }
+  return schema;
+}
+
+function schemaPrefix(schema: string): string {
+  if (schema === "" || schema.includes("\0")) {
+    throw new Error(
+      "pgvector schema must be a non-empty PostgreSQL identifier",
+    );
+  }
+  return `"${schema.replace(/"/g, '""')}".`;
+}
+
+// A database may have pgvector installed outside every application search path.
+// Resolve once per DB instance so replacing the pool cannot reuse another DB's schema.
+const vectorSchemas = new WeakMap<DB, string>();
+
+export async function getVectorSchema(db = DB.getInstance()): Promise<string> {
+  const cached = vectorSchemas.get(db);
+  if (cached) {
+    return cached;
+  }
+  const { rows } = await db.getPool().query(
+    `SELECT ns.nspname AS schema
+       FROM pg_catalog.pg_extension AS ext
+       JOIN pg_catalog.pg_namespace AS ns ON ns.oid = ext.extnamespace
+      WHERE ext.extname = 'vector'`,
+  );
+  const schema = rows[0]?.schema;
+  if (!schema) {
+    throw new Error("pgvector extension is not installed");
+  }
+  vectorSchemas.set(db, schema);
+  return schema;
+}
+
+function distanceSQL(
+  column: string,
+  metric: VectorMetric,
+  idx: number,
+  schema: string,
+): string {
+  const prefix = schemaPrefix(schema);
+  const operator = VECTOR_OPERATORS[metric];
+  const op = `OPERATOR(${prefix}${operator})`;
+  return `${column} ${op} $${idx}::${prefix}vector`;
 }
 
 export function getVectorOperatorClass(metric?: VectorMetric): string {
@@ -195,10 +259,12 @@ function buildDistanceExpression(
 ): QueryExpression {
   const metric = normalizeMetric(options?.metric);
   const serialized = serializeVector(vector);
+  const schema = vectorSchema(options?.schema);
   return ParameterizedExpression(
-    options?.key ?? vectorKey("distance", column, metric, serialized),
+    options?.key ??
+      vectorKey("distance", column, metric, serialized, schema),
     (idx, alias) =>
-      `${renderColumn(column, alias)} ${getOperator(metric)} $${idx}::vector`,
+      distanceSQL(renderColumn(column, alias), metric, idx, schema),
     [serialized],
   );
 }
@@ -209,10 +275,11 @@ class WithinDistanceClause implements Clause {
     private vector: string,
     private maxDistance: number,
     private metric: Exclude<VectorMetric, "inner_product">,
+    private schema: string,
   ) {}
 
   clause(idx: number, alias?: string): string {
-    return `${renderColumn(this.column, alias)} ${getOperator(this.metric)} $${idx}::vector < $${idx + 1}`;
+    return `${distanceSQL(renderColumn(this.column, alias), this.metric, idx, this.schema)} < $${idx + 1}`;
   }
 
   columns(): never[] {
@@ -228,7 +295,7 @@ class WithinDistanceClause implements Clause {
   }
 
   instanceKey(): string {
-    return `${vectorKey("within", this.column, this.metric, this.vector)}:<${this.maxDistance}`;
+    return `${vectorKey("within", this.column, this.metric, this.vector, this.schema)}:<${this.maxDistance}`;
   }
 }
 
@@ -272,11 +339,13 @@ export function VectorType(options: VectorFieldOptions): VectorField {
 export function PgVectorExtension(
   extension: Omit<DBExtension, "name"> = {},
 ): DBExtension {
+  if ("runtimeSchemas" in extension) {
+    throw new Error("Remove runtimeSchemas from PgVectorExtension. Use installSchema.");
+  }
   return {
     name: VECTOR_EXTENSION_NAME,
     provisionedBy:
       extension.provisionedBy ?? (extension.managed === false ? "external" : "ent"),
-    runtimeSchemas: extension.runtimeSchemas ?? DEFAULT_RUNTIME_SCHEMAS,
     dropCascade: extension.dropCascade === true,
     ...extension,
   };
@@ -326,11 +395,12 @@ export function maxInnerProduct(
   options?: Omit<VectorExpressionOptions, "metric">,
 ): QueryExpression {
   const serialized = serializeVector(vector);
+  const schema = vectorSchema(options?.schema);
   return ParameterizedExpression(
     options?.key ??
-      `${vectorKey("max_inner_product", column, "inner_product", serialized)}:* -1`,
+      `${vectorKey("max_inner_product", column, "inner_product", serialized, schema)}:* -1`,
     (idx, alias) =>
-      `(${renderColumn(column, alias)} ${getOperator("inner_product")} $${idx}::vector) * -1`,
+      `(${distanceSQL(renderColumn(column, alias), "inner_product", idx, schema)}) * -1`,
     [serialized],
   );
 }
@@ -341,20 +411,25 @@ export function cosineSimilarity(
   options?: Omit<VectorExpressionOptions, "metric">,
 ): QueryExpression {
   const serialized = serializeVector(vector);
+  const schema = vectorSchema(options?.schema);
   return ParameterizedExpression(
     options?.key ??
-      `${vectorKey("cosine_similarity", column, "cosine", serialized)}:1-`,
+      `${vectorKey("cosine_similarity", column, "cosine", serialized, schema)}:1-`,
     (idx, alias) =>
-      `1 - (${renderColumn(column, alias)} ${getOperator("cosine")} $${idx}::vector)`,
+      `1 - (${distanceSQL(renderColumn(column, alias), "cosine", idx, schema)})`,
     [serialized],
   );
 }
+
+type DistanceMetric = Exclude<VectorMetric, "inner_product">;
 
 export function withinDistance(
   column: string,
   vector: VectorLike,
   maxDistance: number,
-  metric: Exclude<VectorMetric, "inner_product"> = "l2",
+  options:
+    | DistanceMetric
+    | (VectorSchemaOptions & { metric?: DistanceMetric }) = "l2",
 ): Clause {
   if (!Number.isFinite(maxDistance)) {
     throw new Error("maxDistance must be a finite number");
@@ -363,7 +438,8 @@ export function withinDistance(
     column,
     serializeVector(vector),
     maxDistance,
-    metric,
+    typeof options === "string" ? options : options.metric ?? "l2",
+    vectorSchema(typeof options === "string" ? undefined : options.schema),
   );
 }
 
@@ -464,7 +540,6 @@ export function IVFFlatIndex(options: IVFFlatIndexOptions): Index {
 
 export const pgvectorRuntimeHandler = {
   name: VECTOR_EXTENSION_NAME,
-  runtimeSchemas: DEFAULT_RUNTIME_SCHEMAS,
   types: [
     {
       name: VECTOR_TYPE_NAME,

@@ -18,7 +18,7 @@ var downgradeInfo downgradeArgs
 var downgradeCmd = &cobra.Command{
 	Use:   "downgrade",
 	Short: "downgrade db",
-	Long: `This downgrades the database to the specified version. It also deletes the generated schema files. 
+	Long: `This downgrades the database to the specified version. Dev schemas and projects with sharedRevisions retain revision files.
 	
 To keep the generated schema files, pass the --keep_schema_files argument.
 

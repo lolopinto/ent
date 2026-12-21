@@ -1,7 +1,11 @@
 import fs from "fs";
 import os from "os";
 import path from "path";
-import { isDevSchemaEnabled, resolveDevSchema } from "./dev_schema";
+import {
+  devSchemaSearchPath,
+  isDevSchemaEnabled,
+  resolveDevSchema,
+} from "./dev_schema";
 
 function writeHead(gitDir: string, head: string) {
   fs.mkdirSync(gitDir, { recursive: true });
@@ -133,6 +137,30 @@ describe("dev schema resolution", () => {
     process.chdir(originalCwd);
   });
 
+  test("nested state belongs to the application, Git identifies the branch", () => {
+    const repo = makeWorktreeRepo("feature");
+    const app = path.join(repo, "backend");
+    const subdir = path.join(app, "dist", "jobs");
+    fs.mkdirSync(subdir, { recursive: true });
+    fs.writeFileSync(path.join(app, "package.json"), "{}");
+    writeState(repo, { schemaName: "another_app" });
+    process.env.NODE_ENV = "development";
+    delete process.env.ENT_DEV_SCHEMA_ENABLED;
+    try {
+      process.chdir(subdir);
+      expect(resolveDevSchema()).toEqual({ enabled: false });
+      writeState(app, { schemaName: "feature", branchName: "feature" });
+      expect(resolveDevSchema().schemaName).toBe("feature");
+      process.chdir(app);
+      expect(resolveDevSchema().schemaName).toBe("feature");
+      writeState(app, { schemaName: "stale", branchName: "other" });
+      expect(() => resolveDevSchema()).toThrow(/current branch is "feature"/);
+    } finally {
+      process.chdir(originalCwd);
+      fs.rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
   test("sanitizes explicit schemaName", () => {
     const repo = makeRepo("main");
     process.chdir(repo);
@@ -230,5 +258,21 @@ describe("dev schema resolution", () => {
     const res = resolveDevSchema({ enabled: true });
     expect(res.branchName).toBe("feature/worktree");
     expect(res.schemaName).toMatch(/^ent_dev_feature_worktree_[0-9a-f]{8}$/);
+  });
+});
+
+test("reserves public for database migrations", () => {
+  expect(() =>
+    resolveDevSchema({ enabled: true, schemaName: "PUBLIC" }),
+  ).toThrow("different from public");
+});
+
+describe("application search path", () => {
+  test("only explicit public fallback extends the dev search path", () => {
+    const dev = { enabled: true, schemaName: "branch" };
+    expect(devSchemaSearchPath(dev)).toBe("branch");
+    expect(devSchemaSearchPath({ ...dev, includePublic: true })).toBe("branch,public");
+    expect(devSchemaSearchPath({ enabled: false })).toBeUndefined();
+    expect(() => devSchemaSearchPath({ enabled: true })).toThrow("resolved schema name");
   });
 });

@@ -1,6 +1,8 @@
-import { types as pgTypes, type Pool } from "pg";
+import { defineConfig } from "../config";
+import DB from "./db";
+import { loadConfig } from "./config";
+import { types as pgTypes, Pool } from "pg";
 import {
-  buildExtensionSearchPath,
   clearExtensionRuntimes,
   initializeExtensions,
   registerExtensionRuntime,
@@ -21,81 +23,84 @@ describe("extension config resolution", () => {
         {
           name: "postgis",
           provisionedBy: "external",
-          runtimeSchemas: ["public"],
         },
       ]),
     ).toEqual([
       {
         name: "postgis",
         provisionedBy: "external",
-        runtimeSchemas: ["public"],
         dropCascade: false,
       },
       {
         name: "vector",
         provisionedBy: "ent",
-        runtimeSchemas: [],
         dropCascade: false,
       },
     ]);
   });
+
+  test("rejects runtimeSchemas extension path configuration", () => {
+    const legacy = { name: "example", runtimeSchemas: ["addons"] };
+    expect(() => resolveExtensions([legacy])).toThrow("runtimeSchemas");
+  });
 });
 
-describe("extension search path", () => {
+describe("shared extension config", () => {
   afterEach(() => {
-    clearExtensionRuntimes();
+    loadConfig({ extensions: [] });
   });
 
-  test("combines dev schema, configured schemas, and registered defaults", () => {
-    registerExtensionRuntime({
-      name: "postgis",
-      runtimeSchemas: ["public"],
+  test("resolves SQL before connecting without reading runtime files", () => {
+    const config = defineConfig({
+      extensions: [{ name: "vector", installSchema: 'Shared "Types"' }],
     });
-
-    expect(
-      buildExtensionSearchPath(
-        {
-          enabled: true,
-          schemaName: "ent_dev_feature",
-          includePublic: true,
-        },
-        [
-          {
-            name: "vector",
-            runtimeSchemas: ["extensions"],
-          },
-        ],
-      ),
-    ).toBe("ent_dev_feature,extensions,public");
+    expect(DB.getExtensionSchema("vector")).toBeUndefined();
+    loadConfig(config);
+    expect(DB.getExtensionSchema("vector")).toBe('Shared "Types"');
+    expect(DB.getExtensionSchema("missing")).toBeUndefined();
+    expect(DB.instance).toBeUndefined();
+    loadConfig({ extensions: [] });
+    expect(DB.getExtensionSchema("vector")).toBeUndefined();
   });
 
-  test("returns undefined when nothing contributes to search path", () => {
-    expect(
-      buildExtensionSearchPath(
-        {
-          enabled: false,
-        },
-        [],
-      ),
-    ).toBeUndefined();
+  test("a lazy connection validates the same declarations used by early queries", async () => {
+    const previousURL = process.env.DB_CONNECTION_STRING;
+    const query = jest.spyOn(Pool.prototype, "query").mockImplementation(
+      (async () => ({ rows: [] })) as any,
+    );
+    try {
+      process.env.DB_CONNECTION_STRING = "postgres://localhost/extension_test";
+      loadConfig(defineConfig({
+        extensions: [{ name: "vector", installSchema: "shared" }],
+      }));
+      expect(DB.getExtensionSchema("vector")).toBe("shared");
+      expect(query).not.toHaveBeenCalled();
+      const db = DB.getInstance();
+      expect(DB.getExtensionSchema("vector")).toBe("shared");
+      await expect(db.getPool().query("SELECT 1")).rejects.toThrow(
+        'required db extension "vector" is not installed',
+      );
+      expect(query).toHaveBeenCalledTimes(1);
+    } finally {
+      await DB.instance?.endPool();
+      Reflect.deleteProperty(DB, "instance");
+      Reflect.deleteProperty(DB, "dialect");
+      query.mockRestore();
+      if (previousURL === undefined) {
+        delete process.env.DB_CONNECTION_STRING;
+      } else {
+        process.env.DB_CONNECTION_STRING = previousURL;
+      }
+    }
   });
 
-  test("registered defaults participate without runtime config", () => {
-    registerExtensionRuntime({
-      name: "postgis",
-      runtimeSchemas: ["public"],
-    });
-
-    expect(
-      buildExtensionSearchPath(
-        {
-          enabled: true,
-          schemaName: "ent_dev_feature",
-          includePublic: false,
-        },
-        [],
-      ),
-    ).toBe("ent_dev_feature,public");
+  test.each([
+    null, {}, { codegen: {}, extensions: [] }, { extensions: [null] },
+    { extensions: [{ name: "vector", installSchema: "" }] },
+    { extensions: [{ name: "vector" }, { name: "VECTOR" }] },
+    { extensions: [{ name: "example", runtimeSchemas: ["addons"] }] },
+  ])("rejects invalid declarations %j", (config) => {
+    expect(() => defineConfig(config as any)).toThrow();
   });
 });
 
@@ -121,7 +126,6 @@ describe("extension initialization", () => {
 
     registerExtensionRuntime({
       name: "postgis",
-      runtimeSchemas: ["public"],
       validate,
       types: [
         {
@@ -136,7 +140,6 @@ describe("extension initialization", () => {
     });
     registerExtensionRuntime({
       name: "vector",
-      runtimeSchemas: ["public"],
       types: [
         {
           name: "vector",
@@ -175,7 +178,6 @@ describe("extension initialization", () => {
       {
         name: "postgis",
         version: "3.4.0",
-        runtimeSchemas: ["public"],
       },
       {
         name: "vector",
@@ -185,13 +187,13 @@ describe("extension initialization", () => {
 
     expect(pool.query).toHaveBeenNthCalledWith(
       1,
-      expect.stringContaining("FROM pg_extension"),
+      expect.stringContaining("FROM pg_catalog.pg_extension"),
       [["postgis", "vector"]],
     );
     expect(pool.query).toHaveBeenNthCalledWith(
       2,
-      expect.stringContaining("FROM pg_type"),
-      [["geometry", "geography", "vector"]],
+      expect.stringContaining("FROM pg_catalog.pg_type"),
+      [["geometry", "geography", "vector"], ["postgis", "postgis", "vector"]],
     );
     expect(validate).toHaveBeenCalledWith(
       {
@@ -203,7 +205,6 @@ describe("extension initialization", () => {
         name: "postgis",
         provisionedBy: "ent",
         version: "3.4.0",
-        runtimeSchemas: ["public"],
         dropCascade: false,
       },
     );
