@@ -1,0 +1,59 @@
+name: PostgreSQL integration
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  extensions:
+    runs-on: ubuntu-latest
+    services:
+      pgvector:
+        image: pgvector/pgvector:pg16@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30
+        env:
+          POSTGRES_PASSWORD: postgres
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+        ports:
+          - 54330:5432
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.24.0'
+          cache: npm
+          cache-dependency-path: |
+            ts/package-lock.json
+            ts/packages/ent-postgis/package-lock.json
+            ts/packages/ent-pgvector/package-lock.json
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14.9'
+          cache: pip
+          cache-dependency-path: python/auto_schema/pyproject.toml
+
+      - name: Test PostGIS and pgvector packages
+        run: |
+          npm ci --prefix ts
+          for package in ent-postgis ent-pgvector; do
+            npm ci --prefix "ts/packages/$package"
+            npm test --prefix "ts/packages/$package" -- --runInBand
+          done
+
+      - name: Test pgvector type and index comparisons
+        working-directory: python/auto_schema
+        env:
+          DB_CONNECTION_STRING: postgresql://postgres:postgres@localhost:54330/postgres
+        run: |
+          python -m pip install pytest==9.0.3 .
+          python -m pytest -q tests/dev_schema_test.py -k pgvector_type_and_index_comparison

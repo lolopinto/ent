@@ -14,6 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       go: ${{ steps.paths.outputs.go }}
+      postgres: ${{ steps.paths.outputs.postgres }}
       node: ${{ steps.paths.outputs.node }}
       python: ${{ steps.paths.outputs.python }}
       docs: ${{ steps.paths.outputs.docs }}
@@ -42,9 +43,12 @@ jobs:
             fi
           }
           check_paths go ent internal tsent go.mod go.sum testdata/codegen_matrix \
-            python/auto_schema/auto_schema python/auto_schema/tests/dev_schema_test.py \
-            ts/packages/ent-pgvector ts/packages/ent-postgis \
             ts/src ts/swc-tools ts/package.json ts/package-lock.json .github/workflows/go_ci.yml
+          check_paths postgres .github/workflows/postgres_integration.yml \
+            ts/src ts/tsconfig.json ts/package.json ts/package-lock.json \
+            ts/packages/ent-pgvector ts/packages/ent-postgis \
+            python/auto_schema/auto_schema python/auto_schema/pyproject.toml python/auto_schema/MANIFEST.in \
+            python/auto_schema/tests/conftest.py python/auto_schema/tests/dev_schema_test.py
           check_paths node ts testdata/flower.jpg .github/workflows/node.js.yml
           check_paths python python .github/workflows/python_ci.yml
           check_paths docs docs .github/workflows/docs_build.yml
@@ -54,6 +58,11 @@ jobs:
     needs: changes
     if: needs.changes.outputs.go == 'true'
     uses: ./.github/workflows/go_ci.yml
+
+  postgres:
+    needs: changes
+    if: needs.changes.outputs.postgres == 'true'
+    uses: ./.github/workflows/postgres_integration.yml
 
   node:
     needs: changes
@@ -147,7 +156,7 @@ jobs:
     # CodeQL job success covers analysis and upload. GitHub's code scanning
     # rule on main must enforce the separate alert results.
     if: always()
-    needs: [changes, go, node, python, docs, docker, codeql]
+    needs: [changes, go, postgres, node, python, docs, docker, codeql]
     runs-on: ubuntu-latest
     permissions: {}
     steps:
@@ -158,7 +167,7 @@ jobs:
           jq -e '
             . as $jobs |
             .changes.result == "success" and .codeql.result == "success" and
-            all("go", "node", "python", "docs", "docker";
+            all("go", "postgres", "node", "python", "docs", "docker";
               . as $job |
               ($jobs.changes.outputs[$job] == "true" and $jobs[$job].result == "success") or
               ($jobs.changes.outputs[$job] == "false" and $jobs[$job].result == "skipped")

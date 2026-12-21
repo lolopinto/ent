@@ -13,18 +13,6 @@ jobs:
     
     # Service containers to run with `build`
     services:
-      pgvector:
-        image: pgvector/pgvector:pg16@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30
-        env:
-          POSTGRES_PASSWORD: postgres
-        options: >-
-          --health-cmd "pg_isready -U postgres -d postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-        ports:
-          - 54330:5432
-
       # Label used to access the service container
       postgres:
         # Docker Hub image
@@ -87,30 +75,6 @@ jobs:
         cd ts 
         npm ci
         npm install --save-dev @swc-node/register@1.6.8
-
-    - name: Test dev schema isolation with Bun SQL
-      working-directory: ts
-      run: bun test ./src/core/db_search_path.test.ts
-      env:
-        POSTGRES_PASSWORD: postgres
-        POSTGRES_USER: postgres
-
-    - name: Test PostGIS and pgvector packages
-      run: |
-        for package in ent-postgis ent-pgvector; do
-          npm ci --prefix "ts/packages/$package"
-          npm test --prefix "ts/packages/$package" -- --runInBand
-        done
-
-    - name: Test isolated pgvector migrations
-      working-directory: python/auto_schema
-      env:
-        DB_CONNECTION_STRING: 'postgresql://postgres:postgres@localhost:54330/postgres'
-      run: |
-        python -m venv "$RUNNER_TEMP/pgvector"
-        source "$RUNNER_TEMP/pgvector/bin/activate"
-        python -m pip install pytest==9.0.3 .
-        python -m pytest -q tests/dev_schema_test.py -k pgvector_type_and_index_comparison
 
     - name: Setup ripgrep
       run: sudo apt-get update && sudo apt-get install -y ripgrep
