@@ -32,8 +32,7 @@ export default function Login({ visible, environment }) {
         password: password,
       },
       (response, errors) => {
-        if (errors) {
-          console.error(errors);
+        if (errors || !response?.authUser) {
           setShowError(true);
           return;
         }
@@ -42,6 +41,7 @@ export default function Login({ visible, environment }) {
         // redirect home after successful login.
         router.push("/home");
       },
+      () => setShowError(true),
     );
   }
 

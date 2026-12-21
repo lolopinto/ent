@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
-export const LOGGED_IN_CREDS = "logged_in_creds";
+// The previous session format used tokens without a user or guest kind.
+const LOGGED_IN_CREDS = "rsvp_session_v2";
 
 interface Viewer {
   guest: {
@@ -18,7 +19,7 @@ interface LoggedinCreds {
   viewer: Viewer;
 }
 
-function getStoredCreds(): LoggedinCreds | null {
+export function getStoredCreds(): LoggedinCreds | null {
   if (typeof window === "undefined") {
     return null;
   }
@@ -33,6 +34,46 @@ function getStoredCreds(): LoggedinCreds | null {
   } catch {
     return null;
   }
+}
+
+// Organizer queries select user and the RSVP query selects guest.
+// A missing field says nothing about the session. An explicit null does.
+export function reconcileViewer(
+  session: LoggedinCreds,
+  viewer: Partial<Viewer> | null | undefined,
+) {
+  const kind = session.viewer.user ? "user" : "guest";
+  const anonymous = viewer === null || viewer?.[kind] === null;
+  if (!anonymous) {
+    return;
+  }
+  // A delayed response must not log out a newer session.
+  if (getStoredCreds()?.token !== session.token) {
+    return;
+  }
+  window.localStorage.removeItem(LOGGED_IN_CREDS);
+  // Discard Relay's cached data along with the invalid credentials.
+  window.location.replace(
+    kind === "user" ? "/login" : window.location.pathname,
+  );
+}
+
+export function parseInvitation(
+  email: string | string[] | undefined,
+  code: string | string[] | undefined,
+) {
+  if (email === undefined && code === undefined) {
+    return null;
+  }
+  if (
+    typeof email !== "string" ||
+    !email.trim() ||
+    typeof code !== "string" ||
+    !code.trim()
+  ) {
+    return "incomplete";
+  }
+  return { emailAddress: email, code };
 }
 
 export function useSession(): [
@@ -57,6 +98,5 @@ export function useSession(): [
     window.localStorage.removeItem(LOGGED_IN_CREDS);
   }, []);
 
-  // TODO really need to verify that this is still valid in some way
   return [creds, setCredsPublicAPI, clearSession];
 }

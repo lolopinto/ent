@@ -99,6 +99,9 @@ test("create guests", async () => {
   expect(code.emailAddress).toBe(guest.emailAddress);
   expect(code.guestId).toBe(guest.id);
   expect(code.sentCode).toBe(false);
+  expect(code.code).toMatch(/^[A-Za-z0-9_-]{43}$/);
+  const otherGuest = new IDViewer(loadedGuests[1].id);
+  expect(await AuthCode.loadFromGuestId(otherGuest, guest.id)).toBeNull();
 });
 
 describe("privacy", () => {

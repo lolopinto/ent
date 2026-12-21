@@ -49,11 +49,13 @@ function renderHome(args: homeArgs) {
 function Events(arg: { props: homeQueryResponse; environment: Environment }) {
   const { props, environment } = arg;
   const [showCreateEvent, setShowCreateEvent] = useState(false);
-  //  console.log(props);
   if (!props) {
     return <>{"Logged in! Loading..."}</>;
   }
 
+  if (!props.viewer?.user) {
+    return <Link href="/login">Sign in to see your events</Link>;
+  }
   const eventsConnection = props.viewer.user.events;
   const edges = eventsConnection.edges;
   if (eventsConnection.rawCount === 0) {

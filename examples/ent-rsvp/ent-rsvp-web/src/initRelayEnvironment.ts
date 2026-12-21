@@ -1,17 +1,15 @@
 import { Environment, Network, RecordSource, Store } from "relay-runtime";
 import { extractFiles } from "extract-files";
+import { getStoredCreds, reconcileViewer } from "./session";
 
 async function fetchQuery(operation, variables) {
   try {
     let headers = {
       Accept: "application/json",
     };
-    if (typeof localStorage !== "undefined") {
-      const creds = localStorage.getItem("logged_in_creds");
-      if (creds) {
-        const credsObj = JSON.parse(creds);
-        headers["Authorization"] = `Bearer ${credsObj.token}`;
-      }
+    const creds = getStoredCreds();
+    if (creds) {
+      headers["Authorization"] = `Bearer ${creds.token}`;
     }
 
     const fetchOptions: RequestInit = {
@@ -61,7 +59,11 @@ async function fetchQuery(operation, variables) {
       process.env.NEXT_PUBLIC_RELAY_ENDPOINT,
       fetchOptions,
     );
-    return response.json();
+    const result = await response.json();
+    if (creds && !result.errors?.length) {
+      reconcileViewer(creds, result.data?.viewer);
+    }
+    return result;
   } catch (err) {
     console.log("errrrrorrrrr");
     console.error(err);

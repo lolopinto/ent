@@ -1,4 +1,4 @@
-import { Fragment, useState, useEffect } from "react";
+import { Fragment, useState, useEffect, useMemo } from "react";
 import Layout from "../../../src/components/layout";
 import { useRouter } from "next/router";
 import createEnvironment from "../../../src/initRelayEnvironment";
@@ -23,69 +23,86 @@ import guestEdit from "../../../src/mutations/guestEdit";
 import eventActivityRsvp from "../../../src/mutations/eventActivityRsvpStatusEdit";
 import { Button } from "react-bootstrap";
 import Link from "next/link";
-import { useSession } from "../../../src/session";
+import { parseInvitation, useSession } from "../../../src/session";
 
 const environment = createEnvironment();
 
 export default function Rsvp() {
   const router = useRouter();
-  const [eventSlug, setEventSlug] = useState(null);
+  const { eventSlug, email, code } = router.query;
+  const invitation = useMemo(() => parseInvitation(email, code), [email, code]);
   const [showError, setShowError] = useState(false);
-  const [session, setSession, clearSession] = useSession();
+  const [session, setSession] = useSession();
 
   useEffect(() => {
-    if (!session?.viewer.guest || !router.query.email) {
+    if (
+      !router.isReady ||
+      !eventSlug ||
+      !invitation ||
+      invitation === "incomplete"
+    ) {
       return;
     }
-    // wrong email
-    if (session.viewer.guest.emailAddress != router.query.email) {
-      clearSession();
-    }
-  }, [router.query.email, session]);
-
-  useEffect(() => {
-    if (session?.viewer?.guest) {
-      return;
-    }
-    if (!router.query.eventSlug || !router.query.email || !router.query.code) {
-      return;
-    }
-    authGuest(
+    // A new invitation can refer to another event even for the same email.
+    setShowError(false);
+    const login = authGuest(
       environment,
-      {
-        code: router.query.code as string,
-        emailAddress: router.query.email as string,
-      },
+      invitation,
       (response, errors) => {
-        if (errors) {
-          console.error(errors);
+        if (errors || !response?.authGuest) {
           setShowError(true);
           return;
         }
         setSession(response.authGuest.token, response.authGuest.viewer);
+        // Drop the credentials from history and load the new guest in a fresh Relay store.
+        window.location.replace(window.location.pathname);
       },
+      () => setShowError(true),
     );
-  }, [router.query.eventSlug, router.query.email, router.query.code, session]);
+    return () => login.dispose();
+  }, [router.isReady, eventSlug, invitation, setSession]);
 
-  useEffect(() => {
-    setEventSlug(router.query.eventSlug);
-  }, [router.query.eventSlug]);
+  // Never fall back to an existing guest while processing an invitation.
+  if (!router.isReady || typeof eventSlug !== "string") {
+    return null;
+  }
+  if (invitation) {
+    return (
+      <Layout allowLoggedout>
+        {invitation === "incomplete" || showError ? (
+          <Alert variant="danger">
+            This invitation is incomplete, invalid, or expired. Open the full
+            link from your invitation or ask the organizer for a new one.
+          </Alert>
+        ) : (
+          <p>Checking your invitation…</p>
+        )}
+      </Layout>
+    );
+  }
 
   return (
-    <Layout allowGuest={true}>
-      <Alert show={showError} variant="danger">
-        There was an error logging in
-      </Alert>
-      {eventSlug && session?.viewer?.guest ? (
+    <Layout allowLoggedout>
+      {session?.viewer?.guest ? (
         <QueryRenderer<rsvpQueryOp>
           environment={environment}
           query={query}
           variables={{ slug: eventSlug }}
-          render={renderRsvpPage}></QueryRenderer>
+          render={renderRsvpPage}
+        />
       ) : (
-        ""
+        <GuestSignIn />
       )}
     </Layout>
+  );
+}
+
+function GuestSignIn() {
+  return (
+    <Alert variant="info">
+      Open your invitation link to sign in again. If it has expired, ask the
+      organizer for a new link.
+    </Alert>
   );
 }
 
@@ -106,10 +123,16 @@ function renderRsvpPage(args: homeArgs) {
     return null;
   }
 
+  if (!props.viewer?.guest) {
+    return <GuestSignIn />;
+  }
+  if (!props.event || !props.viewer.guest.guestGroup) {
+    return <Alert variant="danger">This event is unavailable.</Alert>;
+  }
   const eventID = props.event.id;
   if (
     !props.viewer.guest.guestGroup.invitedActivities.nodes.every(
-      (node) => node.event.id === eventID,
+      (node) => node.event?.id === eventID,
     )
   ) {
     console.error("invalid event. sadness");
