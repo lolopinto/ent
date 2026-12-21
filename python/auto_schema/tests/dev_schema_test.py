@@ -1,3 +1,7 @@
+import os
+import py_compile
+import subprocess
+import sys
 import uuid
 from pathlib import Path
 from textwrap import indent
@@ -524,8 +528,7 @@ op.add_column("items", sa.Column("values", postgresql.ARRAY(postgresql.{type_nam
         owner = new_test_runner(empty_metadata)
         write_revision(owner, "123abcdef789", None, 'op.execute("CREATE TABLE public.shared_records (id int)")', "pass")
         write_revision(owner, "234abcdef789", "123abcdef789", 'op.execute("CREATE TABLE items (id int)")', "pass")
-        manifest = Path(owner.get_schema_path()) / "database_revisions.json"
-        manifest.write_text('{"revisions":["123abcdef789"]}')
+        empty_metadata.info["shared_revisions"] = {"ids": ["123abcdef789"]}
         conn = owner.get_connection()
         conn.exec_driver_sql("CREATE TABLE public.alembic_version (version_num varchar(32) PRIMARY KEY)")
         conn.execute(sa.text("INSERT INTO public.alembic_version VALUES (:head)"), {"head": head})
@@ -535,7 +538,7 @@ op.add_column("items", sa.Column("values", postgresql.ARRAY(postgresql.{type_nam
         assert conn.exec_driver_sql("SELECT to_regclass('feature.items')").scalar() is None
         assert conn.exec_driver_sql("SELECT to_regclass('feature.alembic_version')").scalar() is None
 
-    def test_branch_cannot_rewrite_history_without_manifest(self, new_test_runner, empty_metadata):
+    def test_branch_cannot_rewrite_history_without_shared_revisions(self, new_test_runner, empty_metadata):
         owner = new_test_runner(empty_metadata)
         write_revision(owner, "first", None, 'op.execute("CREATE TABLE items (id int)")', 'op.drop_table("items")')
         write_revision(owner, "last", "first", 'op.execute("CREATE TABLE orders (id int)")', 'op.drop_table("orders")')
@@ -620,6 +623,62 @@ op.add_column("items", sa.Column("values", postgresql.ARRAY(postgresql.{type_nam
         assert len(owner.cmd.get_history()) == 3
         assert owner.get_connection().exec_driver_sql("SELECT version_num FROM alembic_version").scalar() == "last"
 
+    def test_standalone_shared_revisions(self, new_test_runner, empty_metadata):
+        owner = new_test_runner(empty_metadata)
+        directory = Path(owner.get_schema_path())
+        write_revision(owner, "first", None, 'op.execute("CREATE TABLE public.directory (id int)")',
+                       'op.execute("DROP TABLE public.directory")')
+        write_revision(owner, "local", "first", 'op.execute("CREATE TABLE items (id int)")',
+                       'op.drop_table("items")')
+        source = directory / "schema.py"
+        source.write_text("import sqlalchemy as sa\ndef get_metadata():\n    return sa.MetaData()\n")
+        command = [sys.executable, "-c", "from auto_schema.cli import main; main()",
+                   "-s", str(directory), "-e", owner.engine.url.render_as_string(hide_password=False)]
+
+        def run(*args, error=None):
+            result = subprocess.run([*command, *args], cwd=Path(__file__).parents[1],
+                                    capture_output=True, text=True)
+            if error:
+                assert result.returncode != 0 and error in result.stderr, result.stderr
+            else:
+                assert result.returncode == 0, result.stderr
+
+        old_config = directory / "database_revisions.json"
+        old_config.write_text('{"revisions":["first"]}')
+        run("--upgrade", "head", error="sharedRevisions")
+        old_config.unlink()
+        run("--upgrade", "head")
+        # Codegen runs its first upgrade with the old schema.py still on disk.
+        run("--db_schema", "feature", "--upgrade", "head", "--codegen_shared_revisions",
+            '{"ids":["first"]}')
+        source.write_text('import sqlalchemy as sa\ndef get_metadata():\n    metadata = sa.MetaData()\n'
+                          '    metadata.info["shared_revisions"] = {"ids":["first"]}\n    return metadata\n')
+        # A same-size regeneration within one timestamp tick can leave a valid
+        # .pyc for different IDs. The CLI must read the generated source.
+        valid = source.read_text()
+        source.write_text(valid.replace("first", "stale"))
+        py_compile.compile(str(source), doraise=True)
+        timestamp = source.stat().st_mtime
+        source.write_text(valid)
+        os.utime(source, (timestamp, timestamp))
+        run("--db_schema", "feature", "--downgrade", "base")
+        run("--db_schema", "feature", "--upgrade", "head")
+        conn = owner.get_connection()
+        assert conn.exec_driver_sql("SELECT to_regclass('public.directory')").scalar() is not None
+        assert conn.exec_driver_sql("SELECT to_regclass('feature.items')").scalar() is not None
+        conn.commit()
+        # Removing the declaration during codegen must also supersede the
+        # previous schema.py. A current branch no longer needs the owner check.
+        source.write_text(valid.replace("first", "stale"))
+        run("--db_schema", "feature", "--upgrade", "head", error="unknown database revisions")
+        run("--db_schema", "feature", "--upgrade", "head", "--codegen_shared_revisions", "null")
+        source.write_text(valid)
+        run("--squash", "all", error="sharedRevisions")
+        run("--downgrade", "base")
+        assert (directory / "versions" / "first.py").exists()
+        assert (directory / "versions" / "local.py").exists()
+        run("--db_schema", "feature", "--upgrade", "head", error="upgrade database schema")
+
     def test_database_revisions_require_canonical_history_and_resources(self, new_test_runner, empty_metadata):
         owner = new_test_runner(empty_metadata)
         write_revision(owner, "shared", None,
@@ -627,12 +686,13 @@ op.add_column("items", sa.Column("values", postgresql.ARRAY(postgresql.{type_nam
                        'op.execute("DROP SCHEMA common CASCADE")')
         write_revision(owner, "local", "shared", 'op.execute("CREATE TABLE orders (id int)")',
                        'op.drop_table("orders")')
-        manifest = Path(owner.get_schema_path()) / "database_revisions.json"
-        manifest.write_text('{"revisions":["sha"]}')
+        empty_metadata.info["shared_revisions"] = {"ids": ["sha"]}
         branch = new_test_runner(empty_metadata, prev_runner=owner, args_override={"db_schema": "feature"})
         with pytest.raises(ValueError, match="unknown database revisions"):
             branch.upgrade()
-        manifest.write_text('{"revisions":["shared"],"requires":{"common":{"directory":["id"]}}}')
+        empty_metadata.info["shared_revisions"] = {
+            "ids": ["shared"], "requires": {"common": {"directory": ["id"]}},
+        }
         with pytest.raises(ValueError, match="upgrade database schema"):
             branch.upgrade()
 

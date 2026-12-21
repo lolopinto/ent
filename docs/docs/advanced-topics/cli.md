@@ -139,7 +139,7 @@ docker-compose -f docker-compose.dev.yml run --rm app tsent downgrade {rev}
 ### downgrade and keep schema files
 
 PostgreSQL dev schemas always retain revision files on downgrade. A project
-with a [database-wide revision manifest](configuration.md#database-wide-revisions)
+with [shared revisions](configuration.md#database-wide-revisions)
 also retains them in the canonical database. Elsewhere, use `--keep_schema_files`
 to roll back the database without deleting the corresponding files.
 
@@ -253,8 +253,8 @@ docker-compose -f docker-compose.dev.yml run --rm app tsent delete_schema Holida
 
 Run this command against a disposable copy of the canonical database with dev
 schemas disabled. A dev schema only sees branch-local changes and cannot
-safely rebuild a shared history. Projects with `database_revisions.json` need a
-reviewed replacement history and manifest.
+safely rebuild a shared history. Projects with `sharedRevisions` in `ent.config.ts` need a
+reviewed replacement history and updated revision IDs.
 
 `tsent squash N` downgrades the last N revisions and generates a replacement.
 Ent preserves managed extension creation from those revisions and leaves

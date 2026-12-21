@@ -244,7 +244,8 @@ database or connection. Keep application table lookup separate from extension SQ
 Declare PostgreSQL extensions once in `src/ent.config.ts`. The TypeScript
 schema reader accepts this file or `ent.config.ts` at the application root.
 Use only one. Keeping it under `src` works with projects that compile that
-directory to `dist`. Projects without extensions can omit the file.
+directory to `dist`. Omit the file if you have neither extensions nor
+[shared revisions](#database-wide-revisions).
 
 ```ts title="src/ent.config.ts"
 import { defineConfig } from "@snowtop/ent/config";
@@ -259,14 +260,14 @@ export default defineConfig({
 });
 ```
 
-Only `extensions` is supported here. Keep codegen, migration and driver
+The file accepts `extensions`, `sharedRevisions` or both. Keep other
 settings in `ent.yml`. The schema reader imports the default export during
 codegen. Keep the module free of database connections, server startup and
 imports of generated entities. A plain default export with the same shape
 also works. See [extension options](/docs/ent-schema/global-schema#database-extensions).
 
-Import that module in each application entry point, including workers and
-test setup. Call `loadConfig` before constructing extension expressions or
+If you declare extensions, import the module in each application entry point,
+including workers and test setup. Call `loadConfig` before constructing extension expressions or
 opening a connection. If other modules construct expressions during import,
 load a startup module first.
 
@@ -409,49 +410,76 @@ elements. A permission error stops comparison.
 
 ### Database-wide revisions
 
-Application tables normally belong to each branch. Some projects also maintain a
-shared directory, audit service or other resource once per database. Give that
-work its own revision. List the complete revision IDs in
-`src/schema/database_revisions.json` beside `schema.py`. This optional file can
-classify existing revisions without editing applied files.
+A shared revision runs once for the whole PostgreSQL database. For example,
+several development branches might use one directory of organizations. If a
+migration explicitly creates `directory.organizations`, each branch would try
+to create the same table and a branch downgrade could drop it.
 
-```json
-{
-  "schema": "public",
-  "revisions": ["71aa83c67212", "98fe130c149d"],
-  "requires": {
-    "directory": {
-      "organizations": ["id", "slug"],
-      "memberships": []
-    }
-  }
-}
+Declare the full IDs of those migrations in `sharedRevisions` in
+`src/ent.config.ts` or the application root’s `ent.config.ts`. You can classify
+existing revisions without editing applied files. Leave ordinary application
+migrations out, including handwritten migrations that run in every branch.
+
+```ts title="src/ent.config.ts"
+import { defineConfig } from "@snowtop/ent/config";
+
+export default defineConfig({
+  sharedRevisions: {
+    ids: ["71aa83c67212", "98fe130c149d"],
+    ownerSchema: "public",
+    requires: {
+      directory: {
+        organizations: ["id", "slug"],
+        memberships: [],
+      },
+    },
+  },
+});
 ```
 
-`schema` names the schema holding the database owner's `alembic_version` and
-defaults to `public`. `requires` is optional. It lists shared tables and columns
-that must exist today. An empty column list checks table existence. Checks do
-not verify data, permissions, indexes or column types.
+- `ids` must contain distinct, complete revision IDs. A branch skips **every
+  operation** in each listed revision, in both directions. Never list a revision
+  that also creates a required branch table. Ent already handles structured
+  extension operations individually, even in mixed revisions.
+- `ownerSchema` identifies the schema holding the database owner's
+  `alembic_version`. It defaults to `public`. The shared tables can live in
+  other schemas.
+- `requires` optionally checks shared tables and columns. An empty list checks
+  table existence. These checks do not verify data, permissions, indexes or
+  column types.
 
-1. With dev schemas disabled, upgrade the canonical database first. Run this
-   history once per database. Keep the owner's history and the project revision
-   files in sync.
-2. Enable the branch and run `tsent upgrade`. Before applying any revision, Ent
-   requires each stored owner head and each manifest entry to match a complete
-   local revision ID. Prefixes and aliases are rejected. Ent then verifies the
-   listed revisions are reachable from those heads and checks required
-   resources, even for an already current branch.
-3. Alembic records the same revision graph in the branch. It skips both directions
-   of listed revisions. A branch rollback cannot undo shared work. With a manifest,
-   downgrade retains revision files and squash requires a reviewed replacement
-   history. Roll back shared changes separately after checking every consumer.
+#### Codegen and standalone migrations
 
-A listed revision skips **all** its operations. Never list a revision that also
-creates required branch tables. Ent handles structured extension operations
-individually in mixed revisions. For other mixed operations, split new work by
-scope or prepare a reviewed baseline. Arbitrary Python, schema-qualified DDL,
-`SET search_path` and raw SQL can still address shared objects. Review those
-operations and restrict the branch role's privileges.
+1. Upgrade the database owner with dev schemas disabled. Use the full migration
+   history. A standalone SQL snapshot alone does not establish the owner’s
+   revision history.
+2. Run `tsent codegen` after changing the declaration. Its initial upgrade uses
+   the current config even if the previous `schema.py` lacks these IDs. Codegen
+   writes the declaration into `metadata.info["shared_revisions"]` in
+   `src/schema/schema.py`. Changing just this declaration creates no migration.
+3. Commit the config and generated schema together. Ship `schema.py` and
+   `versions/` together to migration jobs. Standalone `tsent upgrade`,
+   `tsent downgrade` and `auto_schema` use the last generated metadata. They do
+   not evaluate TypeScript. A project that only declares shared revisions
+   needs no runtime import or change to `loadConfig()`.
+
+Before a branch runs migrations, Ent verifies that every stored owner head is
+an exact local revision ID, every declared ID is in the owner's applied history,
+and required resources exist. These checks run even on a current branch.
+Alembic updates the branch's own version table as it passes each shared revision.
+Branch rollback leaves shared objects alone. With `sharedRevisions`, downgrade
+retains revision files and automatic squash is blocked. Plan a replacement
+history and update the shared IDs together.
+
+For other mixed operations, split new work by scope or prepare a reviewed
+baseline. Arbitrary Python, schema-qualified DDL, `SET search_path` and raw SQL
+can still address shared objects. Review those operations and restrict the
+branch role's privileges.
+
+If you tried the earlier draft with `src/schema/database_revisions.json`, move
+`revisions` to `sharedRevisions.ids`, `schema` to `sharedRevisions.ownerSchema`
+and `requires` to `sharedRevisions.requires`. Remove the JSON file and run
+codegen before using standalone commands.
 
 ### Upgrading existing PostgreSQL projects
 

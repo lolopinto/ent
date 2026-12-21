@@ -3637,3 +3637,12 @@ func TestExtraEdgeColumnUsesResolvedExtension(t *testing.T) {
 	require.Equal(t, `"shared".vector_l2_ops`, idx.ops["feature"])
 	require.Len(t, db.references, 2)
 }
+
+func TestSharedRevisionsTemplateData(t *testing.T) {
+	raw, err := input.ParseSchema([]byte(`{"sharedRevisions":{"ids":["abc","def"],"ownerSchema":"main","requires":{"shared":{"users":["id"],"audit log":[]}}}}`))
+	require.NoError(t, err)
+	db := getSchemaFromInput(t, raw)
+	template, err := db.getSchemaForTemplate(db.cfg)
+	require.NoError(t, err)
+	require.Equal(t, `metadata.info["shared_revisions"] = {"ids":["abc","def"],"ownerSchema":"main","requires":{"shared":{"audit log":[],"users":["id"]}}}`, template.SharedRevisions)
+}
