@@ -41,14 +41,13 @@ export class ImportGuestResolver {
 
     const event = await Event.loadX(context.getViewer(), eventId);
 
-    const actions = await pipeline(
-      upload.createReadStream(),
-      parse({
-        trim: true,
-        skipEmptyLines: true,
-      }),
-      (records) => this.guestActions(context, eventId, records),
-    );
+    const parser = parse({ trim: true, skipEmptyLines: true });
+    const actions = await pipeline(upload.createReadStream(), parser, () => {
+      // Let pipeline destroy the parser on failure. On Node 22, closing the
+      // iterator early can mask a CSV validation error with AbortError.
+      const records = parser.iterator({ destroyOnReturn: false });
+      return this.guestActions(context, eventId, records);
+    });
 
     const action = BaseAction.bulkAction(event, EventBuilder, ...actions);
     return action.saveX();
