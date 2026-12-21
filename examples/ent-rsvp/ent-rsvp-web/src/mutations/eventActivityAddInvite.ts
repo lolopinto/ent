@@ -1,13 +1,13 @@
 import { graphql } from "react-relay";
 import {
   EventActivityAddInviteInput,
-  eventActivityAddInviteMutationResponse,
+  eventActivityAddInviteMutation$data,
 } from "../__generated__/eventActivityAddInviteMutation.graphql";
 import commit from "./base";
 
 export default commit<
   EventActivityAddInviteInput,
-  eventActivityAddInviteMutationResponse
+  eventActivityAddInviteMutation$data
 >(
   graphql`
     mutation eventActivityAddInviteMutation(

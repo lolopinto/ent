@@ -1,35 +1,28 @@
+/**
+ * @generated SignedSource<<2d9aa67016c7e0be97c205650bb4b106>>
+ * @lightSyntaxTransform
+ */
+
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
 
-import { ConcreteRequest } from "relay-runtime";
+import type { ConcreteRequest } from 'relay-runtime';
 export type EventActivityDeleteInput = {
-    id: string;
+  id: string;
 };
-export type eventActivityDeleteMutationVariables = {
-    input: EventActivityDeleteInput;
+export type eventActivityDeleteMutation$variables = {
+  input: EventActivityDeleteInput;
 };
-export type eventActivityDeleteMutationResponse = {
-    readonly eventActivityDelete: {
-        readonly deletedEventActivityID: string | null;
-    };
+export type eventActivityDeleteMutation$data = {
+  readonly eventActivityDelete: {
+    readonly deletedEventActivityId: string | null | undefined;
+  };
 };
 export type eventActivityDeleteMutation = {
-    readonly response: eventActivityDeleteMutationResponse;
-    readonly variables: eventActivityDeleteMutationVariables;
+  response: eventActivityDeleteMutation$data;
+  variables: eventActivityDeleteMutation$variables;
 };
-
-
-
-/*
-mutation eventActivityDeleteMutation(
-  $input: EventActivityDeleteInput!
-) {
-  eventActivityDelete(input: $input) {
-    deletedEventActivityID
-  }
-}
-*/
 
 const node: ConcreteRequest = (function(){
 var v0 = [
@@ -58,7 +51,7 @@ v1 = [
         "alias": null,
         "args": null,
         "kind": "ScalarField",
-        "name": "deletedEventActivityID",
+        "name": "deletedEventActivityId",
         "storageKey": null
       }
     ],
@@ -67,30 +60,32 @@ v1 = [
 ];
 return {
   "fragment": {
-    "argumentDefinitions": (v0/*: any*/),
+    "argumentDefinitions": (v0/*:: as any*/),
     "kind": "Fragment",
     "metadata": null,
     "name": "eventActivityDeleteMutation",
-    "selections": (v1/*: any*/),
+    "selections": (v1/*:: as any*/),
     "type": "Mutation",
     "abstractKey": null
   },
   "kind": "Request",
   "operation": {
-    "argumentDefinitions": (v0/*: any*/),
+    "argumentDefinitions": (v0/*:: as any*/),
     "kind": "Operation",
     "name": "eventActivityDeleteMutation",
-    "selections": (v1/*: any*/)
+    "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "5bda678405ecc0e0f0445f5a621d0b65",
+    "cacheID": "057209ffe09fb1cefd97fe68cf90033d",
     "id": null,
     "metadata": {},
     "name": "eventActivityDeleteMutation",
     "operationKind": "mutation",
-    "text": "mutation eventActivityDeleteMutation(\n  $input: EventActivityDeleteInput!\n) {\n  eventActivityDelete(input: $input) {\n    deletedEventActivityID\n  }\n}\n"
+    "text": "mutation eventActivityDeleteMutation(\n  $input: EventActivityDeleteInput!\n) {\n  eventActivityDelete(input: $input) {\n    deletedEventActivityId\n  }\n}\n"
   }
 };
 })();
-(node as any).hash = '8e56b6deff0e18363d400c380a40e023';
+
+(node as any).hash = "2fe153979aa2b7091b651c5d4343b8d0";
+
 export default node;

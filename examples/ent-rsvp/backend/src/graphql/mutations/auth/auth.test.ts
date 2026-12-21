@@ -30,7 +30,8 @@ async function login(kind: "User" | "Guest", input: object) {
     .expect(200);
   expect(result.headers["set-cookie"]).toBeUndefined();
   if (result.body.errors) {
-    throw new Error(result.body.errors[0].message);
+    const { message, extensions } = result.body.errors[0];
+    throw Object.assign(new Error(message), { extensions });
   }
   return result.body.data.login;
 }
@@ -77,7 +78,10 @@ test("guest login and later requests load only the guest", async () => {
   expect(await viewer()).toEqual(anonymous);
   await expect(
     login("Guest", { ...input, code: randomBytes(32).toString("base64url") }),
-  ).rejects.toThrow("invalid login credentials");
+  ).rejects.toMatchObject({
+    message: "invalid login credentials",
+    extensions: { code: "INVALID_INVITATION" },
+  });
 });
 
 test("an invitation stops working when the guest email changes", async () => {

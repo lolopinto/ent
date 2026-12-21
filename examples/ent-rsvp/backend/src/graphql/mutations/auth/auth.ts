@@ -3,7 +3,7 @@ import { gqlContextType, gqlMutation, gqlQuery } from "@snowtop/ent/graphql";
 import { getJWT } from "src/context/jwt";
 import { AuthCode, Guest, User } from "src/ent";
 import { GraphQLViewer } from "../../resolvers/viewer_type";
-import { GraphQLString } from "graphql";
+import { GraphQLError, GraphQLString } from "graphql";
 import {
   AuthGuestInput,
   AuthGuestPayload,
@@ -39,7 +39,9 @@ export class AuthResolver {
     const id = await AuthCode.verifyInvite(input.emailAddress, input.code);
     const guest = id && (await Guest.load(new IDViewer(id, { context }), id));
     if (!guest || guest.emailAddress !== input.emailAddress) {
-      throw new Error("invalid login credentials");
+      throw new GraphQLError("invalid login credentials", {
+        extensions: { code: "INVALID_INVITATION" },
+      });
     }
     const token = await login(context, guest);
     return new AuthGuestPayload(token, new GraphQLViewer(context.getViewer()));

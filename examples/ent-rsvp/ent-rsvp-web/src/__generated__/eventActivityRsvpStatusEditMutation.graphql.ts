@@ -1,43 +1,34 @@
+/**
+ * @generated SignedSource<<9331242311733c4ed57599cbce85338b>>
+ * @lightSyntaxTransform
+ */
+
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
 
-import { ConcreteRequest } from "relay-runtime";
-export type EventActivityRsvpStatusInput = "ATTENDING" | "DECLINED" | "%future added value";
+import type { ConcreteRequest } from 'relay-runtime';
+export type EventActivityRsvpStatusInput = "ATTENDING" | "DECLINED" | "UNKNOWN" | "%future added value";
 export type EventActivityRsvpStatusEditInput = {
-    id: string;
-    rsvpStatus: EventActivityRsvpStatusInput;
-    guestID: string;
-    dietaryRestrictions?: string | null;
+  dietaryRestrictions?: string | null | undefined;
+  guestId: string;
+  id: string;
+  rsvpStatus: EventActivityRsvpStatusInput;
 };
-export type eventActivityRsvpStatusEditMutationVariables = {
-    input: EventActivityRsvpStatusEditInput;
+export type eventActivityRsvpStatusEditMutation$variables = {
+  input: EventActivityRsvpStatusEditInput;
 };
-export type eventActivityRsvpStatusEditMutationResponse = {
-    readonly eventActivityRsvpStatusEdit: {
-        readonly eventActivity: {
-            readonly id: string;
-        };
+export type eventActivityRsvpStatusEditMutation$data = {
+  readonly eventActivityRsvpStatusEdit: {
+    readonly eventActivity: {
+      readonly id: string;
     };
+  };
 };
 export type eventActivityRsvpStatusEditMutation = {
-    readonly response: eventActivityRsvpStatusEditMutationResponse;
-    readonly variables: eventActivityRsvpStatusEditMutationVariables;
+  response: eventActivityRsvpStatusEditMutation$data;
+  variables: eventActivityRsvpStatusEditMutation$variables;
 };
-
-
-
-/*
-mutation eventActivityRsvpStatusEditMutation(
-  $input: EventActivityRsvpStatusEditInput!
-) {
-  eventActivityRsvpStatusEdit(input: $input) {
-    eventActivity {
-      id
-    }
-  }
-}
-*/
 
 const node: ConcreteRequest = (function(){
 var v0 = [
@@ -86,20 +77,20 @@ v1 = [
 ];
 return {
   "fragment": {
-    "argumentDefinitions": (v0/*: any*/),
+    "argumentDefinitions": (v0/*:: as any*/),
     "kind": "Fragment",
     "metadata": null,
     "name": "eventActivityRsvpStatusEditMutation",
-    "selections": (v1/*: any*/),
+    "selections": (v1/*:: as any*/),
     "type": "Mutation",
     "abstractKey": null
   },
   "kind": "Request",
   "operation": {
-    "argumentDefinitions": (v0/*: any*/),
+    "argumentDefinitions": (v0/*:: as any*/),
     "kind": "Operation",
     "name": "eventActivityRsvpStatusEditMutation",
-    "selections": (v1/*: any*/)
+    "selections": (v1/*:: as any*/)
   },
   "params": {
     "cacheID": "689629479d9e8d6b46e89fb9e7e247d8",
@@ -111,5 +102,7 @@ return {
   }
 };
 })();
-(node as any).hash = '2dd7c81191518c3f5cec5572d5c2b689';
+
+(node as any).hash = "2dd7c81191518c3f5cec5572d5c2b689";
+
 export default node;
