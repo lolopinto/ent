@@ -33,6 +33,7 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 
 ### Fixed
 
+- Prevent GraphQL upload streams from returning empty or truncated files when a read overlaps the final write (#2073).
 - Resolve generated dev-schema state within the application so nested backends use the same branch for runtime writes and edge IDs during codegen (#2066).
 - Preserve PostgreSQL extension equality for primary key reads, edits, deletes, unique lookups and conflict reloads, including composite unique constraints and indexes. Ordered loads keep matches when the stored and requested IDs differ in case. Restore SQLAlchemy `CITEXT` and `HSTORE` columns in branch downgrades (#2066).
 - Preserve Ent-managed extension provisioning in squashed PostgreSQL history. Reject partial or unknown canonical revision IDs before branch replay (#2066).
