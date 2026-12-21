@@ -1,4 +1,5 @@
 import sys
+from contextlib import nullcontext
 from logging.config import dictConfig
 
 from sqlalchemy import engine_from_config
@@ -9,6 +10,8 @@ from alembic import context
 # env.py apparently cannot be relative because of how it's loaded.
 from auto_schema import config
 from auto_schema import runner
+from auto_schema.shared_revisions import branch_migrations
+from auto_schema.schema_item import extension_ddl
 
 # these 4 needed for custom ops (edges, enums etc)
 from auto_schema import ops
@@ -91,14 +94,14 @@ def run_migrations_offline():
     script output.
 
     """
-    # default
-    output_buffer = sys.stdout
+    if config.dev_schema():
+        raise ValueError("offline migration ranges require database scope. Disable dev schemas for SQL export")
+    file = context.config.attributes.get("sql_output_file")
+    with open(file, "w") if file is not None else nullcontext(sys.stdout) as output_buffer:
+        _write_offline_sql(output_buffer)
 
-    # could be set in Runner.progressive_sql
-    # or in Runner.__init__ for --upgrade foo:bar --sql=schema.sql
-    if config.output_buffer is not None:
-        output_buffer = config.output_buffer
 
+def _write_offline_sql(output_buffer):
     context.configure(
         connection=connection,
         target_metadata=target_metadata,
@@ -131,9 +134,6 @@ def run_migrations_online():
                 connection,
                 config.schema_name,
                 config.include_public,
-                extension_schemas=runner.Runner.get_extension_search_path_schemas(
-                    target_metadata
-                ),
             )
 
         # Ensure the connection is not in an external transaction before
@@ -147,23 +147,17 @@ def run_migrations_online():
         context.configure(
             connection=connection,
             target_metadata=target_metadata,
-            compare_type=runner.Runner.compare_type,
-            include_object=runner.Runner.include_object,
-            include_name=runner.Runner.include_name,
-            compare_server_default=runner.Runner.compare_server_default,
-            render_item=runner.Runner.render_item,
-            process_revision_directives=runner.Runner.process_revision_directives,
             include_schemas=False,
-            transaction_per_migration=True,
+            ent_squash_extensions=context.config.attributes.get("ent_squash_extensions"),
+            **runner.Runner.get_opts(),
         )
 
-        with context.begin_transaction():
-            migration_context = context.get_context()
-            if runner.Runner.is_autogenerate_context(migration_context):
-                with runner.Runner.dev_schema_compare_search_path(connection):
-                    context.run_migrations()
-            else:
-                context.run_migrations()
+        with (
+            branch_migrations(context.get_context(), target_metadata) as locations,
+            extension_ddl(connection, target_metadata, locations),
+            context.begin_transaction(),
+        ):
+            context.run_migrations()
 
 
 if context.is_offline_mode():

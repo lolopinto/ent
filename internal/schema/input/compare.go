@@ -81,7 +81,6 @@ func dbExtensionEqual(existing, extension *DBExtension) bool {
 		existing.ProvisionedBy == extension.ProvisionedBy &&
 		existing.Version == extension.Version &&
 		existing.InstallSchema == extension.InstallSchema &&
-		change.StringListEqual(existing.RuntimeSchemas, extension.RuntimeSchemas) &&
 		existing.DropCascade == extension.DropCascade
 }
 

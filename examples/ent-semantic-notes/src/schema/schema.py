@@ -30,7 +30,7 @@ sa.Table("note_chunks", metadata,
     sa.Column("ordinal", sa.Integer(), nullable=False),
     sa.Column("content", sa.Text(), nullable=False),
     sa.Column("token_count", sa.Integer(), nullable=True),
-    sa.Column("embedding", auto_schema.schema_item.CustomSQLAlchemyType("vector(6)"), nullable=True),
+    sa.Column("embedding", auto_schema.schema_item.CustomSQLAlchemyType("\"public\".vector(6)"), nullable=True),
     sa.Index("note_chunks_note_id_idx", "note_id"),
     sa.Index("note_chunks_workspace_id_idx", "workspace_id"),
     sa.PrimaryKeyConstraint("id", name="note_chunks_id_pkey"),
@@ -221,7 +221,7 @@ metadata.info["edges"] = {
 
 metadata.info["db_extensions"] = {
   'public': [
-    {"name":"vector", "provisioned_by":"ent", "version":None, "install_schema":None, "runtime_schemas":["public"], "drop_cascade":False},
+    {"name":"vector", "provisioned_by":"ent", "version":None, "install_schema":"public", "drop_cascade":False},
     ],
 }
 

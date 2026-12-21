@@ -12,9 +12,17 @@ import (
 )
 
 type Schema struct {
-	Nodes        map[string]*Node    `json:"schemas,omitempty"`
-	Patterns     map[string]*Pattern `json:"patterns,omitempty"`
-	GlobalSchema *GlobalSchema       `json:"globalSchema"`
+	Nodes           map[string]*Node    `json:"schemas,omitempty"`
+	Patterns        map[string]*Pattern `json:"patterns,omitempty"`
+	GlobalSchema    *GlobalSchema       `json:"globalSchema"`
+	SharedRevisions *SharedRevisions    `json:"sharedRevisions,omitempty"`
+}
+
+// SharedRevisions applies to whole migrations, independently of GlobalSchema.
+type SharedRevisions struct {
+	IDs         []string                       `json:"ids"`
+	OwnerSchema string                         `json:"ownerSchema,omitempty"`
+	Requires    map[string]map[string][]string `json:"requires,omitempty"`
 }
 
 type Pattern struct {
@@ -80,12 +88,11 @@ type GlobalSchema struct {
 }
 
 type DBExtension struct {
-	Name           string   `json:"name,omitempty"`
-	ProvisionedBy  string   `json:"provisionedBy,omitempty"`
-	Version        string   `json:"version,omitempty"`
-	InstallSchema  string   `json:"installSchema,omitempty"`
-	RuntimeSchemas []string `json:"runtimeSchemas,omitempty"`
-	DropCascade    bool     `json:"dropCascade"`
+	Name          string `json:"name,omitempty"`
+	ProvisionedBy string `json:"provisionedBy,omitempty"`
+	Version       string `json:"version,omitempty"`
+	InstallSchema string `json:"installSchema,omitempty"`
+	DropCascade   bool   `json:"dropCascade"`
 }
 
 type DBType string

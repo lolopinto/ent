@@ -6,6 +6,16 @@ Called as follows: `auto_schema -s={pathToSchema} -e={engineURL}`.
 
 Supports PostgreSQL and SQLite. Database extensions are PostgreSQL-only.
 
+## Shared PostgreSQL revisions
+
+Declare whole migrations that run once per database in `sharedRevisions` in the
+application's `ent.config.ts`. Run `tsent codegen` and ship the generated
+`schema.py` with its `versions/` directory. Standalone commands read
+`metadata.info["shared_revisions"]` from that Python file. They need no
+TypeScript runtime. When `--db_schema` selects a branch, the owner must already
+have applied every listed revision. Branch upgrade and downgrade update the
+branch history while skipping the shared migration bodies.
+
 ## Concurrent indexes
 
 auto_schema renders `CREATE INDEX CONCURRENTLY` when the SQLAlchemy index uses `postgresql_concurrently=True`. This is surfaced in ent via `indices: [{ ..., concurrently: true }]` or field-level `indexConcurrently: true` for `index: true`.
@@ -30,7 +40,7 @@ Partial indexes are supported via `postgresql_where=sa.text(...)` and `sqlite_wh
 
 ## Replaying PostgreSQL extension snapshots
 
-`auto_schema --all_sql` builds a snapshot for a fresh application schema. It includes every Ent-managed extension even when the comparison database already has it. The snapshot records each exact package name and any `version` and `installSchema` declared in `dbExtensions`.
+`auto_schema --all_sql` builds a snapshot for a fresh application schema. It includes every Ent-managed extension even when the comparison database already has it. The snapshot records each exact package name and any `version` and `installSchema` declared under `extensions` in `ent.config.ts`.
 
 | Declaration | Missing on the replay server | Already installed |
 | --- | --- | --- |
@@ -58,9 +68,9 @@ Application tables created by the snapshot start with their declared seed rows. 
 
 Seed statements use unqualified table names. Generate and replay with the same `search_path` and required schemas already present. When table names repeat across schemas, seeds follow the first matching relation on that path, including tables created by the snapshot.
 
-To override rows supplied by an Ent-managed extension, declare its exact `version` in `dbExtensions`. When seed reconciliation uses a physical table owned by that extension, generation requires the pin to match the installed baseline version. Use `--empty_database` to select a comparison database with the matching extension version and install schema already provisioned, including representative initial data. A fully empty comparison database cannot derive updates or deletions to those rows.
+To override rows supplied by an Ent-managed extension, declare its exact `version` under `extensions` in `ent.config.ts`. When seed reconciliation uses a physical table owned by that extension, generation requires the pin to match the installed baseline version. Use `--empty_database` to select a comparison database with the matching extension version and install schema already provisioned, including representative initial data. A fully empty comparison database cannot derive updates or deletions to those rows.
 
-Declare any required `version` or `installSchema` in `dbExtensions`. Generated extension statements run before retained custom SQL, so a later `CREATE EXTENSION IF NOT EXISTS` skips its install options. Create any custom install schema before replay. If retained revisions also create the schema or extension, use `CREATE SCHEMA IF NOT EXISTS` and `CREATE EXTENSION IF NOT EXISTS` in those revisions. Use `auto_schema --progressive_sql` when installation depends on the original migration order.
+Declare any required `version` or `installSchema` under `extensions` in `ent.config.ts`. Generated extension statements run before retained custom SQL, so a later `CREATE EXTENSION IF NOT EXISTS` skips its install options. Create any custom install schema before replay. If retained revisions also create the schema or extension, use `CREATE SCHEMA IF NOT EXISTS` and `CREATE EXTENSION IF NOT EXISTS` in those revisions. Use `auto_schema --progressive_sql` when installation depends on the original migration order.
 
 ### Scope and exclusions
 

@@ -13,9 +13,6 @@ import { setLoaderMaxBatchSize } from "./loaders/loader";
 
 type logType = "query" | "warn" | "info" | "error" | "debug";
 
-// ent.config.ts eventually. for now ent.yml
-// or ent.yml?
-
 enum graphqlMutationName {
   NOUN_VERB = "NounVerb",
   VERB_NOUN = "VerbNoun",
@@ -40,7 +37,6 @@ export interface RuntimeDBExtension {
   provisionedBy?: "ent" | "external";
   version?: string;
   installSchema?: string;
-  runtimeSchemas?: string[];
   dropCascade?: boolean;
 }
 
@@ -74,8 +70,7 @@ export interface Config {
   // dev schema configuration
   devSchema?: RuntimeDevSchemaConfig;
 
-  // runtime extension configuration. when omitted, ent only uses the
-  // default schemas/type parsers registered by imported extension packages.
+  // Pass the same declarations as codegen by importing ent.config.ts.
   extensions?: RuntimeDBExtension[];
 }
 
@@ -240,7 +235,6 @@ function setConfig(cfg: Config) {
     cfg.dbFile ||
     cfg.db ||
     cfg.devSchema ||
-    cfg.extensions ||
     cfg.runtime ||
     cfg.postgresDriver
   ) {
@@ -253,6 +247,8 @@ function setConfig(cfg: Config) {
       devSchema: cfg.devSchema,
       extensions: cfg.extensions,
     });
+  } else if (cfg.extensions !== undefined) {
+    DB.configureExtensions(cfg.extensions);
   }
 
   ___setLogQueryErrorWithError(cfg.logQueryWithError);

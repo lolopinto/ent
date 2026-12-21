@@ -1,6 +1,7 @@
 import * as glob from "glob";
 import * as path from "path";
 const { parseArgs } = require("./parse_args");
+import { readEntConfig } from "../parse_schema/config";
 import { parseSchema } from "../parse_schema/parse";
 import { getCustomInfo } from "../tsc/ast";
 import { GlobalSchema } from "../schema/schema";
@@ -14,6 +15,7 @@ async function main() {
     throw new Error("path required");
   }
 
+  const config = readEntConfig(options.path);
   const customInfo = getCustomInfo();
   const globalSchemaPath = customInfo.globalSchemaPath || "__global__schema.ts";
 
@@ -53,7 +55,7 @@ async function main() {
   }
   //  console.log(potentialSchemas);
 
-  const result = await parseSchema(potentialSchemas, globalSchema);
+  const result = await parseSchema(potentialSchemas, globalSchema, config);
   await writeJSONToStdout(result);
 }
 

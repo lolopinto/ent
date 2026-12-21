@@ -285,7 +285,7 @@ postgresDriver: jdbc
         },
         {
           name: "postgis",
-          runtimeSchemas: ["public"],
+          installSchema: "public",
         },
       ],
     });
@@ -294,19 +294,18 @@ postgresDriver: jdbc
       {
         name: "postgis",
         provisionedBy: "ent",
-        runtimeSchemas: ["public"],
+        installSchema: "public",
         dropCascade: false,
       },
       {
         name: "vector",
         provisionedBy: "ent",
-        runtimeSchemas: [],
         dropCascade: false,
       },
     ]);
   });
 
-  test("config object. extensions participate in search path", () => {
+  test("config object. extensions do not widen the dev schema search path", () => {
     const connStr = `postgres://postgres:postgres@localhost/postgres`;
 
     loadConfig({
@@ -319,19 +318,17 @@ postgresDriver: jdbc
       extensions: [
         {
           name: "postgis",
-          runtimeSchemas: ["public"],
+          installSchema: "public",
         },
         {
           name: "vector",
-          runtimeSchemas: ["extensions"],
+          installSchema: "extensions",
         },
       ],
     });
 
     const db = DB.getInstance();
-    expect(db.db.config.options).toBe(
-      "-c search_path=feature_branch,public,extensions",
-    );
+    expect(db.db.config.options).toBe("-c search_path=feature_branch");
   });
 
   test("env variable + config object", () => {

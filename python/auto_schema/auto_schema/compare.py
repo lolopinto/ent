@@ -18,43 +18,29 @@ from sqlalchemy.sql.elements import TextClause
 
 from auto_schema.clause_text import compile_index_predicate, literal_sql_dialect, normalize_clause_text
 from auto_schema.postgresql_parser import column_name_at_position, type_name_at_position
-from auto_schema.schema_item import FullTextIndex
+from auto_schema.extension_types import ExtensionType, operator_class_matches, resolve_extension_type
+from auto_schema.schema_item import CustomSQLAlchemyType, FullTextIndex
 
 from . import ops
+from .ops import normalize_db_extension as _normalize_db_extension
 from . import migration_ordering
 from . import postgresql_dependencies
-
-
-def _normalize_db_extension(extension: dict[str, Any]) -> dict[str, Any]:
-    provisioned_by = extension.get("provisioned_by")
-    if provisioned_by not in ("ent", "external", None):
-        raise ValueError(
-            f"invalid provisioned_by {provisioned_by} for db extension {extension['name']}"
-        )
-    return {
-        "name": extension["name"],
-        "provisioned_by": provisioned_by or "ent",
-        "version": extension.get("version"),
-        "install_schema": extension.get("install_schema"),
-        "runtime_schemas": list(extension.get("runtime_schemas") or []),
-        "drop_cascade": extension.get("drop_cascade", False),
-    }
 
 
 def _is_ent_provisioned(extension: dict[str, Any]) -> bool:
     return extension["provisioned_by"] == "ent"
 
 
-def _get_metadata_extensions(autogen_context: AutogenContext) -> list[dict[str, Any]]:
-    metadata_extensions = autogen_context.metadata.info.get("db_extensions", {})
+def _get_metadata_extensions(metadata: sa.MetaData) -> list[dict[str, Any]]:
+    metadata_extensions = metadata.info.get("db_extensions", {})
     extensions = metadata_extensions.get("public", [])
     if not isinstance(extensions, list):
         raise ValueError("db_extensions['public'] needs to be a list")
     return [_normalize_db_extension(extension) for extension in extensions]
 
 
-def _get_db_extensions(autogen_context: AutogenContext) -> dict[str, dict[str, Any]]:
-    rows = autogen_context.connection.execute(
+def _get_db_extensions(connection) -> dict[str, dict[str, Any]]:
+    rows = connection.execute(
         sa.text(
             """
             SELECT
@@ -139,6 +125,7 @@ class _PendingEnumChanges:
 
 @dataclass
 class _PendingSchemaChanges:
+    extension_types: dict[str, ExtensionType | None] = field(default_factory=dict)
     extension_ops: list[ops.MigrateOpInterface] | None = None
     enum_changes: _PendingEnumChanges | None = None
     enum_schemas: tuple[str | None, ...] = (None,)
@@ -167,10 +154,27 @@ def _get_pending_extension_ops(autogen_context):
     return pending.extension_ops
 
 
+@dataclass
+class _SquashExtensions:
+    creates: set[str]
+    operations: list[ops.CreateExtensionOp]
+
+
+def plan_squash_extensions(connection, metadata, creates):
+    if not creates:
+        return None
+    # Validate the fresh installation and its prerequisites before a numbered
+    # squash can downgrade the database or remove any revision files.
+    operations = _plan_snapshot_extension_ops(
+        connection, _get_metadata_extensions(metadata), _get_db_extensions(connection),
+    )
+    return _SquashExtensions(creates, operations)
+
+
 def _plan_extension_ops(autogen_context):
     if autogen_context.metadata is None:
         return []
-    metadata_extensions = _get_metadata_extensions(autogen_context)
+    metadata_extensions = _get_metadata_extensions(autogen_context.metadata)
     if len(metadata_extensions) == 0:
         return []
 
@@ -178,14 +182,42 @@ def _plan_extension_ops(autogen_context):
     if dialect != "postgresql":
         raise ValueError("db extensions are only supported for postgres")
 
-    db_extensions = _get_db_extensions(autogen_context)
+    db_extensions = _get_db_extensions(autogen_context.connection)
     if autogen_context.opts.get("ent_schema_sql"):
         return _plan_snapshot_extension_ops(
             autogen_context.connection, metadata_extensions, db_extensions
         )
-    return _get_extension_ops(
-        metadata_extensions, {name.lower(): ext for name, ext in db_extensions.items()},
-    )
+    if schema := autogen_context.opts.get("ent_dev_schema"):
+        validate_shared_extensions(metadata_extensions, db_extensions, schema)
+        return []
+    installed = {name.lower(): ext for name, ext in db_extensions.items()}
+    if plan := autogen_context.opts.get("ent_squash_extensions"):
+        # An installation may survive downgrade but be absent on fresh replay.
+        setup = [
+            op for op in plan.operations
+            if op.extension["name"].lower() in plan.creates or op.extension["name"].lower() not in installed
+        ]
+        existing = [ext for ext in metadata_extensions if ext["name"].lower() in installed]
+        return setup + _get_extension_ops(existing, installed)
+    return _get_extension_ops(metadata_extensions, installed)
+
+
+def validate_shared_extensions(extensions, installed, schema):
+    # The database owner may manage the extension through Ent. From a
+    # branch's point of view every such installation is external.
+    for extension in extensions:
+        name = extension["name"]
+        actual = _snapshot_extension_name(name, installed)
+        if actual is None:
+            raise ValueError(
+                f'db extension "{name}" is not installed. Provision it at database scope before upgrading a branch'
+            )
+        if installed[actual]["install_schema"] == schema:
+            raise ValueError(f'db extension "{name}" cannot belong to dev schema "{schema}"')
+        _get_extension_ops(
+            [dict(extension, provisioned_by="external")],
+            {name.lower(): installed[actual]},
+        )
 
 
 def _snapshot_extension_name(declared, names):
@@ -969,8 +1001,23 @@ def _compare_indexes(autogen_context: AutogenContext,
 
         # Alembic does not compare partial-index predicates or all dialect options.
         if name in conn_indexes and isinstance(index, sa.Index):
-            meta_signature = _get_index_signature(index, all_conn_indexes.get(name, {}))
-            conn_signature = _get_index_signature(conn_indexes[name], all_conn_indexes.get(name, {}))
+            raw = all_conn_indexes.get(name, {})
+            meta_signature = _get_index_signature(index, raw)
+            conn_signature = _get_index_signature(conn_indexes[name], raw)
+            # SQLAlchemy omits namespaces and default operator classes (e.g.
+            # IVFFlat L2). Consult the catalog for explicitly requested classes.
+            for col, expected in meta_signature["postgresql_ops"].items():
+                actual = raw.get("operator_classes", {}).get(col)
+                if actual:
+                    namespace, opclass = actual
+                    if operator_class_matches(expected, namespace, opclass):
+                        conn_signature["postgresql_ops"][col] = expected
+                        continue
+                    if "." in expected:
+                        preparer = autogen_context.connection.dialect.identifier_preparer
+                        quote = preparer.quote_identifier if expected.startswith('"') else preparer.quote
+                        opclass = f"{quote(namespace)}.{opclass}"
+                    conn_signature["postgresql_ops"][col] = opclass
 
             predicates_differ = _index_predicates_differ(
                 autogen_context, index, conn_indexes[name],
@@ -1117,7 +1164,12 @@ def _get_raw_db_indexes(autogen_context: AutogenContext, conn_table: sa.Table | 
         column_name = row_dict.get('column_name')
         operator_class = row_dict.get('operator_class')
         if column_name and operator_class:
-            payload['postgresql_ops'][column_name] = operator_class
+            if not row_dict.get('operator_default'):
+                payload['postgresql_ops'][column_name] = operator_class
+            if row_dict.get('operator_schema'):
+                payload.setdefault('operator_classes', {})[column_name] = (
+                    row_dict['operator_schema'], operator_class,
+                )
 
     for row in _get_db_index_storage_rows(
         autogen_context.connection,
@@ -1159,10 +1211,9 @@ def _get_db_index_key_rows(
                 key_parts.ord AS key_position,
                 pg_get_indexdef(i.indexrelid, key_parts.ord::int, false) AS key_definition,
                 attr.attname AS column_name,
-                CASE
-                    WHEN opc.opcdefault THEN NULL
-                    ELSE opc.opcname
-                END AS operator_class
+                opc.opcname AS operator_class,
+                opc.opcdefault AS operator_default,
+                opns.nspname AS operator_schema
             FROM pg_index AS i
             JOIN pg_class AS idx
                 ON idx.oid = i.indexrelid
@@ -1180,6 +1231,8 @@ def _get_db_index_key_rows(
                 ON opclasses.ord = key_parts.ord
             LEFT JOIN pg_opclass AS opc
                 ON opc.oid = opclasses.opclass_oid
+            LEFT JOIN pg_namespace AS opns
+                ON opns.oid = opc.opcnamespace
             WHERE tbl.relname = :table_name
               AND ns.nspname = COALESCE(:schema_name, current_schema())
             ORDER BY idx.relname, key_parts.ord
@@ -1795,6 +1848,46 @@ def _parse_postgres_using_internals(internals: str, index_type: str):
         }
 
     return {}
+
+
+@comparators.dispatch_for("column", subgroup="types")
+def _compare_custom_postgres_type(
+    autogen_context, alter_column_op, schema, tname, cname, conn_col, metadata_col,
+):
+    if (
+        conn_col is None
+        or metadata_col is None
+        or not isinstance(metadata_col.type, CustomSQLAlchemyType)
+        or _dialect_name(autogen_context) != "postgresql"
+    ):
+        return PriorityDispatchResult.CONTINUE
+
+    from .runner import Runner
+
+    connection = autogen_context.connection
+    declaration = metadata_col.type.type_name
+    cache = _pending_schema_changes(autogen_context).extension_types
+    if declaration not in cache:
+        cache[declaration] = resolve_extension_type(
+            connection, metadata_col.table.metadata, declaration,
+        )
+    resolved = cache[declaration]
+    # Preserve the normal Alembic behavior for unknown, non-extension types.
+    if resolved is None and isinstance(conn_col.type, sa.types.NullType):
+        return PriorityDispatchResult.CONTINUE
+    reflected = Runner._postgres_column(connection, tname, cname, schema)
+    if reflected is None:
+        return PriorityDispatchResult.CONTINUE
+    # Keep the display form for downgrade SQL only. Two equivalent type
+    # declarations can have entirely different spellings or default modifiers.
+    alter_column_op.existing_type = CustomSQLAlchemyType(reflected.type_name)
+    if resolved is not None:
+        changed = (reflected.atttypid, reflected.atttypmod) != (resolved.oid, resolved.modifier)
+    else:
+        changed = Runner._normalize_postgres_type(reflected.type_name) != Runner._normalize_postgres_type(declaration)
+    if changed:
+        alter_column_op.modify_type = metadata_col.type
+    return PriorityDispatchResult.STOP
 
 
 @ comparators.dispatch_for(

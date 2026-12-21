@@ -1,6 +1,5 @@
 import { types as pgTypes } from "pg";
 import type { PostgresDriver, RuntimeDBExtension } from "./config";
-import type { ResolvedDevSchema } from "./dev_schema";
 
 const TEXT_ARRAY_OID = 1009;
 
@@ -17,7 +16,6 @@ export interface ExtensionTypeParser {
 
 export interface ExtensionRuntimeHandler {
   name: string;
-  runtimeSchemas?: string[];
   types?: ExtensionTypeParser[];
   validate?(
     installed: InstalledDBExtension,
@@ -38,6 +36,11 @@ interface Queryable {
 function normalizeProvisionedBy(
   extension: RuntimeDBExtension,
 ): "ent" | "external" {
+  if ("runtimeSchemas" in extension) {
+    throw new Error(
+      `Remove runtimeSchemas from extension ${extension.name}. Use installSchema and qualify extension SQL.`,
+    );
+  }
   if (
     extension.provisionedBy === "ent" ||
     extension.provisionedBy === "external"
@@ -61,7 +64,6 @@ function normalizeRuntimeHandler(
   }
   return {
     ...handler,
-    runtimeSchemas: [...new Set(handler.runtimeSchemas || [])],
     types: [...typeHandlers.values()],
   };
 }
@@ -79,12 +81,6 @@ function mergeRuntimeHandlers(
   }
   return {
     name: rhs.name,
-    runtimeSchemas: [
-      ...new Set([
-        ...(lhs.runtimeSchemas || []),
-        ...(rhs.runtimeSchemas || []),
-      ]),
-    ],
     types: [...mergedTypes.values()],
     validate: rhs.validate || lhs.validate,
   };
@@ -117,86 +113,47 @@ export function normalizeExtensions(
     .map((extension) => ({
       ...extension,
       provisionedBy: normalizeProvisionedBy(extension),
-      runtimeSchemas: extension.runtimeSchemas || [],
       dropCascade: extension.dropCascade === true,
     }))
     .sort((lhs, rhs) => lhs.name.localeCompare(rhs.name));
 }
 
+function isExtension(value: unknown): value is RuntimeDBExtension {
+  if (!value || typeof value !== "object") {
+    return false;
+  }
+  const item = value as Partial<RuntimeDBExtension>;
+  return (
+    typeof item.name === "string" &&
+    item.name.trim().length > 0 &&
+    [item.version, item.installSchema].every(
+      (v) => v === undefined || (typeof v === "string" && v.trim().length > 0),
+    ) &&
+    (item.provisionedBy === undefined ||
+      item.provisionedBy === "ent" ||
+      item.provisionedBy === "external") &&
+    (item.dropCascade === undefined || typeof item.dropCascade === "boolean")
+  );
+}
+
 export function resolveExtensions(
   cfg?: RuntimeDBExtension[],
 ): RuntimeDBExtension[] {
-  return normalizeExtensions(cfg || []);
-}
-
-export function getExtensionSearchPathSchemas(
-  extensions: RuntimeDBExtension[],
-): string[] {
-  const normalizedExtensions = normalizeExtensions(extensions);
-  const configuredExtensions = new Map(
-    normalizedExtensions.map((extension) => [extension.name, extension]),
-  );
-
-  const seen = new Set<string>();
-  const schemas: string[] = [];
-
-  function addSchemas(runtimeSchemas: string[]) {
-    for (const schema of runtimeSchemas) {
-      if (!schema || seen.has(schema)) {
-        continue;
-      }
-      seen.add(schema);
-      schemas.push(schema);
+  if (cfg === undefined) {
+    return [];
+  }
+  if (!Array.isArray(cfg) || !cfg.every(isExtension)) {
+    throw new Error("Invalid extension declaration. Check extensions in ent.config.ts.");
+  }
+  const names = new Set<string>();
+  for (const extension of cfg) {
+    const name = extension.name.toLowerCase();
+    if (names.has(name)) {
+      throw new Error('Duplicate db extension "' + extension.name + '"');
     }
+    names.add(name);
   }
-
-  for (const extension of normalizedExtensions) {
-    addSchemas(extension.runtimeSchemas || []);
-  }
-
-  for (const handler of getRegisteredRuntimeHandlers()) {
-    const configured = configuredExtensions.get(handler.name);
-    addSchemas(
-      configured
-        ? configured.runtimeSchemas || []
-        : handler.runtimeSchemas || [],
-    );
-  }
-
-  return schemas;
-}
-
-export function buildExtensionSearchPath(
-  resolvedDevSchema: ResolvedDevSchema,
-  extensions: RuntimeDBExtension[],
-): string | undefined {
-  const schemas: string[] = [];
-  if (resolvedDevSchema.enabled && resolvedDevSchema.schemaName) {
-    schemas.push(resolvedDevSchema.schemaName);
-  }
-  for (const schema of getExtensionSearchPathSchemas(extensions)) {
-    if (!schemas.includes(schema)) {
-      schemas.push(schema);
-    }
-  }
-  if (
-    resolvedDevSchema.enabled &&
-    resolvedDevSchema.includePublic &&
-    !schemas.includes("public")
-  ) {
-    schemas.push("public");
-  }
-  if (
-    !resolvedDevSchema.enabled &&
-    schemas.length > 0 &&
-    !schemas.includes("public")
-  ) {
-    schemas.push("public");
-  }
-  if (schemas.length === 0) {
-    return undefined;
-  }
-  return schemas.join(",");
+  return normalizeExtensions(cfg);
 }
 
 async function getInstalledExtensions(
@@ -216,8 +173,9 @@ async function getInstalledExtensions(
       SELECT
         extname,
         extversion,
-        extnamespace::regnamespace::text AS install_schema
-      FROM pg_extension
+        ns.nspname AS install_schema
+      FROM pg_catalog.pg_extension ext
+      JOIN pg_catalog.pg_namespace ns ON ns.oid = ext.extnamespace
       WHERE extname = ANY($1::text[])
     `,
     [extensions.map((extension) => extension.name)],
@@ -280,11 +238,16 @@ async function initializeRegisteredTypeParsers(
     typarray: number;
   }>(
     `
-      SELECT oid, typname, typarray
-      FROM pg_type
-      WHERE typname = ANY($1::text[])
+      SELECT t.oid, t.typname, t.typarray
+      FROM pg_catalog.pg_type t
+      JOIN pg_catalog.pg_depend d ON d.objid = t.oid
+        AND d.classid = 'pg_catalog.pg_type'::regclass AND d.deptype = 'e'
+        AND d.refclassid = 'pg_catalog.pg_extension'::regclass
+      JOIN pg_catalog.pg_extension e ON e.oid = d.refobjid
+      JOIN unnest($1::text[], $2::text[]) AS expected(typ, ext)
+        ON expected.typ = t.typname AND expected.ext = e.extname
     `,
-    [[...registeredTypes.keys()]],
+    [[...registeredTypes.keys()], [...registeredTypes.values()].map((t) => t.extensionName)],
   );
 
   const rowsByType = new Map(

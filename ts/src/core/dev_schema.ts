@@ -31,7 +31,7 @@ export function resolveDevSchema(
   }
 
   if (cfg?.schemaName) {
-    const schemaName = sanitizeIdentifier(cfg.schemaName);
+    const schemaName = devSchemaIdentifier(cfg.schemaName);
     return {
       enabled: true,
       schemaName,
@@ -70,7 +70,7 @@ export function resolveDevSchema(
 
     return {
       enabled: true,
-      schemaName: sanitizeIdentifier(state.schemaName),
+      schemaName: devSchemaIdentifier(state.schemaName),
       branchName,
       includePublic: state.includePublic === true,
     };
@@ -225,11 +225,26 @@ function buildSchemaName(branch: string): string {
   return name;
 }
 
+// Keep in sync with internal/devschema/state.go. A nested package can opt
+// out of dev schemas even when the repository root has its own state file.
 function resolveStatePath(): string | undefined {
-  const start = process.cwd();
-  const root = findGitRoot(start) || start;
-  const schemaDir = path.join(root, DEFAULT_SCHEMA_DIR);
-  return path.join(schemaDir, STATE_DIR, STATE_FILE);
+  let dir = process.cwd();
+  while (true) {
+    const schemaDir = path.join(dir, DEFAULT_SCHEMA_DIR);
+    if (fs.existsSync(schemaDir)) {
+      return path.join(schemaDir, STATE_DIR, STATE_FILE);
+    }
+    const parent = path.dirname(dir);
+    if (
+      parent === dir ||
+      ["package.json", "ent.yml", ".git"].some((file) =>
+        fs.existsSync(path.join(dir, file)),
+      )
+    ) {
+      return undefined;
+    }
+    dir = parent;
+  }
 }
 
 function isBranchIgnored(
@@ -321,4 +336,25 @@ function findGitRoot(start: string): string | undefined {
     }
     dir = parent;
   }
+}
+
+function devSchemaIdentifier(value: string): string {
+  const name = sanitizeIdentifier(value);
+  if (name === "public") {
+    throw new Error("devSchema.schemaName must be different from public");
+  }
+  return name;
+}
+
+export function devSchemaSearchPath(
+  resolved: ResolvedDevSchema,
+): string | undefined {
+  if (!resolved.enabled) {
+    return undefined;
+  }
+  const { schemaName, includePublic } = resolved;
+  if (!schemaName) {
+    throw new Error("An enabled dev schema requires a resolved schema name");
+  }
+  return includePublic ? `${schemaName},public` : schemaName;
 }

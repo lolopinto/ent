@@ -8,17 +8,17 @@ jest.mock("@snowtop/ent", () => {
 
 import { buildQueryData, loadRows } from "@snowtop/ent";
 import { geoPoint } from "@snowtop/ent-postgis";
-import globalSchema from "src/schema/global_schema";
+import config from "src/ent.config";
 import { nearbyPlaces } from "src/search/nearby_places";
 import { Place } from "src/ent/place";
 
 describe("local guide nearby search", () => {
-  test("declares postgis in the example global schema", () => {
-    expect(globalSchema.dbExtensions).toEqual([
+  test("declares postgis in ent.config.ts", () => {
+    expect(config.extensions).toEqual([
       {
         name: "postgis",
-        managed: true,
-        runtimeSchemas: ["public"],
+        provisionedBy: "ent",
+        installSchema: "public",
         dropCascade: false,
       },
     ]);
@@ -35,7 +35,7 @@ describe("local guide nearby search", () => {
     );
 
     expect(queryData.query).toBe(
-      "SELECT id, name, slug, category, description, ST_Distance(location, ST_GeogFromText($1)) AS distance_meters FROM places WHERE category = $2 AND ST_DWithin(location, ST_GeogFromText($3), $4) ORDER BY ST_Distance(location, ST_GeogFromText($5)) ASC LIMIT 5",
+      "SELECT id, name, slug, category, description, \"public\".ST_Distance(location, \"public\".ST_GeogFromText($1)) AS distance_meters FROM places WHERE category = $2 AND \"public\".ST_DWithin(location, \"public\".ST_GeogFromText($3), $4) ORDER BY \"public\".ST_Distance(location, \"public\".ST_GeogFromText($5)) ASC LIMIT 5",
     );
     expect(queryData.values).toEqual([
       "SRID=4326;POINT(-122.40061 37.7875)",
@@ -78,7 +78,7 @@ describe("local guide nearby search", () => {
     ]);
     expect(mockedLoadRows).toHaveBeenCalledTimes(1);
     expect(buildQueryData(mockedLoadRows.mock.calls[0][0]).query).toBe(
-      "SELECT id, name, slug, category, description, ST_Distance(location, ST_GeogFromText($1)) AS distance_meters FROM places WHERE category = $2 AND ST_DWithin(location, ST_GeogFromText($3), $4) ORDER BY ST_Distance(location, ST_GeogFromText($5)) ASC LIMIT 1",
+      "SELECT id, name, slug, category, description, \"public\".ST_Distance(location, \"public\".ST_GeogFromText($1)) AS distance_meters FROM places WHERE category = $2 AND \"public\".ST_DWithin(location, \"public\".ST_GeogFromText($3), $4) ORDER BY \"public\".ST_Distance(location, \"public\".ST_GeogFromText($5)) ASC LIMIT 1",
     );
   });
 });

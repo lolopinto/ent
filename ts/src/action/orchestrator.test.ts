@@ -43,6 +43,7 @@ import {
   SimpleBuilder,
   SimpleAction,
   getBuilderSchemaFromFields,
+  AnyEnt,
   BaseEnt,
 } from "../testutils/builder";
 import { FakeComms, Mode } from "../testutils/fake_comms";
@@ -556,6 +557,52 @@ const getTables = () => {
 describe("postgres", () => {
   setupPostgres(getTables);
   commonTests();
+
+  test("edits and deletes qualify an extension primary key outside search_path", async () => {
+    const pool = DB.getInstance().getPool();
+    await pool.query("CREATE SCHEMA addons");
+    await pool.query("CREATE EXTENSION ltree WITH SCHEMA addons");
+    await pool.query(
+      "CREATE TABLE topics (id addons.ltree PRIMARY KEY, label text)",
+    );
+    await pool.query("INSERT INTO topics VALUES ('a.b', 'old')");
+    class Topic extends AnyEnt {}
+    const schema = {
+      fields: { id: StringType({ primaryKey: true }), label: StringType() },
+      ent: Topic,
+    };
+    const viewer = new LoggedOutViewer();
+    const topic = new Topic(viewer, { id: "a.b", label: "old" });
+    const installation = jest
+      .spyOn(DB, "getExtensionSchema")
+      .mockReturnValue("addons");
+    try {
+      for (const operation of [WriteOperation.Edit, WriteOperation.Delete]) {
+        const fields =
+          operation === WriteOperation.Edit
+            ? new Map([["label", "new"]])
+            : new Map();
+        const builder = new SimpleBuilder(
+          viewer,
+          schema,
+          fields,
+          operation,
+          topic,
+        );
+        const { loaderOptions } = builder.orchestrator.__getOptions();
+        loaderOptions.loaderFactory.options.fieldExtensions = new Map([
+          ["id", "ltree"],
+        ]);
+        await builder.saveX();
+        const result = await pool.query("SELECT label FROM topics");
+        expect(result.rows).toEqual(
+          operation === WriteOperation.Edit ? [{ label: "new" }] : [],
+        );
+      }
+    } finally {
+      installation.mockRestore();
+    }
+  });
 });
 
 describe("sqlite", () => {

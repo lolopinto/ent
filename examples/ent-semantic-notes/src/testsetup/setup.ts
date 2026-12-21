@@ -1,6 +1,7 @@
-import "src/global_augment";
 import { DB, loadConfig } from "@snowtop/ent";
-import { PgVectorExtension } from "@snowtop/ent-pgvector";
+import config from "../ent.config";
+
+loadConfig(config);
 
 beforeAll(() => {
   const db = process.env.POSTGRES_TEST_DB;
@@ -17,7 +18,13 @@ beforeAll(() => {
       port: Number(process.env.POSTGRES_PORT || 54330),
       sslmode: "disable",
     },
-    extensions: [PgVectorExtension()],
+    devSchema: process.env.POSTGRES_TEST_SCHEMA
+      ? {
+          enabled: true,
+          schemaName: process.env.POSTGRES_TEST_SCHEMA,
+          includePublic: process.env.POSTGRES_TEST_INCLUDE_PUBLIC === "true",
+        }
+      : undefined,
   });
 });
 
