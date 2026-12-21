@@ -61,11 +61,17 @@ jobs:
       env:
         POSTGRES_PASSWORD: 'postgres'
         POSTGRES_USER: 'postgres'
-    - name: Set up Bun for Simple authentication tests
+    - name: Set up Bun
       if: startsWith(matrix.node-version, '24.')
       uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
       with:
         bun-version: 1.4.4
+    - name: Test dev schema isolation with Bun SQL
+      if: startsWith(matrix.node-version, '24.')
+      run: bun test ./src/core/db_search_path.test.ts
+      env:
+        POSTGRES_PASSWORD: postgres
+        POSTGRES_USER: postgres
     - name: Check SWC compilation and file selection
       run: cd swc-tools && npm ci --ignore-scripts && npm test
     - name: Test GraphQL and Passport helpers
