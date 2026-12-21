@@ -81,9 +81,10 @@ or use a fresh invitation for a guest.
 ### Renew a guest invitation
 
 For a legacy, expired, or misplaced link, run the following from `backend` with
-the same database configuration as the server. Set `GUEST_ID` to the guest
-UUID from `guests.id`. The guest must have an existing invitation, a current email address
-and an event with a slug.
+the same environment as the server. Both load `.env` and `ent.yml`. An exported
+`DB_CONNECTION_STRING` takes precedence over both files. Set `GUEST_ID` to the
+guest UUID from `guests.id`. The guest must have an existing invitation, a
+current email address and an event with a slug.
 
 ```sh
 npm run renew-invite -- "$GUEST_ID"

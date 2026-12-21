@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
+import { buildSchema, graphql } from "graphql";
+import eventPageQuery from "../src/__generated__/eventPageQuery.graphql.ts";
 import { parseInvitation, reconcileViewer } from "../src/session.ts";
 
 test("only a URL with neither credential can reuse the saved guest", () => {
@@ -18,6 +21,20 @@ test("only a URL with neither credential can reuse the saved guest", () => {
   ]) {
     assert.equal(parseInvitation(email, code), "incomplete");
   }
+});
+
+test("the organizer event query reports an anonymous viewer", async () => {
+  const schema = buildSchema(
+    readFileSync(new URL("../schema.graphql", import.meta.url), "utf8"),
+  );
+  const { data, errors } = await graphql({
+    schema,
+    source: eventPageQuery.params.text,
+    variableValues: { slug: "wedding" },
+    rootValue: { viewer: { user: null } },
+  });
+  assert.equal(errors, undefined);
+  assert.equal(data.viewer?.user, null);
 });
 
 test("an anonymous viewer clears only the session used for the request", (t) => {

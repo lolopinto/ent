@@ -1,5 +1,8 @@
 import { execFileSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { DB, IDViewer } from "@snowtop/ent";
 import { encodeGQLID } from "@snowtop/ent/graphql";
 import jwt from "jsonwebtoken";
@@ -143,14 +146,27 @@ test("renewing an invitation replaces its code and preserves the RSVP", async ()
     "UPDATE auth_codes SET created_at = now() - interval '31 days', sent_code = true WHERE guest_id = $1",
     [guest.id],
   );
-  const path = execFileSync(
-    process.execPath,
-    ["scripts/renew-invite.cjs", String(guest.id)],
-    {
-      encoding: "utf8",
-    },
-  ).trim();
-  const link = new URL(path, "http://localhost");
+  // Require both configuration files even when CI exports the database URL.
+  const cwd = mkdtempSync(join(tmpdir(), "rsvp-renew-"));
+  const env = { ...process.env };
+  delete env.DB_CONNECTION_STRING;
+  delete env.NODE_ENV;
+  let link: URL;
+  try {
+    writeFileSync(join(cwd, ".env"), "NODE_ENV=test\n");
+    writeFileSync(
+      join(cwd, "ent.yml"),
+      JSON.stringify({ db: { test: DB.getInstance().db.config } }),
+    );
+    const path = execFileSync(
+      process.execPath,
+      [resolve("scripts/renew-invite.cjs"), String(guest.id)],
+      { cwd, env, encoding: "utf8" },
+    );
+    link = new URL(path.trim(), "http://localhost");
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
   expect(link.pathname).toBe(`/events/${slug}/rsvp`);
   const code = link.searchParams.get("code");
   expect(code).not.toBe(input.code);

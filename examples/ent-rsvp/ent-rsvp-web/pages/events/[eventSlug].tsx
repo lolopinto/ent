@@ -5,7 +5,7 @@ import createEnvironment from "../../src/initRelayEnvironment";
 import { QueryRenderer } from "react-relay";
 import {
   eventPageQuery as eventQueryOperation,
-  eventPageQueryResponse,
+  eventPageQuery$data as eventPageQueryResponse,
 } from "../../src/__generated__/eventPageQuery.graphql";
 import query from "../../src/queries/eventPage";
 import Card from "react-bootstrap/Card";
@@ -80,7 +80,9 @@ function renderEventsPage(args: homeArgs) {
   if (!props) {
     return null;
   }
-  //  console.log(props);
+  if (!props.viewer?.user) {
+    return <Link href="/login">Sign in to manage this event</Link>;
+  }
   if (!props.event) {
     return <Alert variant="danger">Couldn't load event</Alert>;
   }

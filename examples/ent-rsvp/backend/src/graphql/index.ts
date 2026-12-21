@@ -1,9 +1,6 @@
-import { config } from "dotenv";
-import { DB, loadConfig } from "@snowtop/ent";
+import "../../config/init.cjs";
+import { DB } from "@snowtop/ent";
 import { createApp } from "./app";
-
-config();
-loadConfig("ent.yml");
 
 process.on("uncaughtException", (err) => {
   console.error("There was an uncaught error", err);

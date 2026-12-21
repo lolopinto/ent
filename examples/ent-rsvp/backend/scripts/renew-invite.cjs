@@ -1,4 +1,5 @@
 const { randomBytes } = require("node:crypto");
+require("../config/init.cjs");
 const { DB } = require("@snowtop/ent");
 
 async function renewInvite(guestId) {

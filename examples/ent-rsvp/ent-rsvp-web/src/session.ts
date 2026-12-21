@@ -36,7 +36,7 @@ export function getStoredCreds(): LoggedinCreds | null {
   }
 }
 
-// The home query selects only user, and the RSVP query selects only guest.
+// Organizer queries select user and the RSVP query selects guest.
 // A missing field says nothing about the session. An explicit null does.
 export function reconcileViewer(
   session: LoggedinCreds,
