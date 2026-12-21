@@ -9,8 +9,16 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 
 ## [Unreleased]
 
+### Added
+
+- Use `query.ExtensionEq` and `query.ExtensionNotEq` for explicit comparisons on PostgreSQL extension columns outside the search path (#2066).
+- Share PostgreSQL extension declarations between codegen and the runtime with `ent.config.ts`. Pass the imported config to `loadConfig` before opening a database connection or building queries (#2066).
+- PostgreSQL projects can declare `sharedRevisions` in `ent.config.ts`. Codegen records them in `schema.py` for standalone migrations. Branches verify the owner’s history and optional shared tables and columns before skipping those revisions in both directions (#2066).
+
 ### Changed
 
+- **Breaking for PostgreSQL extensions** — move `GlobalSchema.dbExtensions` to `extensions` in `ent.config.ts` and remove `runtimeSchemas`. Set `installSchema` for generated types and operator classes. Existing equality and membership filters can stay unchanged when the same operators remain visible on `search_path`, as with extensions in `public` on the default path. PostGIS and pgvector query helpers now require a configured or explicit schema, including for `public`. Upgrade runtime, companion packages and migration tools together. Regenerate with `tsent codegen --write-all` and review the diff. See the [upgrade guide](docs/docs/advanced-topics/configuration.md#upgrading-existing-postgresql-projects) (#2066).
+- **Breaking for dev schemas** — provision shared extensions at database scope. Branch migrations validate installations and ignore `includePublic`. Branch downgrades retain revision files. Reserve `public` for database setup and disable dev schemas for squash, revision editing and offline migration ranges (#2066).
 - The Passport test session initializer now rejects production use. Simple now uses `userAuthJWT` as its only login and requires `JWT_SECRET` in production. Run RSVP and Todo migrations as a separate release step (#2064).
 - Release `tsent` v0.3.12 and `auto_schema` 0.0.44 for format 2 PostgreSQL snapshots. Existing snapshots can refresh without an application migration (#2063).
 - PostgreSQL `schema.sql` now preserves installed versions unless explicitly pinned and uses the replay server's defaults and dependencies for unpinned installs. Pin the version when generating seed changes from an Ent-managed extension's tables (#2062).
@@ -25,6 +33,13 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 
 ### Fixed
 
+- Resolve generated dev-schema state within the application so nested backends use the same branch for runtime writes and edge IDs during codegen (#2066).
+- Preserve PostgreSQL extension equality for primary key reads, edits, deletes, unique lookups and conflict reloads, including composite unique constraints and indexes. Ordered loads keep matches when the stored and requested IDs differ in case. Restore SQLAlchemy `CITEXT` and `HSTORE` columns in branch downgrades (#2066).
+- Preserve Ent-managed extension provisioning in squashed PostgreSQL history. Reject partial or unknown canonical revision IDs before branch replay (#2066).
+- Compare extension types using PostgreSQL's type identity and modifiers, including alternate spellings and vector dimensions. Validate extension declarations for derived and extra edge fields before generating SQL (#2066).
+- Keep PostgreSQL migration history and unqualified DDL in the branch schema. Exclude Ent's registry from comparisons. Resolve structured extension types and index operator classes during online branch replay, including after a schema move (#2066).
+- Check extension prerequisites in the correct application directory before generating a branch schema. Preserve SQL output files when a branch export is rejected (#2066).
+- Preserve tenant connection settings on Node and Bun. Qualify PostGIS functions and pgvector casts and operators without changing the application's search path (#2066).
 - Simple treats malformed JWT payloads as anonymous requests instead of returning HTTP 500 (#2064).
 - Simple signs and verifies tokens with the key of the app handling the request, even when multiple apps run in the same process (#2064).
 - Preserve Simple’s edge IDs across repeated `npm run codegen` runs starting from an empty PostgreSQL database (#2064).

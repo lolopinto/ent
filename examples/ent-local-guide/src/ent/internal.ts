@@ -15,8 +15,4 @@ export * from "./place/query/place_to_reviews_query";
 export * from "./user/query/user_to_created_places_query";
 export * from "./user/query/user_to_favorite_places_query";
 export * from "./user/query/user_to_place_reviews_query";
-import { setGlobalSchema } from "@snowtop/ent";
 import "../global_augment";
-import globalSchema from "../schema/global_schema";
-
-setGlobalSchema(globalSchema);

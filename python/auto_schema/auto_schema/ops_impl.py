@@ -270,10 +270,25 @@ def create_full_text_index(operations: ops.Operations, operation: ops.CreateFull
     )
 
 
+def _shared_extension(operations, name):
+    context = operations.get_context()
+    if not context.opts.get("ent_dev_schema"):
+        return False
+    # Only the current declaration is validated at branch entry. Historical
+    # versions and locations must never trigger changes to that installation.
+    metadata = context.opts["target_metadata"]
+    extensions = metadata.info.get("db_extensions", {}).get("public", [])
+    if not any(ext["name"].lower() == name.lower() for ext in extensions):
+        raise ValueError(f'declare shared db extension "{name}" before replaying this revision')
+    return True
+
+
 @Operations.implementation_for(ops.CreateExtensionOp)
 def create_db_extension(
     operations: ops.Operations, operation: ops.CreateExtensionOp
 ):
+    if _shared_extension(operations, operation.extension["name"]):
+        return
     extension = operation.extension
     name = _quote_ident(extension["name"])
     stmt = f"CREATE EXTENSION IF NOT EXISTS {name}"
@@ -371,6 +386,8 @@ END"""
 def drop_db_extension(
     operations: ops.Operations, operation: ops.DropExtensionOp
 ):
+    if _shared_extension(operations, operation.extension["name"]):
+        return
     stmt = f"DROP EXTENSION IF EXISTS {_quote_ident(operation.extension['name'])}"
     if operation.extension.get("drop_cascade") is True:
         stmt = f"{stmt} CASCADE"
@@ -381,6 +398,8 @@ def drop_db_extension(
 def update_db_extension(
     operations: ops.Operations, operation: ops.UpdateExtensionOp
 ):
+    if _shared_extension(operations, operation.extension_name):
+        return
     stmt = (
         f"ALTER EXTENSION {_quote_ident(operation.extension_name)} "
         f"UPDATE TO {_quote_literal(operation.to_version)}"
@@ -392,6 +411,8 @@ def update_db_extension(
 def set_db_extension_schema(
     operations: ops.Operations, operation: ops.SetExtensionSchemaOp
 ):
+    if _shared_extension(operations, operation.extension_name):
+        return
     stmt = (
         f"ALTER EXTENSION {_quote_ident(operation.extension_name)} "
         f"SET SCHEMA {_quote_ident(operation.to_schema)}"

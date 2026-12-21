@@ -2,11 +2,14 @@ package db
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/lolopinto/ent/internal/codegen"
 	"github.com/lolopinto/ent/internal/codegen/codegenapi"
 	"github.com/lolopinto/ent/internal/schema"
 	"github.com/lolopinto/ent/internal/schema/base"
@@ -2654,10 +2657,9 @@ func TestDBExtensionsTemplateData(t *testing.T) {
 			GlobalSchema: &input.GlobalSchema{
 				DBExtensions: []*input.DBExtension{
 					{
-						Name:           "postgis",
-						ProvisionedBy:  "ent",
-						InstallSchema:  "public",
-						RuntimeSchemas: []string{"public"},
+						Name:          "postgis",
+						ProvisionedBy: "ent",
+						InstallSchema: "public",
 					},
 					{
 						Name:          "vector",
@@ -2674,12 +2676,12 @@ func TestDBExtensionsTemplateData(t *testing.T) {
 	require.Len(t, template.DBExtensions, 2)
 	assert.Equal(
 		t,
-		"{\"name\":\"postgis\", \"provisioned_by\":\"ent\", \"version\":None, \"install_schema\":\"public\", \"runtime_schemas\":[\"public\"], \"drop_cascade\":False}",
+		"{\"name\":\"postgis\", \"provisioned_by\":\"ent\", \"version\":None, \"install_schema\":\"public\", \"drop_cascade\":False}",
 		template.DBExtensions[0],
 	)
 	assert.Equal(
 		t,
-		"{\"name\":\"vector\", \"provisioned_by\":\"external\", \"version\":None, \"install_schema\":None, \"runtime_schemas\":[], \"drop_cascade\":True}",
+		"{\"name\":\"vector\", \"provisioned_by\":\"external\", \"version\":None, \"install_schema\":None, \"drop_cascade\":True}",
 		template.DBExtensions[1],
 	)
 }
@@ -3556,4 +3558,91 @@ func getEdgeByName(edgeName string, t *testing.T) *dbEdgeInfo {
 	}
 	require.Fail(t, "no edge for %s found", edgeName)
 	return nil
+}
+
+func TestNestedAppExtensionPreflight(t *testing.T) {
+	if !strings.HasPrefix(os.Getenv("DB_CONNECTION_STRING"), "postgres") {
+		t.Skip("extension preflight requires PostgreSQL")
+	}
+	t.Setenv("NODE_ENV", "test")
+	t.Setenv("ENT_DEV_SCHEMA_ENABLED", "")
+	root := filepath.Join(t.TempDir(), "backend")
+	path := filepath.Join(root, "src", "schema")
+	require.NoError(t, os.MkdirAll(path, 0755))
+	cfgFile := filepath.Join(root, "ent.yml")
+	require.NoError(t, os.WriteFile(cfgFile, []byte("devSchema:\n  enabled: true\n  schemaName: feature\n"), 0600))
+	cfg, err := codegen.NewConfig(path, "backend")
+	require.NoError(t, err)
+	model, err := schema.ParseFromInputSchema(cfg, &input.Schema{
+		GlobalSchema: &input.GlobalSchema{DBExtensions: []*input.DBExtension{
+			{Name: "ent_missing_extension", InstallSchema: "public", ProvisionedBy: "ent"},
+		}},
+	}, base.TypeScript)
+	require.NoError(t, err)
+	err = newDBSchema(model, cfg).processSchema(cfg)
+	require.ErrorContains(t, err, "provision extension ent_missing_extension")
+	require.NoFileExists(t, filepath.Join(path, "schema.py"))
+
+	// The same app can bootstrap a managed extension in database scope.
+	require.NoError(t, os.WriteFile(cfgFile, []byte("devSchema:\n  enabled: false\n"), 0600))
+	cfg, err = codegen.NewConfig(path, "backend")
+	require.NoError(t, err)
+	require.NoError(t, newDBSchema(model, cfg).checkExtensionLocations())
+}
+
+func TestExtensionReferencesUseGlobalInstallSchema(t *testing.T) {
+	model := &input.Schema{
+		GlobalSchema: &input.GlobalSchema{DBExtensions: []*input.DBExtension{
+			{Name: "example", InstallSchema: `Shared "Types"`},
+		}},
+		Nodes: map[string]*input.Node{"Record": {
+			Fields: []*input.Field{
+				{Name: "id", Type: &input.FieldType{DBType: input.UUID}, PrimaryKey: true},
+				{Name: "feature", Type: &input.FieldType{DBType: input.String, Type: "Feature", GraphQLType: "Feature",
+					PostgresType: "feature(12,3)[]", DBExtension: "example"}},
+			},
+			Indices: []*input.Index{{Name: "record_idx", Columns: []string{"feature"}, IndexType: "gin",
+				DBExtension: "example", Ops: map[string]string{"feature": "feature_ops"}}},
+		}},
+	}
+	db := getSchemaFromInput(t, model)
+	table := getTestTableFromSchema("Record", db, t)
+	column := getTestColumnFromTable(t, table, "feature")
+	assert.Equal(t, `auto_schema.schema_item.CustomSQLAlchemyType("\"Shared \"\"Types\"\"\".feature(12,3)[]")`, column.DBType)
+	idx := getTestIndexedConstraintFromTable(t, table, "feature").(*indexConstraint)
+	assert.Equal(t, `"Shared ""Types""".feature_ops`, idx.ops["feature"])
+	assert.Equal(t, "feature_ops", model.Nodes["Record"].Indices[0].Ops["feature"])
+	assert.Len(t, db.references, 2)
+}
+
+func TestExtraEdgeColumnUsesResolvedExtension(t *testing.T) {
+	db := getSchemaFromInput(t, &input.Schema{
+		GlobalSchema: &input.GlobalSchema{
+			DBExtensions: []*input.DBExtension{{Name: "vector", InstallSchema: "shared"}},
+			ExtraEdgeFields: []*input.Field{{Name: "feature", Type: &input.FieldType{
+				DBType: input.String, Type: "Feature", GraphQLType: "Feature", PostgresType: "VECTOR(6)", DBExtension: "vector",
+			}}},
+			EdgeIndices: []*input.Index{{Name: "edge_idx", Columns: []string{"feature"}, IndexType: "hnsw", DBExtension: "vector", Ops: map[string]string{"feature": "VECTOR_L2_OPS"}}},
+		},
+		Nodes: map[string]*input.Node{"User": {
+			Fields:     []*input.Field{{Name: "id", Type: &input.FieldType{DBType: input.UUID}, PrimaryKey: true}},
+			AssocEdges: []*input.AssocEdge{{Name: "friends", SchemaName: "User"}},
+		}},
+	})
+	table := db.tableMap["user_friends_edges"]
+	require.NotNil(t, table)
+	col := getTestColumnFromTable(t, table, "feature")
+	require.Equal(t, `auto_schema.schema_item.CustomSQLAlchemyType("\"shared\".vector(6)")`, col.DBType)
+	idx := getTestIndexedConstraintFromTable(t, table, "feature").(*indexConstraint)
+	require.Equal(t, `"shared".vector_l2_ops`, idx.ops["feature"])
+	require.Len(t, db.references, 2)
+}
+
+func TestSharedRevisionsTemplateData(t *testing.T) {
+	raw, err := input.ParseSchema([]byte(`{"sharedRevisions":{"ids":["abc","def"],"ownerSchema":"main","requires":{"shared":{"users":["id"],"audit log":[]}}}}`))
+	require.NoError(t, err)
+	db := getSchemaFromInput(t, raw)
+	template, err := db.getSchemaForTemplate(db.cfg)
+	require.NoError(t, err)
+	require.Equal(t, `metadata.info["shared_revisions"] = {"ids":["abc","def"],"ownerSchema":"main","requires":{"shared":{"audit log":[],"users":["id"]}}}`, template.SharedRevisions)
 }

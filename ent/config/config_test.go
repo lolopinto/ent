@@ -3,10 +3,13 @@ package config
 import (
 	"net/url"
 	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 
+	"github.com/lolopinto/ent/internal/devschema"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 type testData struct {
@@ -133,6 +136,56 @@ func TestConcurrentGet(t *testing.T) {
 		}
 		assert.Same(t, first, current)
 	}
+}
+
+func TestNestedApplicationConnection(t *testing.T) {
+	t.Setenv("NODE_ENV", "development")
+	t.Setenv("ENT_DEV_SCHEMA_ENABLED", "")
+	root := t.TempDir()
+	app := filepath.Join(root, "backend")
+	child := filepath.Join(app, "dist", "jobs")
+	require.NoError(t, os.MkdirAll(child, 0755))
+	require.NoError(t, os.WriteFile(filepath.Join(app, "ent.yml"), nil, 0644))
+	require.NoError(t, os.Mkdir(filepath.Join(root, ".git"), 0755))
+	require.NoError(t, os.WriteFile(filepath.Join(root, ".git", "HEAD"), []byte("ref: refs/heads/feature"), 0644))
+	require.NoError(t, devschema.WriteState(&devschema.Result{Enabled: true, SchemaName: "another_app"}, devschema.Options{RepoRoot: root}))
+	db := &DBConfig{Dialect: "postgres", Host: "localhost", Database: "notes"}
+	check := func(expected string) {
+		t.Helper()
+		uri, err := url.Parse(db.GetConnectionStr())
+		require.NoError(t, err)
+		assert.Equal(t, expected, uri.Query().Get("search_path"))
+	}
+	t.Chdir(child)
+	check("")
+	state := &devschema.Result{Enabled: true, BranchName: "feature", SchemaName: "feature"}
+	require.NoError(t, devschema.WriteState(state, devschema.Options{SchemaPath: filepath.Join(app, "src", "schema")}))
+	check("feature")
+	t.Chdir(app)
+	check("feature")
+	db.Host = "127.0.0.1"
+	db.Port = 1
+	state.BranchName = "stale"
+	require.NoError(t, devschema.WriteState(state, devschema.Options{RepoRoot: app}))
+	_, err := db.Init()
+	require.ErrorContains(t, err, "current branch")
+}
+
+func TestDevSchemaMigrationURI(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("ENT_DEV_SCHEMA_ENABLED", "true")
+	t.Setenv("NODE_ENV", "development")
+	require.NoError(t, devschema.WriteState(&devschema.Result{
+		Enabled: true, SchemaName: "ent_search", IncludePublic: true,
+	}, devschema.Options{}))
+	db := &DBConfig{Dialect: "postgres", Host: "localhost", Database: "notes", SslMode: "require"}
+	goURI, err := url.Parse(db.GetConnectionStr())
+	require.NoError(t, err)
+	assert.Equal(t, "ent_search,public", goURI.Query().Get("search_path"))
+	migrationURI, err := url.Parse(db.GetSQLAlchemyDatabaseURIgo())
+	require.NoError(t, err)
+	assert.False(t, migrationURI.Query().Has("search_path"))
+	assert.Equal(t, "require", migrationURI.Query().Get("sslmode"))
 }
 
 func TestMigrationSSLMode(t *testing.T) {

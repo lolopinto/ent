@@ -1,3 +1,4 @@
+import json
 import os
 import sys
 import traceback
@@ -5,6 +6,7 @@ import argparse
 import warnings
 import alembic
 from contextlib import nullcontext, redirect_stdout
+from runpy import run_path
 
 import sqlalchemy
 
@@ -19,8 +21,6 @@ if os.getenv('LOCAL_AUTO_SCHEMA') == 'true':
 # that installed when runnning this...
 from auto_schema.runner import Runner
 
-from importlib import import_module
-
 parser = argparse.ArgumentParser(
     description="generate the db schema for an ent", prog='auto_schema')
 required = parser.add_argument_group('required arguments')
@@ -34,10 +34,12 @@ parser.add_argument(
 )
 parser.add_argument(
     '--db_schema_include_public',
-    help='if set, include public in search_path (true/false). defaults to false when db_schema is set',
+    help='accepted for compatibility. public fallback applies only at runtime',
 )
 parser.add_argument('-f', '--fix_edges', help='fix edges in schema into db')
 parser.add_argument('-u', '--upgrade', help='upgrade')
+# Only the automatic upgrade at the start of codegen precedes schema.py generation.
+parser.add_argument('--codegen_shared_revisions', help=argparse.SUPPRESS)
 # this is getting bad and needs to be changed soon to something that's more extensible and makes more sense
 parser.add_argument('-d', '--downgrade', help='downgrade')
 # only applies when downgrading, default is deleting file since it's auto created by schema
@@ -93,6 +95,23 @@ parser.add_argument(
 )
 
 
+def _load_metadata(args):
+    sys.path.append(os.path.relpath(args.schema))
+
+    # Read the requested source even after a same-size rewrite in the
+    # same second. Cached bytecode can still contain the old IDs.
+    metadata = run_path(os.path.join(args.schema, "schema.py"))["get_metadata"]()
+    if args.codegen_shared_revisions is not None:
+        if args.upgrade is None:
+            raise ValueError("codegen shared revisions require an upgrade")
+        shared = json.loads(args.codegen_shared_revisions)
+        if shared is None:
+            metadata.info.pop("shared_revisions", None)
+        else:
+            metadata.info["shared_revisions"] = shared
+    return metadata
+
+
 def main():
     with warnings.catch_warnings():
         # ignore warnings for now
@@ -101,10 +120,7 @@ def main():
 
         try:
             args = parser.parse_args()
-            sys.path.append(os.path.relpath(args.schema))
-
-            schema = import_module('schema')
-            metadata = schema.get_metadata()
+            metadata = _load_metadata(args)
 
             if args.fix_edges:
                 Runner.fix_edges(metadata, args)

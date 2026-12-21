@@ -88,6 +88,42 @@ func TestResolveIgnoreBranchesEnvOverride(t *testing.T) {
 	}
 }
 
+func TestNestedApplicationOwnsGeneratedState(t *testing.T) {
+	root := t.TempDir()
+	writeWorktreeGitHead(t, root, "feature")
+	app := filepath.Join(root, "backend")
+	worker := filepath.Join(app, "dist", "jobs")
+	if err := os.MkdirAll(worker, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(app, "package.json"), []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	parent := Options{RepoRoot: root}
+	if err := WriteState(&Result{Enabled: true, SchemaName: "parent"}, parent); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(worker)
+	if state, err := LoadState(Options{}); err != nil || state != nil {
+		t.Fatalf("expected no inherited state, got %+v, %v", state, err)
+	}
+	if err := WriteState(&Result{Enabled: true, SchemaName: "child"}, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	if state, err := LoadState(Options{RepoRoot: app}); err != nil || state == nil || state.SchemaName != "child" {
+		t.Fatalf("expected state under backend, got %+v, %v", state, err)
+	}
+	if err := WriteState(nil, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	if state, err := LoadState(Options{RepoRoot: app}); err != nil || state != nil {
+		t.Fatalf("expected backend state to be cleared, got %+v, %v", state, err)
+	}
+	if state, err := LoadState(parent); err != nil || state == nil || state.SchemaName != "parent" {
+		t.Fatalf("parent state changed, got %+v, %v", state, err)
+	}
+}
+
 func TestResolveIgnoreBranchesFromState(t *testing.T) {
 	t.Setenv("NODE_ENV", "development")
 	t.Setenv("ENT_DEV_SCHEMA_ENABLED", "")
@@ -223,5 +259,13 @@ func TestBuildSchemaNameLength(t *testing.T) {
 	}
 	if !strings.HasPrefix(name, sanitizeIdentifier(DefaultPrefix)+"_") {
 		t.Fatalf("expected prefix %q, got %q", sanitizeIdentifier(DefaultPrefix), name)
+	}
+}
+
+func TestPublicCannotBeADevSchema(t *testing.T) {
+	t.Setenv("ENT_DEV_SCHEMA_ENABLED", "true")
+	_, err := Resolve(&Config{Enabled: true, SchemaName: "PUBLIC"}, Options{NodeEnv: "development"})
+	if err == nil || !strings.Contains(err.Error(), "different from public") {
+		t.Fatalf("expected public to be reserved, got %v", err)
 	}
 }

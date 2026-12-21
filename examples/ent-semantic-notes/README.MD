@@ -5,7 +5,7 @@ Example schema and query module that uses the shared DB extension stack plus
 search.
 
 Concepts covered:
-- database-level extension declaration via `dbExtensions`
+- database-level extension declaration in `src/ent.config.ts`
 - `vector(n)` field generation
 - semantic nearest-neighbor query helpers
 - ent relationships for workspaces, notes, tags, and note chunks
@@ -20,8 +20,8 @@ the same migration flow. Run `npm run db:up` before using `npm run codegen` or
 Runtime registration is now explicit:
 
 * importing `@snowtop/ent-pgvector` registers the vector parser metadata with Ent
-* `src/testsetup/setup.ts` calls `loadConfig` only when `POSTGRES_TEST_DB` is set
-* the example no longer relies on a generated `src/schema/.ent/extensions.json`
+* `src/testsetup/setup.ts` loads the same config used by codegen before building queries
+* the integration tests open a database connection when `POSTGRES_TEST_DB` is set
 
 The package also includes `HNSWIndex()` and `IVFFlatIndex()` helpers, but this example
 keeps the schema portable to older local pgvector installs by not requiring ANN access

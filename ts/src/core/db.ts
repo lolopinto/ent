@@ -9,12 +9,12 @@ import type {
   RuntimeDevSchemaConfig,
   RuntimeMode,
 } from "./config";
-import { isDevSchemaEnabled, resolveDevSchema } from "./dev_schema";
 import {
-  buildExtensionSearchPath,
-  initializeExtensions,
-  resolveExtensions,
-} from "./extensions";
+  devSchemaSearchPath,
+  isDevSchemaEnabled,
+  resolveDevSchema,
+} from "./dev_schema";
+import { initializeExtensions, resolveExtensions } from "./extensions";
 
 export interface Database extends PoolConfig {
   database?: string;
@@ -52,8 +52,7 @@ interface BunSQLConfig {
   password?: string;
   max?: number;
   tls?: boolean | Record<string, any>;
-  onconnect?: (client: BunSQLClientLike) => void | Promise<void>;
-  onclose?: (client: BunSQLClientLike, err?: Error) => void;
+  connection?: { search_path?: string; options?: string };
 }
 
 interface BunSQLResult extends Array<QueryResultRow> {
@@ -165,7 +164,6 @@ interface clientConfigArgs {
 // database file in yml file
 // database/config.yml
 function getClientConfig(args?: clientConfigArgs): DatabaseInfo | null {
-  const extensions = resolveExtensions(args?.extensions);
   const runtime = normalizeRuntimeMode(
     args?.runtime ?? (process.env.ENT_RUNTIME as RuntimeMode | undefined),
   );
@@ -181,7 +179,7 @@ function getClientConfig(args?: clientConfigArgs): DatabaseInfo | null {
     info.runtime = runtime;
     info.postgresDriver = postgresDriver;
     info.devSchema = args?.devSchema;
-    info.extensions = extensions;
+    info.extensions = args?.extensions;
     return info;
   }
 
@@ -192,7 +190,7 @@ function getClientConfig(args?: clientConfigArgs): DatabaseInfo | null {
       info.runtime = runtime;
       info.postgresDriver = postgresDriver;
       info.devSchema = args?.devSchema;
-      info.extensions = extensions;
+      info.extensions = args?.extensions;
       return info;
     }
 
@@ -220,7 +218,7 @@ function getClientConfig(args?: clientConfigArgs): DatabaseInfo | null {
         runtime,
         postgresDriver,
         devSchema: args?.devSchema,
-        extensions,
+        extensions: args?.extensions,
       };
     }
 
@@ -255,7 +253,7 @@ function getClientConfig(args?: clientConfigArgs): DatabaseInfo | null {
         runtime,
         postgresDriver,
         devSchema: args?.devSchema,
-        extensions,
+        extensions: args?.extensions,
       };
     }
     throw new Error(`invalid yaml configuration in file`);
@@ -279,15 +277,72 @@ function getBunSQLConstructor(): BunSQLConstructor {
   return SQL;
 }
 
+function withPgStartupOptions(
+  config: PoolConfig,
+  searchPath: string | undefined,
+) {
+  const options = [config.options];
+  const url = config.connectionString;
+  let connectionString = url;
+  // Merge URL and pool options before handing them to either driver. Otherwise
+  // pg discards the pool options and Bun discards the URL options.
+  if (url && url.includes("?")) {
+    const start = url.indexOf("?");
+    const end = url.indexOf("#", start);
+    const params = new URLSearchParams(
+      url.slice(start + 1, end < 0 ? undefined : end),
+    );
+    if (params.has("options")) {
+      options.push(...params.getAll("options"));
+      params.delete("options");
+      connectionString =
+        url.slice(0, start) +
+        (params.size ? `?${params}` : "") +
+        (end < 0 ? "" : url.slice(end));
+    }
+  }
+  if (searchPath) {
+    // PostgreSQL applies -c settings in order. The sanitized dev name
+    // always takes precedence over pool and URL options.
+    options.push(`-c search_path=${searchPath}`);
+  }
+  return {
+    ...config,
+    connectionString,
+    options: options.filter(Boolean).join(" "),
+  };
+}
+
 function createBunSQLConfig(
   config: PoolConfig,
-  searchPath?: string,
+  searchPath: string | undefined,
 ): BunSQLConfig {
-  const cfg = config as Database;
   const bunConfig: BunSQLConfig = {};
+  if (searchPath || config.options) {
+    const merged = withPgStartupOptions(config, undefined);
+    bunConfig.connection = {
+      ...(merged.options ? { options: merged.options } : {}),
+      // A direct startup parameter also overrides a Bun URL search_path.
+      ...(searchPath ? { search_path: searchPath } : {}),
+    };
+    config = merged;
+  }
+  const cfg = config as Database;
 
   if (config.connectionString) {
     bunConfig.url = config.connectionString;
+    // Bun can prefer PGDATABASE to the database in a URL. Keep an explicit
+    // target authoritative for both validation and application queries.
+    if (process.env.PGDATABASE) {
+      try {
+        const database = new URL(config.connectionString).pathname.slice(1);
+        if (database) {
+          bunConfig.database = decodeURIComponent(database);
+        }
+      } catch {
+        throw new Error("Invalid PostgreSQL database URL");
+      }
+    }
   } else {
     if (cfg.host) {
       bunConfig.hostname = cfg.host;
@@ -314,14 +369,6 @@ function createBunSQLConfig(
     bunConfig.tls = cfg.sslmode !== "disable";
   } else if (config.ssl !== undefined) {
     bunConfig.tls = config.ssl as boolean | Record<string, any>;
-  }
-
-  if (searchPath) {
-    bunConfig.onconnect = async (client) => {
-      await client.unsafe("SELECT set_config('search_path', $1, false)", [
-        searchPath,
-      ]);
-    };
   }
 
   return bunConfig;
@@ -401,6 +448,7 @@ function createBunQueryable(sql: BunSQLClientLike): PostgresQueryable {
 export default class DB {
   static instance: DB;
   static dialect: Dialect;
+  private static configuredExtensions: RuntimeDBExtension[] = [];
 
   private q: Connection;
   private constructor(public db: DatabaseInfo) {
@@ -411,31 +459,24 @@ export default class DB {
     const resolvedDevSchema = devSchemaEnabled
       ? resolveDevSchema(db.devSchema)
       : { enabled: false };
-    const extensions = db.extensions || [];
 
     if (db.dialect === Dialect.Postgres) {
-      const searchPath = buildExtensionSearchPath(
-        resolvedDevSchema,
-        extensions,
+      const extensions = resolveExtensions(
+        db.extensions === undefined ? DB.configuredExtensions : db.extensions,
       );
+      db.extensions = extensions;
+      const searchPath = devSchemaSearchPath(resolvedDevSchema);
       const postgresDriver = normalizePostgresDriver(db.postgresDriver);
       db.runtime = normalizeRuntimeMode(db.runtime);
       db.postgresDriver = postgresDriver;
 
-      if (postgresDriver === "pg" && searchPath) {
-        const option = `-c search_path=${searchPath}`;
-        db.config = {
-          ...db.config,
-          options: db.config.options
-            ? `${db.config.options} ${option}`
-            : option,
-        };
-      }
       const schemaName = resolvedDevSchema.schemaName;
 
       if (postgresDriver === "bun") {
         const SQL = getBunSQLConstructor();
-        const sql = new SQL(createBunSQLConfig(db.config, searchPath));
+        const sql = new SQL(
+          createBunSQLConfig(db.config, searchPath),
+        );
         const queryable = createBunQueryable(sql);
         const readyTasks: Promise<void>[] = [];
         if (resolvedDevSchema.enabled && schemaName) {
@@ -461,6 +502,9 @@ export default class DB {
         }
         this.q = new BunPostgres(sql, ready);
       } else {
+        if (searchPath || db.config.options) {
+          db.config = withPgStartupOptions(db.config, searchPath);
+        }
         const pool = new Pool(db.config);
         const readyTasks: Promise<void>[] = [];
         if (resolvedDevSchema.enabled && schemaName) {
@@ -543,12 +587,30 @@ export default class DB {
     return DB.instance;
   }
 
+  // Expressions can be constructed before the first lazy connection.
+  // Reading configuration must never open a pool.
+  static getExtensionSchema(name: string): string | undefined {
+    const extensions = DB.instance
+      ? DB.instance.db.extensions
+      : DB.configuredExtensions;
+    return extensions?.find((extension) => extension.name === name)?.installSchema;
+  }
+
   static getDialect(): Dialect {
     if (DB.dialect) {
       return DB.dialect;
     }
     // default to postgres
     return Dialect.Postgres;
+  }
+
+  // An extension-only loadConfig(config) can run before environment setup.
+  // A later explicit or lazy connection inherits these application defaults.
+  static configureExtensions(extensions: RuntimeDBExtension[]) {
+    if (DB.instance) {
+      throw new Error("Load ent.config.ts before opening the database");
+    }
+    DB.configuredExtensions = resolveExtensions(extensions);
   }
 
   static initDB(args?: clientConfigArgs) {
