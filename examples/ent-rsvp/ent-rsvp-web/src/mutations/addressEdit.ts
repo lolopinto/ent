@@ -1,7 +1,7 @@
 import { graphql } from "react-relay";
 import {
   AddressEditInput,
-  addressEditMutationResponse,
+  addressEditMutation$data,
 } from "../__generated__/addressEditMutation.graphql";
 import commit from "./base";
 
@@ -15,4 +15,4 @@ const mutation = graphql`
   }
 `;
 
-export default commit<AddressEditInput, addressEditMutationResponse>(mutation);
+export default commit<AddressEditInput, addressEditMutation$data>(mutation);

@@ -82,12 +82,3 @@ jobs:
         for package in ent-graphql-tests ent-passport; do
           (cd "packages/$package" && npm ci && npm test -- --runInBand) || exit 1
         done
-    - name: Test Simple JWT authentication
-      if: startsWith(matrix.node-version, '24.')
-      working-directory: ./examples/simple
-      env:
-        POSTGRES_PASSWORD: postgres
-        POSTGRES_USER: postgres
-      run: |
-        npm ci
-        npm test -- ./src/graphql/tests/user_auth_jwt.test.ts

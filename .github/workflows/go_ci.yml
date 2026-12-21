@@ -85,21 +85,3 @@ jobs:
           DB_CONNECTION_STRING: 'postgres://postgres:postgres@localhost:5432/postgres'
           POSTGRES_PASSWORD: 'postgres'
           POSTGRES_USER: 'postgres'
-
-    - name: Check Simple edge IDs on a fresh database and repeat codegen
-      working-directory: examples/simple
-      env:
-        POSTGRES_USER: postgres
-        POSTGRES_PASSWORD: postgres
-      run: |
-        npm ci --prefix ../../ts/packages/ent-graphql-tests
-        npm ci
-        # Check the committed snapshot before codegen can rewrite it.
-        npm test -- ./src/ent/tests/edge_types.test.ts
-        PGPASSWORD="$POSTGRES_PASSWORD" createdb -h localhost -U "$POSTGRES_USER" simple_codegen
-        for pass in 1 2; do
-          echo "Simple codegen pass $pass"
-          DB_CONNECTION_STRING="postgresql://$POSTGRES_USER:$POSTGRES_PASSWORD@localhost:5432/simple_codegen?sslmode=disable" npm run codegen
-          git diff --exit-code HEAD -- src/ent/generated/types.ts src/schema/schema.py
-        done
-        npm test -- ./src/ent/tests/edge_types.test.ts

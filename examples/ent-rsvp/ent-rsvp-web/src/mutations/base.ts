@@ -12,6 +12,7 @@ export default function commit<TInput, TResponse>(
       r: TResponse,
       errs: ReadonlyArray<PayloadError> | null | undefined,
     ) => void,
+    onError: (error: Error) => void = console.error,
   ) {
     return commitMutation(environment, {
       mutation,
@@ -24,7 +25,7 @@ export default function commit<TInput, TResponse>(
           Promise.resolve(callback(response as TResponse, errors));
         }
       },
-      onError: (err) => console.error(err),
+      onError,
     });
   };
 }

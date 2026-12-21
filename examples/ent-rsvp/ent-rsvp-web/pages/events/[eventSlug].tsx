@@ -5,7 +5,7 @@ import createEnvironment from "../../src/initRelayEnvironment";
 import { QueryRenderer } from "react-relay";
 import {
   eventPageQuery as eventQueryOperation,
-  eventPageQueryResponse,
+  eventPageQuery$data,
 } from "../../src/__generated__/eventPageQuery.graphql";
 import query from "../../src/queries/eventPage";
 import Card from "react-bootstrap/Card";
@@ -23,7 +23,7 @@ import Form from "react-bootstrap/Form";
 import Link from "next/link";
 import Col from "react-bootstrap/Col";
 import guestGroupCreate from "../../src/mutations/guestGroupCreate";
-import { guestGroupCreateMutationResponse } from "../../src/__generated__/guestGroupCreateMutation.graphql";
+import { guestGroupCreateMutation$data } from "../../src/__generated__/guestGroupCreateMutation.graphql";
 import guestGroupDelete from "../../src/mutations/guestGroupDelete";
 import { MdEdit, MdDelete } from "react-icons/md";
 import importGuests from "../../src/mutations/importGuests";
@@ -67,7 +67,7 @@ export default function EventPage() {
 
 interface homeArgs {
   error: Error | null;
-  props: eventPageQueryResponse;
+  props: eventPageQuery$data;
   retry: () => void;
 }
 
@@ -80,7 +80,9 @@ function renderEventsPage(args: homeArgs) {
   if (!props) {
     return null;
   }
-  //  console.log(props);
+  if (!props.viewer?.user) {
+    return <Link href="/login">Sign in to manage this event</Link>;
+  }
   if (!props.event) {
     return <Alert variant="danger">Couldn't load event</Alert>;
   }
@@ -88,7 +90,7 @@ function renderEventsPage(args: homeArgs) {
   return <EventsPage props={props} reloadData={retry} />;
 }
 
-function EventsPage(arg: { props: eventPageQueryResponse; reloadData }) {
+function EventsPage(arg: { props: eventPageQuery$data; reloadData }) {
   const event = arg.props.event;
 
   return (
@@ -137,7 +139,7 @@ function Activities({ event, reloadData }) {
       environment,
       {
         name: editedActivity.name,
-        eventID: event.id,
+        eventId: event.id,
         description: editedActivity.description,
         startTime: editedActivity.startTime,
         endTime: editedActivity.endTime,
@@ -177,8 +179,8 @@ function Activities({ event, reloadData }) {
           </Fragment>
         ))}
         {!addActivityMode && (
-          <Link href="#">
-            <a onClick={addActivity}>Add activity</a>
+          <Link href="#" onClick={addActivity}>
+            Add activity
           </Link>
         )}
         {addActivityMode && (
@@ -258,13 +260,13 @@ function Guests({ event, reloadData }) {
         </Table>
       </Row>
       <CreateGuestGroup
-        eventID={event.id}
+        eventId={event.id}
         show={showCreateModal}
         setShow={setShowCreateModal}
         reloadData={reloadData}
       />
       <ImportGuests
-        eventID={event.id}
+        eventId={event.id}
         show={showImportModal}
         setShow={setShowImportModal}
         reloadData={reloadData}
@@ -272,7 +274,7 @@ function Guests({ event, reloadData }) {
       <ConfirmDelete
         guestGroup={currentDeletedGuestGroup}
         showModal={showDeleteModal}
-        eventID={event.id}
+        eventId={event.id}
         setShowModal={setShowDeleteModal}
       />
     </Container>
@@ -306,7 +308,7 @@ function Invites({ event, reloadData }) {
         environment,
         {
           id: selectedActivity,
-          inviteID: id,
+          inviteId: id,
         },
         function (r, errs) {
           if (errs && errs.length) {
@@ -320,7 +322,7 @@ function Invites({ event, reloadData }) {
         environment,
         {
           id: selectedActivity,
-          inviteID: id,
+          inviteId: id,
         },
         function (r, errs) {
           if (errs && errs.length) {
@@ -392,8 +394,8 @@ function Invites({ event, reloadData }) {
 
   return (
     <Container>
-      <Link href="#">
-        <a onClick={edit}>Edit invites</a>
+      <Link href="#" onClick={edit}>
+        Edit invites
       </Link>
       <Table striped bordered hover>
         <thead>
@@ -420,12 +422,12 @@ function Invites({ event, reloadData }) {
   );
 }
 
-function ConfirmDelete({ guestGroup, eventID, showModal, setShowModal }) {
+function ConfirmDelete({ guestGroup, eventId, showModal, setShowModal }) {
   const deleteGuestGroup = () => {
     //    delete guest group
     guestGroupDelete(
       environment,
-      eventID,
+      eventId,
       {
         id: guestGroup.id,
       },
@@ -460,12 +462,12 @@ function ConfirmDelete({ guestGroup, eventID, showModal, setShowModal }) {
 }
 
 function CreateGuestGroup(props: {
-  eventID: string;
+  eventId: string;
   show: boolean;
   setShow;
   reloadData;
 }) {
-  const { eventID, show, setShow, reloadData } = props;
+  const { eventId, show, setShow, reloadData } = props;
   const handleClose = () => setShow(false);
   const [invitationName, setInvitationName] = useState("");
   const [guests, setGuests] = useState([]);
@@ -476,7 +478,7 @@ function CreateGuestGroup(props: {
     guestGroupCreate(
       environment,
       {
-        eventID,
+        eventId,
         invitationName,
         guests: guests.map((guest) => {
           return {
@@ -485,7 +487,7 @@ function CreateGuestGroup(props: {
           };
         }),
       },
-      async function (r: guestGroupCreateMutationResponse, errs) {
+      async function (r: guestGroupCreateMutation$data, errs) {
         if (errs && errs.length) {
           return console.error(`error creating guest group`);
         }
@@ -565,8 +567,8 @@ function CreateGuestGroup(props: {
               </Form.Group>
             </Row>
           ))}
-          <Link href="#">
-            <a onClick={addGuest}>Add Guest</a>
+          <Link href="#" onClick={addGuest}>
+            Add Guest
           </Link>
         </Form>
       </Modal.Body>
@@ -580,12 +582,12 @@ function CreateGuestGroup(props: {
 }
 
 function ImportGuests(props: {
-  eventID: string;
+  eventId: string;
   show: boolean;
   setShow;
   reloadData;
 }) {
-  const { eventID, show, setShow, reloadData } = props;
+  const { eventId, show, setShow, reloadData } = props;
   const [file, setFile] = useState(null);
   const handleClose = () => setShow(false);
 
@@ -593,8 +595,7 @@ function ImportGuests(props: {
     e.preventDefault();
     e.stopPropagation();
 
-    //    console.log(eventID, file);
-    importGuests(environment, { eventID, file }, function (r, errs) {
+    importGuests(environment, { eventId, file }, function (r, errs) {
       if (errs && errs.length) {
         return console.error("error importing guests");
       }
@@ -654,7 +655,7 @@ function ImportGuests(props: {
 
 function ConfirmActivityDelete({
   eventActivity,
-  eventID,
+  eventId,
   showModal,
   setShowModal,
 }) {
@@ -662,7 +663,7 @@ function ConfirmActivityDelete({
     //    delete activity
     eventActivityDelete(
       environment,
-      eventID,
+      eventId,
       {
         id: eventActivity.id,
       },
@@ -806,7 +807,7 @@ function EventActivity({ activity, reloadData, event }) {
     <Fragment>
       <ConfirmActivityDelete
         eventActivity={activity}
-        eventID={event.id}
+        eventId={event.id}
         showModal={showDeleteModal}
         setShowModal={setShowDeleteModal}
       />

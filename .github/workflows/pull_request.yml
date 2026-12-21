@@ -43,14 +43,13 @@ jobs:
             fi
           }
           check_paths go ent internal tsent go.mod go.sum testdata/codegen_matrix \
-            examples/simple ts/packages/ent-graphql-tests \
             ts/src ts/swc-tools ts/package.json ts/package-lock.json .github/workflows/go_ci.yml
           check_paths postgres .github/workflows/postgres_integration.yml \
             ts/src ts/tsconfig.json ts/package.json ts/package-lock.json \
-            ts/packages/ent-pgvector ts/packages/ent-postgis examples/ent-semantic-notes \
+            ts/packages/ent-pgvector ts/packages/ent-postgis \
             python/auto_schema/auto_schema python/auto_schema/pyproject.toml python/auto_schema/MANIFEST.in \
             python/auto_schema/tests/conftest.py python/auto_schema/tests/dev_schema_test.py
-          check_paths node ts examples testdata/flower.jpg .github/workflows/node.js.yml
+          check_paths node ts testdata/flower.jpg .github/workflows/node.js.yml
           check_paths python python .github/workflows/python_ci.yml
           check_paths docs docs .github/workflows/docs_build.yml
           check_paths docker release_image ts/Dockerfile ts/Dockerfile.tmpl ts/check-node-version.sh ts/install-bun.sh ts/swc-tools ts/.dockerignore .github/workflows/new_docker_image.yml

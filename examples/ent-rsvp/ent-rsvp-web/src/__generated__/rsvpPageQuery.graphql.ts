@@ -1,130 +1,73 @@
+/**
+ * @generated SignedSource<<88694519b2890dfac6f6e23ae925ba12>>
+ * @lightSyntaxTransform
+ */
+
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
 
-import { ConcreteRequest } from "relay-runtime";
-export type rsvpPageQueryVariables = {
-    slug: string;
+import type { ConcreteRequest } from 'relay-runtime';
+export type rsvpPageQuery$variables = {
+  slug: string;
 };
-export type rsvpPageQueryResponse = {
-    readonly event: {
-        readonly id: string;
-    } | null;
-    readonly viewer: {
-        readonly guest: {
-            readonly guestGroup: {
-                readonly invitedActivities: {
-                    readonly nodes: ReadonlyArray<{
-                        readonly id: string;
-                        readonly name: string;
-                        readonly description: string | null;
-                        readonly startTime: unknown;
-                        readonly endTime: unknown | null;
-                        readonly location: string;
-                        readonly event: {
-                            readonly id: string;
-                        } | null;
-                        readonly address: {
-                            readonly id: string;
-                            readonly street: string;
-                            readonly city: string;
-                            readonly state: string;
-                            readonly zipCode: string;
-                            readonly apartment: string | null;
-                        } | null;
-                    }>;
+export type rsvpPageQuery$data = {
+  readonly event: {
+    readonly id: string;
+  } | null | undefined;
+  readonly viewer: {
+    readonly guest: {
+      readonly guestGroup: {
+        readonly guests: {
+          readonly nodes: ReadonlyArray<{
+            readonly attending: {
+              readonly edges: ReadonlyArray<{
+                readonly dietaryRestrictions: string | null | undefined;
+                readonly node: {
+                  readonly id: string;
                 };
-                readonly guests: {
-                    readonly nodes: ReadonlyArray<{
-                        readonly id: string;
-                        readonly name: string;
-                        readonly emailAddress: string | null;
-                        readonly title: string | null;
-                        readonly attending: {
-                            readonly edges: ReadonlyArray<{
-                                readonly node: {
-                                    readonly id: string;
-                                };
-                                readonly dietaryRestrictions: string | null;
-                            }>;
-                        };
-                        readonly declined: {
-                            readonly nodes: ReadonlyArray<{
-                                readonly id: string;
-                            }>;
-                        };
-                    }>;
-                };
-            } | null;
-        } | null;
-    } | null;
+              }>;
+            };
+            readonly declined: {
+              readonly nodes: ReadonlyArray<{
+                readonly id: string;
+              }>;
+            };
+            readonly emailAddress: string | null | undefined;
+            readonly id: string;
+            readonly name: string;
+            readonly title: string | null | undefined;
+          }>;
+        };
+        readonly invitedActivities: {
+          readonly nodes: ReadonlyArray<{
+            readonly address: {
+              readonly apartment: string | null | undefined;
+              readonly city: string;
+              readonly id: string;
+              readonly state: string;
+              readonly street: string;
+              readonly zipCode: string;
+            } | null | undefined;
+            readonly description: string | null | undefined;
+            readonly endTime: any | null | undefined;
+            readonly event: {
+              readonly id: string;
+            } | null | undefined;
+            readonly id: string;
+            readonly location: string;
+            readonly name: string;
+            readonly startTime: any;
+          }>;
+        };
+      } | null | undefined;
+    } | null | undefined;
+  } | null | undefined;
 };
 export type rsvpPageQuery = {
-    readonly response: rsvpPageQueryResponse;
-    readonly variables: rsvpPageQueryVariables;
+  response: rsvpPageQuery$data;
+  variables: rsvpPageQuery$variables;
 };
-
-
-
-/*
-query rsvpPageQuery(
-  $slug: String!
-) {
-  event(slug: $slug) {
-    id
-  }
-  viewer {
-    guest {
-      guestGroup {
-        invitedActivities: guestGroupToInvitedEvents(first: 100) {
-          nodes {
-            id
-            name
-            description
-            startTime
-            endTime
-            location
-            event {
-              id
-            }
-            address {
-              id
-              street
-              city
-              state
-              zipCode
-              apartment
-            }
-          }
-        }
-        guests {
-          nodes {
-            id
-            name
-            emailAddress
-            title
-            attending: guestToAttendingEvents {
-              edges {
-                node {
-                  id
-                }
-                dietaryRestrictions
-              }
-            }
-            declined: guestToDeclinedEvents {
-              nodes {
-                id
-              }
-            }
-          }
-        }
-        id
-      }
-      id
-    }
-  }
-}
-*/
 
 const node: ConcreteRequest = (function(){
 var v0 = [
@@ -142,7 +85,7 @@ v1 = {
   "storageKey": null
 },
 v2 = [
-  (v1/*: any*/)
+  (v1/*:: as any*/)
 ],
 v3 = {
   "alias": null,
@@ -157,7 +100,7 @@ v3 = {
   "kind": "LinkedField",
   "name": "event",
   "plural": false,
-  "selections": (v2/*: any*/),
+  "selections": (v2/*:: as any*/),
   "storageKey": null
 },
 v4 = {
@@ -189,8 +132,8 @@ v5 = {
       "name": "nodes",
       "plural": true,
       "selections": [
-        (v1/*: any*/),
-        (v4/*: any*/),
+        (v1/*:: as any*/),
+        (v4/*:: as any*/),
         {
           "alias": null,
           "args": null,
@@ -226,7 +169,7 @@ v5 = {
           "kind": "LinkedField",
           "name": "event",
           "plural": false,
-          "selections": (v2/*: any*/),
+          "selections": (v2/*:: as any*/),
           "storageKey": null
         },
         {
@@ -237,7 +180,7 @@ v5 = {
           "name": "address",
           "plural": false,
           "selections": [
-            (v1/*: any*/),
+            (v1/*:: as any*/),
             {
               "alias": null,
               "args": null,
@@ -298,8 +241,8 @@ v6 = {
       "name": "nodes",
       "plural": true,
       "selections": [
-        (v1/*: any*/),
-        (v4/*: any*/),
+        (v1/*:: as any*/),
+        (v4/*:: as any*/),
         {
           "alias": null,
           "args": null,
@@ -337,7 +280,7 @@ v6 = {
                   "kind": "LinkedField",
                   "name": "node",
                   "plural": false,
-                  "selections": (v2/*: any*/),
+                  "selections": (v2/*:: as any*/),
                   "storageKey": null
                 },
                 {
@@ -368,7 +311,7 @@ v6 = {
               "kind": "LinkedField",
               "name": "nodes",
               "plural": true,
-              "selections": (v2/*: any*/),
+              "selections": (v2/*:: as any*/),
               "storageKey": null
             }
           ],
@@ -382,12 +325,12 @@ v6 = {
 };
 return {
   "fragment": {
-    "argumentDefinitions": (v0/*: any*/),
+    "argumentDefinitions": (v0/*:: as any*/),
     "kind": "Fragment",
     "metadata": null,
     "name": "rsvpPageQuery",
     "selections": [
-      (v3/*: any*/),
+      (v3/*:: as any*/),
       {
         "alias": null,
         "args": null,
@@ -412,8 +355,8 @@ return {
                 "name": "guestGroup",
                 "plural": false,
                 "selections": [
-                  (v5/*: any*/),
-                  (v6/*: any*/)
+                  (v5/*:: as any*/),
+                  (v6/*:: as any*/)
                 ],
                 "storageKey": null
               }
@@ -429,11 +372,11 @@ return {
   },
   "kind": "Request",
   "operation": {
-    "argumentDefinitions": (v0/*: any*/),
+    "argumentDefinitions": (v0/*:: as any*/),
     "kind": "Operation",
     "name": "rsvpPageQuery",
     "selections": [
-      (v3/*: any*/),
+      (v3/*:: as any*/),
       {
         "alias": null,
         "args": null,
@@ -458,13 +401,13 @@ return {
                 "name": "guestGroup",
                 "plural": false,
                 "selections": [
-                  (v5/*: any*/),
-                  (v6/*: any*/),
-                  (v1/*: any*/)
+                  (v5/*:: as any*/),
+                  (v6/*:: as any*/),
+                  (v1/*:: as any*/)
                 ],
                 "storageKey": null
               },
-              (v1/*: any*/)
+              (v1/*:: as any*/)
             ],
             "storageKey": null
           }
@@ -483,5 +426,7 @@ return {
   }
 };
 })();
-(node as any).hash = 'c7c7179c0f2e21005fee06deef34ff06';
+
+(node as any).hash = "c7c7179c0f2e21005fee06deef34ff06";
+
 export default node;

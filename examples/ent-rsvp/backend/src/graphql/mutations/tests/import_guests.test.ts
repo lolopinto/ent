@@ -4,6 +4,30 @@ import { encodeGQLID } from "@snowtop/ent/graphql";
 import schema from "src/graphql/generated/schema";
 import { graphqlUploadExpress } from "@snowtop/ent/graphql/upload";
 import { createEvent } from "src/testutils";
+import type { RequestContext } from "@snowtop/ent";
+import { Readable } from "node:stream";
+import { ImportGuestResolver } from "../import_guests";
+
+test("a failed upload rejects the import without saving guest groups", async () => {
+  const event = await createEvent();
+  const context = { getViewer: () => event.viewer } as RequestContext;
+  const error = new Error("upload read failed");
+  async function* chunks() {
+    yield "invitationName,name,emailAddress\nStark,Arya,arya@example.com\n";
+    throw error;
+  }
+  const file = Promise.resolve({
+    filename: "guests.csv",
+    mimetype: "text/csv",
+    encoding: "7bit",
+    createReadStream: () => Readable.from(chunks()),
+  });
+
+  await expect(
+    new ImportGuestResolver().importGuests(context, event.id, file),
+  ).rejects.toBe(error);
+  expect(await event.queryGuestGroups().queryRawCount()).toBe(0);
+});
 
 test("bulk upload. required columns not provided", async () => {
   const event = await createEvent();

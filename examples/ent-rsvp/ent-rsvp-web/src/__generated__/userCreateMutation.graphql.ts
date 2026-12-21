@@ -1,42 +1,33 @@
+/**
+ * @generated SignedSource<<22229127885a5737d1069a44302ee33b>>
+ * @lightSyntaxTransform
+ */
+
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
 
-import { ConcreteRequest } from "relay-runtime";
+import type { ConcreteRequest } from 'relay-runtime';
 export type UserCreateInput = {
-    firstName: string;
-    lastName: string;
-    emailAddress: string;
-    password: string;
+  emailAddress: string;
+  firstName: string;
+  lastName: string;
+  password: string;
 };
-export type userCreateMutationVariables = {
-    input: UserCreateInput;
+export type userCreateMutation$variables = {
+  input: UserCreateInput;
 };
-export type userCreateMutationResponse = {
-    readonly userCreate: {
-        readonly user: {
-            readonly id: string;
-        };
+export type userCreateMutation$data = {
+  readonly userCreate: {
+    readonly user: {
+      readonly id: string;
     };
+  };
 };
 export type userCreateMutation = {
-    readonly response: userCreateMutationResponse;
-    readonly variables: userCreateMutationVariables;
+  response: userCreateMutation$data;
+  variables: userCreateMutation$variables;
 };
-
-
-
-/*
-mutation userCreateMutation(
-  $input: UserCreateInput!
-) {
-  userCreate(input: $input) {
-    user {
-      id
-    }
-  }
-}
-*/
 
 const node: ConcreteRequest = (function(){
 var v0 = [
@@ -85,20 +76,20 @@ v1 = [
 ];
 return {
   "fragment": {
-    "argumentDefinitions": (v0/*: any*/),
+    "argumentDefinitions": (v0/*:: as any*/),
     "kind": "Fragment",
     "metadata": null,
     "name": "userCreateMutation",
-    "selections": (v1/*: any*/),
+    "selections": (v1/*:: as any*/),
     "type": "Mutation",
     "abstractKey": null
   },
   "kind": "Request",
   "operation": {
-    "argumentDefinitions": (v0/*: any*/),
+    "argumentDefinitions": (v0/*:: as any*/),
     "kind": "Operation",
     "name": "userCreateMutation",
-    "selections": (v1/*: any*/)
+    "selections": (v1/*:: as any*/)
   },
   "params": {
     "cacheID": "ea5f216ebdc6835b74254d373b6d3bee",
@@ -110,5 +101,7 @@ return {
   }
 };
 })();
-(node as any).hash = '0b3fddf9252345c0f16a72a5ec88c741';
+
+(node as any).hash = "0b3fddf9252345c0f16a72a5ec88c741";
+
 export default node;
