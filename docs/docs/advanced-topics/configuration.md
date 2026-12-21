@@ -476,11 +476,6 @@ baseline. Arbitrary Python, schema-qualified DDL, `SET search_path` and raw SQL
 can still address shared objects. Review those operations and restrict the
 branch role's privileges.
 
-If you tried the earlier draft with `src/schema/database_revisions.json`, move
-`revisions` to `sharedRevisions.ids`, `schema` to `sharedRevisions.ownerSchema`
-and `requires` to `sharedRevisions.requires`. Remove the JSON file and run
-codegen before using standalone commands.
-
 ### Upgrading existing PostgreSQL projects
 
 1. Upgrade the Ent runtime, extension packages, `tsent` and `auto_schema` together,

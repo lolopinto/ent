@@ -6,7 +6,6 @@ import argparse
 import warnings
 import alembic
 from contextlib import nullcontext, redirect_stdout
-from pathlib import Path
 from runpy import run_path
 
 import sqlalchemy
@@ -99,15 +98,9 @@ parser.add_argument(
 def _load_metadata(args):
     sys.path.append(os.path.relpath(args.schema))
 
-    directory = Path(args.schema)
-    if (directory / "database_revisions.json").exists():
-        raise ValueError(
-            "Move database_revisions.json to sharedRevisions in ent.config.ts, "
-            "remove the JSON file and regenerate schema.py before standalone upgrades"
-        )
     # Read the requested source even after a same-size rewrite in the
     # same second. Cached bytecode can still contain the old IDs.
-    metadata = run_path(str(directory / "schema.py"))["get_metadata"]()
+    metadata = run_path(os.path.join(args.schema, "schema.py"))["get_metadata"]()
     if args.codegen_shared_revisions is not None:
         if args.upgrade is None:
             raise ValueError("codegen shared revisions require an upgrade")

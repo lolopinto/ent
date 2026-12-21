@@ -643,10 +643,6 @@ op.add_column("items", sa.Column("values", postgresql.ARRAY(postgresql.{type_nam
             else:
                 assert result.returncode == 0, result.stderr
 
-        old_config = directory / "database_revisions.json"
-        old_config.write_text('{"revisions":["first"]}')
-        run("--upgrade", "head", error="sharedRevisions")
-        old_config.unlink()
         run("--upgrade", "head")
         # Codegen runs its first upgrade with the old schema.py still on disk.
         run("--db_schema", "feature", "--upgrade", "head", "--codegen_shared_revisions",
@@ -670,7 +666,7 @@ op.add_column("items", sa.Column("values", postgresql.ARRAY(postgresql.{type_nam
         # Removing the declaration during codegen must also supersede the
         # previous schema.py. A current branch no longer needs the owner check.
         source.write_text(valid.replace("first", "stale"))
-        run("--db_schema", "feature", "--upgrade", "head", error="unknown database revisions")
+        run("--db_schema", "feature", "--upgrade", "head", error="unknown shared revisions")
         run("--db_schema", "feature", "--upgrade", "head", "--codegen_shared_revisions", "null")
         source.write_text(valid)
         run("--squash", "all", error="sharedRevisions")
@@ -679,7 +675,7 @@ op.add_column("items", sa.Column("values", postgresql.ARRAY(postgresql.{type_nam
         assert (directory / "versions" / "local.py").exists()
         run("--db_schema", "feature", "--upgrade", "head", error="upgrade database schema")
 
-    def test_database_revisions_require_canonical_history_and_resources(self, new_test_runner, empty_metadata):
+    def test_shared_revisions_require_canonical_history_and_resources(self, new_test_runner, empty_metadata):
         owner = new_test_runner(empty_metadata)
         write_revision(owner, "shared", None,
                        'op.execute("CREATE SCHEMA common")\nop.execute("CREATE TABLE common.directory (id int)")',
@@ -688,7 +684,7 @@ op.add_column("items", sa.Column("values", postgresql.ARRAY(postgresql.{type_nam
                        'op.drop_table("orders")')
         empty_metadata.info["shared_revisions"] = {"ids": ["sha"]}
         branch = new_test_runner(empty_metadata, prev_runner=owner, args_override={"db_schema": "feature"})
-        with pytest.raises(ValueError, match="unknown database revisions"):
+        with pytest.raises(ValueError, match="unknown shared revisions"):
             branch.upgrade()
         empty_metadata.info["shared_revisions"] = {
             "ids": ["shared"], "requires": {"common": {"directory": ["id"]}},

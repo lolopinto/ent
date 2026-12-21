@@ -10,7 +10,7 @@ from alembic.util.langhelpers import Dispatcher
 from uuid import UUID
 from functools import wraps
 
-from .database_revisions import squash_extensions
+from .shared_revisions import squash_extensions
 from .diff import Diff
 from .clause_text import get_clause_text
 from .clearable_string_io import ClearableStringIO

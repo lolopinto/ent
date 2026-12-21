@@ -80,7 +80,7 @@ def squash_extensions(command, target, metadata):
     return creates
 
 
-def _database_scripts(context, branch, metadata):
+def _shared_scripts(context, branch, metadata):
     if "shared_revisions" not in metadata.info:
         return []
     shared = metadata.info["shared_revisions"]
@@ -89,7 +89,7 @@ def _database_scripts(context, branch, metadata):
     owner = shared.get("ownerSchema", "public")
     revisions = shared.get("ids")
     if not isinstance(owner, str) or not owner or owner == branch:
-        raise ValueError("database revisions require a separate owner schema")
+        raise ValueError("shared revisions require a separate owner schema")
     if not isinstance(revisions, list) or not revisions or not all(
         isinstance(rev, str) and rev for rev in revisions
     ) or len(set(revisions)) != len(revisions):
@@ -100,7 +100,7 @@ def _database_scripts(context, branch, metadata):
     scripts = {s.revision: s for s in context.script.walk_revisions()}
     unknown = set(revisions) - scripts.keys()
     if unknown:
-        raise ValueError(f"unknown database revisions: {sorted(unknown)}")
+        raise ValueError(f"unknown shared revisions: {sorted(unknown)}")
     canonical = MigrationContext.configure(
         connection=context.connection, opts={"version_table_schema": owner},
     )
@@ -148,7 +148,7 @@ def branch_migrations(context, metadata):
         extensions = metadata.info.get("db_extensions", {}).get("public", [])
         if extensions:
             compare.validate_shared_extensions(extensions, compare._get_db_extensions(connection), branch)
-        scripts = _database_scripts(context, branch, metadata)
+        scripts = _shared_scripts(context, branch, metadata)
 
     locations = _previous_locations(context, extensions) if extensions else {}
 
