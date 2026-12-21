@@ -76,6 +76,20 @@ export function parseInvitation(
   return { emailAddress: email, code };
 }
 
+// Relay attaches GraphQL errors to the network error when a non-null
+// mutation fails. Only an explicit rejection means the link is invalid.
+export function invitationFailure(
+  error: Error & {
+    source?: { errors?: { extensions?: { code?: string } }[] };
+  },
+) {
+  return error.source?.errors?.some(
+    (e) => e.extensions?.code === "INVALID_INVITATION",
+  )
+    ? "invalid"
+    : "retry";
+}
+
 export function useSession(): [
   null | LoggedinCreds,
   (t: string, v: Viewer) => void,

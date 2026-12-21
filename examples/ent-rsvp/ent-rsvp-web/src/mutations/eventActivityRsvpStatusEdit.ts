@@ -1,7 +1,7 @@
 import { graphql } from "react-relay";
 import {
   EventActivityRsvpStatusEditInput,
-  eventActivityRsvpStatusEditMutationResponse,
+  eventActivityRsvpStatusEditMutation$data,
 } from "../__generated__/eventActivityRsvpStatusEditMutation.graphql";
 import commit from "./base";
 
@@ -19,5 +19,5 @@ const mutation = graphql`
 
 export default commit<
   EventActivityRsvpStatusEditInput,
-  eventActivityRsvpStatusEditMutationResponse
+  eventActivityRsvpStatusEditMutation$data
 >(mutation);

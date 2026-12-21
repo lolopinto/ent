@@ -1,15 +1,18 @@
 import { graphql } from "react-relay";
-import { importGuestsMutationResponse } from "../__generated__/importGuestsMutation.graphql";
+import {
+  importGuestsMutation$data,
+  importGuestsMutation$variables,
+} from "../__generated__/importGuestsMutation.graphql";
 import commit from "./base";
 const mutation = graphql`
-  mutation importGuestsMutation($eventID: ID!, $file: Upload!) {
-    importGuests(eventID: $eventID, file: $file) {
+  mutation importGuestsMutation($eventId: ID!, $file: Upload!) {
+    importGuests(eventId: $eventId, file: $file) {
       id
     }
   }
 `;
 
 export default commit<
-  { eventID: string; file: File },
-  importGuestsMutationResponse
+  importGuestsMutation$variables,
+  importGuestsMutation$data
 >(mutation, true);

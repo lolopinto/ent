@@ -1,7 +1,7 @@
 import { graphql } from "react-relay";
 import {
   AuthUserInput,
-  authUserMutationResponse,
+  authUserMutation$data,
 } from "../__generated__/authUserMutation.graphql";
 import commit from "./base";
 
@@ -22,4 +22,4 @@ const mutation = graphql`
   }
 `;
 
-export default commit<AuthUserInput, authUserMutationResponse>(mutation);
+export default commit<AuthUserInput, authUserMutation$data>(mutation);

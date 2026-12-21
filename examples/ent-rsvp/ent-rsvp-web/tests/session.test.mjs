@@ -2,8 +2,14 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { buildSchema, graphql } from "graphql";
+import relay from "relay-runtime";
+import authGuest from "../src/__generated__/authGuestMutation.graphql.ts";
 import eventPageQuery from "../src/__generated__/eventPageQuery.graphql.ts";
-import { parseInvitation, reconcileViewer } from "../src/session.ts";
+import {
+  invitationFailure,
+  parseInvitation,
+  reconcileViewer,
+} from "../src/session.ts";
 
 test("only a URL with neither credential can reuse the saved guest", () => {
   assert.equal(parseInvitation(undefined, undefined), null);
@@ -23,9 +29,60 @@ test("only a URL with neither credential can reuse the saved guest", () => {
   }
 });
 
+test("only a rejected invitation should send a guest to the organizer", async () => {
+  function check(fetch) {
+    const environment = new relay.Environment({
+      network: relay.Network.create(fetch),
+      store: new relay.Store(new relay.RecordSource()),
+    });
+    return new Promise((resolve, reject) => {
+      relay.commitMutation(environment, {
+        mutation: authGuest,
+        variables: {
+          input: { emailAddress: "guest@example.com", code: "invite" },
+        },
+        onError: (error) => resolve(invitationFailure(error)),
+        onCompleted: () => reject(new Error("expected the login to fail")),
+      });
+    });
+  }
+
+  assert.equal(
+    await check(async () => {
+      throw new TypeError("offline");
+    }),
+    "retry",
+  );
+  assert.equal(
+    await check(async () => ({
+      data: null,
+      errors: [{ message: "Service unavailable" }],
+    })),
+    "retry",
+  );
+  assert.equal(
+    await check(async () => ({
+      data: null,
+      errors: [
+        {
+          message: "Invalid invitation",
+          extensions: { code: "INVALID_INVITATION" },
+        },
+      ],
+    })),
+    "invalid",
+  );
+});
+
 test("the organizer event query reports an anonymous viewer", async () => {
   const schema = buildSchema(
-    readFileSync(new URL("../schema.graphql", import.meta.url), "utf8"),
+    readFileSync(
+      new URL(
+        "../../backend/src/graphql/generated/schema.gql",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
   );
   const { data, errors } = await graphql({
     schema,

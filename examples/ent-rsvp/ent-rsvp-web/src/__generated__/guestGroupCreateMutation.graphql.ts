@@ -1,49 +1,43 @@
+/**
+ * @generated SignedSource<<291c9ce0660c3ac6fd76252485554bae>>
+ * @lightSyntaxTransform
+ */
+
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
 
-import { ConcreteRequest } from "relay-runtime";
+import type { ConcreteRequest } from 'relay-runtime';
+export type GuestTag = "COWORKER" | "FAMILY" | "FRIEND" | "%future added value";
 export type GuestGroupCreateInput = {
-    invitationName: string;
-    eventID: string;
-    guests?: Array<GuestGuestGroupCreateInput> | null;
+  eventId: string;
+  guests?: ReadonlyArray<GuestGuestGroupCreateInput> | null | undefined;
+  invitationName: string;
+  tag?: GuestTag | null | undefined;
 };
 export type GuestGuestGroupCreateInput = {
-    addressId?: string | null;
-    name: string;
-    emailAddress?: string | null;
-    title?: string | null;
+  addressId?: string | null | undefined;
+  emailAddress?: string | null | undefined;
+  guestDataId?: string | null | undefined;
+  name: string;
+  tag?: GuestTag | null | undefined;
+  title?: string | null | undefined;
 };
-export type guestGroupCreateMutationVariables = {
-    input: GuestGroupCreateInput;
+export type guestGroupCreateMutation$variables = {
+  input: GuestGroupCreateInput;
 };
-export type guestGroupCreateMutationResponse = {
-    readonly guestGroupCreate: {
-        readonly guestGroup: {
-            readonly id: string;
-            readonly invitationName: string;
-        };
+export type guestGroupCreateMutation$data = {
+  readonly guestGroupCreate: {
+    readonly guestGroup: {
+      readonly id: string;
+      readonly invitationName: string;
     };
+  };
 };
 export type guestGroupCreateMutation = {
-    readonly response: guestGroupCreateMutationResponse;
-    readonly variables: guestGroupCreateMutationVariables;
+  response: guestGroupCreateMutation$data;
+  variables: guestGroupCreateMutation$variables;
 };
-
-
-
-/*
-mutation guestGroupCreateMutation(
-  $input: GuestGroupCreateInput!
-) {
-  guestGroupCreate(input: $input) {
-    guestGroup {
-      id
-      invitationName
-    }
-  }
-}
-*/
 
 const node: ConcreteRequest = (function(){
 var v0 = [
@@ -99,20 +93,20 @@ v1 = [
 ];
 return {
   "fragment": {
-    "argumentDefinitions": (v0/*: any*/),
+    "argumentDefinitions": (v0/*:: as any*/),
     "kind": "Fragment",
     "metadata": null,
     "name": "guestGroupCreateMutation",
-    "selections": (v1/*: any*/),
+    "selections": (v1/*:: as any*/),
     "type": "Mutation",
     "abstractKey": null
   },
   "kind": "Request",
   "operation": {
-    "argumentDefinitions": (v0/*: any*/),
+    "argumentDefinitions": (v0/*:: as any*/),
     "kind": "Operation",
     "name": "guestGroupCreateMutation",
-    "selections": (v1/*: any*/)
+    "selections": (v1/*:: as any*/)
   },
   "params": {
     "cacheID": "860527ea4cfcce075e93ab0163f0b63a",
@@ -124,5 +118,7 @@ return {
   }
 };
 })();
-(node as any).hash = '15230261aee8aa1440199180d49456fc';
+
+(node as any).hash = "15230261aee8aa1440199180d49456fc";
+
 export default node;
