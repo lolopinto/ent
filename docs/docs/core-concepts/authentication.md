@@ -4,10 +4,7 @@ sidebar_position: 5
 
 # Authentication
 
-Ent uses the viewer on the request context to evaluate privacy rules. The examples show two ways to authenticate that viewer.
-
-- [Simple](https://github.com/lolopinto/ent/blob/main/examples/simple/src/graphql/app.ts) registers a [JWT handler](https://github.com/lolopinto/ent/blob/main/examples/simple/src/graphql/jwt.ts) and calls `buildContext` for each GraphQL request.
-- [RSVP](https://github.com/lolopinto/ent/blob/main/examples/ent-rsvp/backend/src/context/context.ts) builds its own request context. Its [login mutations](https://github.com/lolopinto/ent/blob/main/examples/ent-rsvp/backend/src/graphql/mutations/auth/auth.ts) distinguish organizers signing in with a password from guests following an invitation.
+Ent uses the viewer on the request context to evaluate privacy rules.
 
 ## AuthHandler
 
