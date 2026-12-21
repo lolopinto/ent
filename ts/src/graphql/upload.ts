@@ -65,14 +65,21 @@ function guardUploadReader(stream: Readable): Readable {
 export const GraphQLUpload = GraphQLUploadImport as GraphQLScalarType;
 
 function guardFile(file: FileUpload): FileUpload {
-  // Preserve non-enumerable upload metadata and the original stream options.
+  // Custom processors may freeze the file. Install the guard before defining
+  // any read-only properties on the copy, including non-enumerable metadata.
+  const descriptors = Object.getOwnPropertyDescriptors(file);
+  const method = descriptors.createReadStream;
+  descriptors.createReadStream = {
+    value: (...args) => guardUploadReader(file.createReadStream(...args)),
+    configurable: method?.configurable ?? true,
+    enumerable: method?.enumerable ?? true,
+    writable: method === undefined || method.writable,
+  };
   const result: FileUpload = Object.create(
     Object.getPrototypeOf(file),
-    Object.getOwnPropertyDescriptors(file),
+    descriptors,
   );
-  result.createReadStream = (...args) =>
-    guardUploadReader(file.createReadStream(...args));
-  return result;
+  return Object.isExtensible(file) ? result : Object.preventExtensions(result);
 }
 
 type Operation = { variables?: unknown };

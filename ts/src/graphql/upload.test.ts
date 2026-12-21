@@ -80,6 +80,33 @@ test.each([
   }
 });
 
+test("a custom request processor can supply frozen upload metadata", async () => {
+  const writer = new WriteStream();
+  const upload = new Upload();
+  const file = Object.freeze({
+    filename: "frozen.csv",
+    mimetype: "text/csv",
+    encoding: "7bit",
+    createReadStream: () => writer.createReadStream(),
+  });
+  try {
+    upload.resolve(file);
+    await processUpload(upload);
+    const guarded = (await GraphQLUpload.parseValue(upload)) as FileUpload;
+    expect(Object.isFrozen(guarded)).toBe(true);
+    expect(guarded.filename).toBe(file.filename);
+    writer.end("first,row");
+    await once(writer, "finish");
+    expect(await text(guarded.createReadStream())).toBe("first,row");
+    fs.ftruncateSync(writer._fd, 0);
+    await expect(text(guarded.createReadStream())).rejects.toThrow(
+      "Upload ended before all written bytes were read",
+    );
+  } finally {
+    writer.release();
+  }
+});
+
 test("empty uploads reach EOF normally", async () => {
   const { writer, file } = await startUpload();
   try {
