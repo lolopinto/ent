@@ -33,13 +33,17 @@ ENV PATH="/opt/venv/bin:${PATH}"
 RUN python -c "import psycopg2, alembic, auto_schema" && tsent --help >/dev/null
 ```
 
-Run `tsent upgrade` from the application directory containing its checked-in
-migrations and database configuration. For code generation, also install the
-project's Node or Bun runtime, `@snowtop/ent` and its dependencies, the
-configured formatter and ripgrep for custom GraphQL discovery. The CLI
-embeds the code generation templates and fallback Biome config. A project's
-`biome.json` or `biome.jsonc` still takes precedence. No Go module directory
-needs to be copied.
+For migrations, copy both `src/schema/schema.py` and the entire
+`src/schema/versions/` directory into the image. Preserve those paths relative
+to the application directory, supply the database configuration and run
+`tsent upgrade` from that directory. Without `schema.py`, the command exits
+successfully without applying any migrations.
+
+For code generation, also install the project's Node or Bun runtime,
+`@snowtop/ent` and its dependencies, the configured formatter and ripgrep
+for custom GraphQL discovery. The CLI embeds the code generation templates
+and fallback Biome config. A project's `biome.json` or `biome.jsonc` still
+takes precedence. No Go module directory needs to be copied.
 
 ## Publishing
 
