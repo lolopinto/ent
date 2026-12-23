@@ -1,6 +1,7 @@
 package db
 
 import (
+	"embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,8 +26,10 @@ import (
 	"github.com/lolopinto/ent/ent/config"
 	"github.com/lolopinto/ent/internal/field"
 	"github.com/lolopinto/ent/internal/schema"
-	"github.com/lolopinto/ent/internal/util"
 )
+
+//go:embed db_schema.tmpl
+var templates embed.FS
 
 type Step struct {
 	db *dbSchema
@@ -899,11 +902,11 @@ func (s *dbSchema) writeSchemaFile(cfg *codegen.Config) error {
 	}
 	if err := file.Write(
 		&file.TemplatedBasedFileWriter{
-			Config:            cfg,
-			Data:              data,
-			AbsPathToTemplate: util.GetAbsolutePath("db_schema.tmpl"),
-			TemplateName:      "db_schema.tmpl",
-			PathToFile:        fmt.Sprintf("%s/schema.py", s.cfg.GetRootPathToConfigs()),
+			Config:       cfg,
+			Data:         data,
+			TemplateFS:   templates,
+			TemplatePath: "db_schema.tmpl",
+			PathToFile:   fmt.Sprintf("%s/schema.py", s.cfg.GetRootPathToConfigs()),
 		},
 	); err != nil {
 		return err
