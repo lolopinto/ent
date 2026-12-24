@@ -150,8 +150,8 @@ implements {{useTypeImport "Ent"}}<{{$viewerType}}>
       // @ts-ignore pass to mixin
       super(viewer, data, mode{{if $mixinInfo.OverriddenFields}}, [{{range $mixinInfo.OverriddenFields}}{{printf "%q" .}},{{end}}]{{end}});
     {{ end -}}
-    {{range $field := .FieldInfo.EntFields -}}
-      {{ if fieldLoadedInBaseClass $schema $field -}}
+    {{range $field := .FieldInfo.FieldsToLoad -}}
+      {{ if not ($schema.PatternFieldWithMixin $field) -}}
         {{$val := printf "data.%s" $field.GetDbColName -}}
         this.{{$field.TsFieldName $cfg}} = {{callAndConvertFunc $field $cfg $val "mode" }}
       {{ end -}}
