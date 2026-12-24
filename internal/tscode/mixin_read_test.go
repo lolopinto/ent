@@ -19,15 +19,20 @@ func TestEntityOwnsOverriddenMixinReads(t *testing.T) {
 	stringField := func(name, pattern string) *input.Field {
 		return &input.Field{Name: name, Type: &input.FieldType{DBType: input.String}, PatternName: pattern}
 	}
+	deferred := func(pattern string) *input.Field {
+		f := stringField("description", pattern)
+		f.FetchOnDemand = true
+		return f
+	}
 	yes := true
 	s, err := schema.ParseFromInputSchema(&codegenapi.DummyConfig{}, &input.Schema{
 		Patterns: map[string]*input.Pattern{"contact": {Name: "contact", Fields: []*input.Field{
-			stringField("nickname", ""), stringField("handle", ""), stringField("label", ""),
+			stringField("nickname", ""), stringField("handle", ""), stringField("label", ""), deferred(""),
 		}}},
 		Nodes: map[string]*input.Node{"Profile": {
 			Fields: []*input.Field{
 				{Name: "id", Type: &input.FieldType{DBType: input.UUID}, PrimaryKey: true},
-				stringField("nickname", "contact"), stringField("handle", "contact"), stringField("label", "contact"),
+				stringField("nickname", "contact"), stringField("handle", "contact"), stringField("label", "contact"), deferred("contact"),
 			},
 			Patterns:       []string{"contact"},
 			FieldOverrides: map[string]*input.FieldOverride{"nickname": {Nullable: &yes}, "handle": {StorageKey: "public_handle"}},
@@ -45,7 +50,22 @@ func TestEntityOwnsOverriddenMixinReads(t *testing.T) {
 		require("tsconfig-paths").register({baseUrl: process.cwd(), paths: {
 			"@snowtop/ent": ["src/index.ts"], "@snowtop/ent/*": ["src/*"], "src/*": [process.argv[1]+"/src/*"],
 		}});
+		const {DB, IDViewer} = require("@snowtop/ent");
+		delete process.env.DB_CONNECTION_STRING;
+		DB.initDB({connectionString: "sqlite:///"});
 		const {Profile} = require("src/ent/internal");
+		test("deferred pattern field", async () => {
+			const db = DB.getInstance().getSQLiteClient();
+			try {
+				db.execSync("CREATE TABLE profiles (id TEXT, nickname TEXT, public_handle TEXT, label TEXT, description TEXT)");
+				db.execSync("INSERT INTO profiles VALUES ('person', null, 'ada', 'Person', 'before')");
+				const profile = await Profile.loadX(new IDViewer("person"), "person");
+				db.execSync("UPDATE profiles SET description = 'after'");
+				assert.equal(await profile.description(), "after");
+			} finally {
+				await DB.getInstance().endPool();
+			}
+		});
 		function load(values) {
 			return new Profile({}, {id: "id", nickname: "Ada", public_handle: "ada", label: "Person", ...values});
 		}
