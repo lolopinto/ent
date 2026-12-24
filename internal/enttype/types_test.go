@@ -927,15 +927,27 @@ func (fs *fakeSchema) IsGlobalEnumWithDisableUnknownType(typ string) bool {
 }
 
 func TestSQLiteDateListConverters(t *testing.T) {
-	day := &enttype.DateType{}
-	required := (&enttype.ArrayListType{ElemType: day}).Convert(&fakeSchema{})
-	optional := (&enttype.NullableArrayListType{ElemType: day}).Convert(&fakeSchema{})
-	require.Len(t, required[config.SQLite], 1)
-	require.Len(t, optional[config.SQLite], 1)
-	require.Equal(t, "convertList", required[config.SQLite][0].OriginalImport)
-	require.Equal(t, "convertNullableList", optional[config.SQLite][0].OriginalImport)
-	require.Empty(t, required[config.Postgres])
-	require.Empty(t, optional[config.Postgres])
+	for _, tt := range []struct {
+		name               string
+		elem               enttype.TSType
+		required, optional string
+	}{
+		{"date", &enttype.DateType{}, "entConvertList", "entConvertNullableList"},
+		{"nullable date", &enttype.NullableDateType{}, "entConvertList", "entConvertNullableList"},
+		{"nullable timestamp", &enttype.NullableTimestampType{}, "convertDateList", "convertNullableDateList"},
+		{"nullable timestamptz", &enttype.NullableTimestamptzType{}, "convertDateList", "convertNullableDateList"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			required := (&enttype.ArrayListType{ElemType: tt.elem}).Convert(&fakeSchema{})
+			optional := (&enttype.NullableArrayListType{ElemType: tt.elem}).Convert(&fakeSchema{})
+			require.Len(t, required[config.SQLite], 1)
+			require.Len(t, optional[config.SQLite], 1)
+			require.Equal(t, tt.required, required[config.SQLite][0].Import)
+			require.Equal(t, tt.optional, optional[config.SQLite][0].Import)
+			require.Empty(t, required[config.Postgres])
+			require.Empty(t, optional[config.Postgres])
+		})
+	}
 }
 
 func TestPostgresConvertFuncs(t *testing.T) {
