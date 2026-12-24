@@ -1,4 +1,4 @@
-import { TypeOverrides, Pool } from "pg";
+import { Pool } from "pg";
 import { defineConfig } from "../config";
 import DB from "./db";
 import { loadConfig } from "./config";
@@ -112,10 +112,6 @@ describe("extension initialization", () => {
 
   test("validates configured extensions and batches type parser lookup", async () => {
     const validate = jest.fn();
-    const types = new TypeOverrides();
-    const setTypeParser = jest.spyOn(types, "setTypeParser");
-    const getTypeParser = jest.spyOn(types, "getTypeParser");
-
     registerExtensionRuntime({
       name: "postgis",
       validate,
@@ -159,14 +155,32 @@ describe("extension initialization", () => {
         })
         .mockResolvedValueOnce({
           rows: [
-            { oid: 1234, typname: "geometry", typarray: 1235 },
-            { oid: 5678, typname: "geography", typarray: 5679 },
-            { oid: 9012, typname: "vector", typarray: 9013 },
+            {
+              oid: 1234,
+              typname: "geometry",
+              typarray: 1235,
+              extname: "postgis",
+              typdelim: ",",
+            },
+            {
+              oid: 5678,
+              typname: "geography",
+              typarray: 5679,
+              extname: "postgis",
+              typdelim: ",",
+            },
+            {
+              oid: 9012,
+              typname: "vector",
+              typarray: 9013,
+              extname: "vector",
+              typdelim: ",",
+            },
           ],
         }),
     } as unknown as Pool;
 
-    await initializeExtensions(pool, [
+    const parsers = await initializeExtensions(pool, [
       {
         name: "postgis",
         version: "3.4.0",
@@ -175,7 +189,7 @@ describe("extension initialization", () => {
         name: "vector",
         provisionedBy: "external",
       },
-    ], "pg", types);
+    ]);
 
     expect(pool.query).toHaveBeenNthCalledWith(
       1,
@@ -185,7 +199,10 @@ describe("extension initialization", () => {
     expect(pool.query).toHaveBeenNthCalledWith(
       2,
       expect.stringContaining("FROM pg_catalog.pg_type"),
-      [["geometry", "geography", "vector"], ["postgis", "postgis", "vector"]],
+      [
+        ["geometry", "geography", "vector"],
+        ["postgis", "postgis", "vector"],
+      ],
     );
     expect(validate).toHaveBeenCalledWith(
       {
@@ -200,8 +217,7 @@ describe("extension initialization", () => {
         dropCascade: false,
       },
     );
-    expect(setTypeParser).toHaveBeenCalledTimes(6);
-    expect(getTypeParser).toHaveBeenCalledWith(1009 as any);
+    expect([...parsers.keys()]).toEqual([1234, 1235, 5678, 5679, 9012, 9013]);
   });
 
   test("throws when a required extension is missing", async () => {
@@ -262,67 +278,96 @@ describe("extension initialization", () => {
   test("respects extension-specific array separators and nested nulls", async () => {
     registerExtensionRuntime({
       name: "postgis",
-      types: [{ name: "geometry", parse: (value) => value && "[" + value + "]" }],
-    });
-    const pool = {
-      query: jest.fn().mockResolvedValue({
-        rows: [{ oid: 9321, typname: "geometry", typarray: 9322, typdelim: ":" }],
-      }),
-    } as unknown as Pool;
-    const types = new TypeOverrides();
-    await initializeExtensions(pool, [], "pg", types);
-    const parse = types.getTypeParser(9322 as any) as unknown as (str: string) => unknown;
-    expect(parse('{point:NULL:other}')).toEqual(["[point]", null, "[other]"]);
-    expect(parse('{{"left:right":a,b}:{NULL:"NULL"}}')).toEqual([
-      ["[left:right]", "[a,b]"], [null, "[NULL]"],
-    ]);
-  });
-
-  test("bun driver rejects extensions that require pg type parsers", async () => {
-    registerExtensionRuntime({
-      name: "vector",
       types: [
-        {
-          name: "vector",
-          parse: (value) => value,
-        },
+        { name: "geometry", parse: (value) => value && "[" + value + "]" },
       ],
     });
-
     const pool = {
       query: jest.fn().mockResolvedValue({
         rows: [
           {
-            extname: "vector",
-            extversion: "0.8.1",
-            install_schema: "public",
+            oid: 9321,
+            typname: "geometry",
+            typarray: 9322,
+            typdelim: ":",
+            extname: "postgis",
           },
         ],
       }),
     } as unknown as Pool;
-
-    await expect(
-      initializeExtensions(
-        pool,
-        [
-          {
-            name: "vector",
-          },
-        ],
-        "bun",
-      ),
-    ).rejects.toThrow(
-      'postgresDriver "bun" does not support extension runtime type parsers for: vector',
-    );
+    const parsers = await initializeExtensions(pool, []);
+    const parse = parsers.get(9322)!;
+    expect(parse("{point:NULL:other}")).toEqual(["[point]", null, "[other]"]);
+    expect(parse('{{"left:right":a,b}:{NULL:"NULL"}}')).toEqual([
+      ["[left:right]", "[a,b]"],
+      [null, "[NULL]"],
+    ]);
+    expect(parse('[0:2]={"":"a\\"b":NULL}')).toEqual(["", '[a"b]', null]);
+    expect(parse("{}")).toEqual([]);
   });
-});
 
-test("Bun rejects import-only parser handlers instead of skipping them", async () => {
-  registerExtensionRuntime({ name: "custom", types: [{ name: "color", parse: String }] });
-  try {
-    await expect(initializeExtensions({ query: async () => ({ rows: [] }) }, [], "bun"))
-      .rejects.toThrow(/custom/);
-  } finally {
-    clearExtensionRuntimes();
-  }
+  test("older Bun fails before executing writes that need parsers", async () => {
+    const unsafe = jest
+      .fn()
+      .mockResolvedValue([
+        { oid: 9321, typname: "color", extname: "palette", typarray: 0 },
+      ]);
+    const original = Object.getOwnPropertyDescriptor(globalThis, "Bun");
+    try {
+      Object.defineProperty(globalThis, "Bun", {
+        configurable: true,
+        value: {
+          SQL: class {
+            unsafe = unsafe;
+            async close() {}
+          },
+        },
+      });
+      registerExtensionRuntime({
+        name: "palette",
+        types: [{ name: "color", parse: String }],
+      });
+      DB.initDB({
+        runtime: "bun",
+        postgresDriver: "bun",
+        db: { database: "mock" },
+        extensions: [],
+      });
+      await expect(
+        DB.getInstance().getPool().exec("INSERT INTO example DEFAULT VALUES"),
+      ).rejects.toThrow(/column metadata/);
+      expect(unsafe).toHaveBeenCalledTimes(1);
+      expect(unsafe.mock.calls[0][0]).toContain("pg_catalog.pg_type");
+    } finally {
+      await DB.instance?.endPool();
+      Reflect.deleteProperty(DB, "instance");
+      Reflect.deleteProperty(DB, "dialect");
+      if (original) {
+        Object.defineProperty(globalThis, "Bun", original);
+      } else {
+        Reflect.deleteProperty(globalThis, "Bun");
+      }
+    }
+  });
+
+  test("import-only parsers are optional and scoped to their owning extension", async () => {
+    for (const name of ["one", "two", "missing"]) {
+      registerExtensionRuntime({
+        name,
+        types: [{ name: "color", parse: (v) => name + v }],
+      });
+    }
+    const pool = {
+      query: jest.fn().mockResolvedValue({
+        rows: [
+          { oid: 10, typname: "color", extname: "one", typarray: 0 },
+          { oid: 11, typname: "color", extname: "two", typarray: 0 },
+        ],
+      }),
+    } as unknown as Pool;
+    const parsers = await initializeExtensions(pool, []);
+    expect(parsers.size).toBe(2);
+    expect(parsers.get(10)!("red")).toBe("onered");
+    expect(parsers.get(11)!("blue")).toBe("twoblue");
+  });
 });
