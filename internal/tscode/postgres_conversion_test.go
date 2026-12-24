@@ -92,6 +92,22 @@ func TestPostgresPartialEntityAndEnumConverters(t *testing.T) {
 		out, err := cmd.CombinedOutput()
 		require.NoError(t, err, "%s", out)
 	})
+	t.Run("enum lists preserve null elements for field validation", func(t *testing.T) {
+		cmd := exec.Command("node", "-r", "ts-node/register/transpile-only", "-e", `
+			const assert = require("node:assert/strict");
+			require("tsconfig-paths").register({ baseUrl: process.cwd(), paths: { "@snowtop/ent/*": ["src/*"] } });
+			const {convertListList, convertNullableListList, convertList} = require(process.argv[1]);
+			const {readField} = require("./src/core/convert");
+			const values = ["INBOX", null, "DONE"];
+			assert.deepEqual(convertListList(values), values);
+			assert.deepEqual(convertNullableListList("{INBOX,NULL,DONE}"), values);
+			assert.deepEqual(convertListList(["other"]), [convertList("other")]);
+			assert.throws(() => readField(values, "tags", "load", {nullableContents: false}, convertListList), /required element/);
+		`, filepath.Join(root, "src/ent/generated/types.ts"))
+		cmd.Dir = "../../ts"
+		out, err := cmd.CombinedOutput()
+		require.NoError(t, err, "%s", out)
+	})
 	t.Run("List", func(t *testing.T) {
 		types := generated("types.ts")
 		require.Contains(t, types, "export function convertList(")

@@ -1063,7 +1063,7 @@ export function DateListType(options?: ListOptions) {
   return new ListField(DateType(options), options);
 }
 
-export function EnumListType(options: StringEnumOptions) {
+export function EnumListType(options: StringEnumOptions & ListOptions) {
   if (options.createEnumType) {
     throw new Error(`createEnumType is currently unsupported in enum list`);
   }
@@ -1078,7 +1078,7 @@ export function EnumListType(options: StringEnumOptions) {
   return new ListField(EnumType(options), options);
 }
 
-export function IntegerEnumListType(options: IntegerEnumOptions) {
+export function IntegerEnumListType(options: IntegerEnumOptions & ListOptions) {
   // not all of these will make sense in a list...
   // can make it work eventually but involves work we're not currently trying to do
   // developer can try to work around it by calling below on their own.
