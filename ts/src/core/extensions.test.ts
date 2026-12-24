@@ -358,7 +358,10 @@ describe("extension initialization", () => {
         return this.prefix + value;
       }
     }
-    registerExtensionRuntime({ name: "one", types: [new ColorParser("one")] });
+    registerExtensionRuntime({
+      name: "one",
+      types: [new ColorParser("one")],
+    });
     for (const name of ["two", "missing"]) {
       registerExtensionRuntime({
         name,
@@ -382,7 +385,8 @@ describe("extension initialization", () => {
     const parsers = await initializing;
     expect(parsers.size).toBe(2);
     expect(parsers.get(11)!("blue")).toBe("twoblue");
-    expect((await initializeExtensions(pool, [])).get(11)!("blue")).toBe("nextblue");
+    const next = await initializeExtensions(pool, []);
+    expect(next.get(11)!("blue")).toBe("nextblue");
     expect(parsers.get(10)!("red")).toBe("onered");
   });
 });
