@@ -851,3 +851,50 @@ test("extension parsers follow result types through writes, aliases and transact
     await setup.query("DROP EXTENSION citext");
   }
 });
+
+test("extension parsers decode each result set without reporting a committed batch as failed", async () => {
+  const setup = tdb.getPostgresClient();
+  await setup.query("CREATE EXTENSION citext SCHEMA ent_feature");
+  try {
+    await setup.query(
+      "CREATE TABLE tally (val int); INSERT INTO tally VALUES (0)",
+    );
+    registerExtensionRuntime({
+      name: "citext",
+      types: [{ name: "citext", parse: (v) => v?.toUpperCase() }],
+    });
+    const db = connect({
+      extensions: [{ name: "citext", installSchema: "ent_feature" }],
+    });
+    const update = "UPDATE tally SET val = val + 1;";
+    let failure: unknown;
+    try {
+      await db.getPool().exec(update + update);
+    } catch (error) {
+      failure = error;
+    }
+    expect((await setup.query("SELECT val FROM tally")).rows).toEqual([
+      { val: 2 },
+    ]);
+    expect(failure).toBeUndefined();
+    if (driver === "bun") {
+      const sql =
+        "SELECT 'one'::ent_feature.citext AS v; SELECT 'two'::text AS v;";
+      const client = await db.getNewClient();
+      try {
+        for (const conn of [db.getPool(), client]) {
+          const { rows, rowCount } = await conn.queryAll(sql);
+          expect(rowCount).toBe(2);
+          expect(rows[0][0]).toEqual({ v: "ONE" });
+          expect(rows[1][0]).toEqual({ v: "two" });
+        }
+      } finally {
+        await client.release();
+      }
+    }
+  } finally {
+    clearExtensionRuntimes();
+    await setup.query("DROP TABLE IF EXISTS tally");
+    await setup.query("DROP EXTENSION citext");
+  }
+});
