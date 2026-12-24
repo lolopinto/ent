@@ -385,32 +385,47 @@ function createBunSQLConfig(
   return bunConfig;
 }
 
+function decodeBunResult(result: BunSQLResult, parsers: ExtensionParsers) {
+  if (!result.length) {
+    return;
+  }
+  if (!result.columns) {
+    throw new Error("Missing Bun SQL column metadata for extension parsers");
+  }
+  // Bun returns one property per name. Only the last duplicate is visible.
+  const seen = new Set<string>();
+  for (let i = result.columns.length - 1; i >= 0; i--) {
+    const { name, type } = result.columns[i];
+    if (seen.has(name)) {
+      continue;
+    }
+    seen.add(name);
+    const parse = parsers.get(type);
+    if (!parse) {
+      continue;
+    }
+    for (const row of result) {
+      if (row[name] != null) {
+        row[name] = parse(row[name]);
+      }
+    }
+  }
+}
+
 function normalizeBunResult(
   result: BunSQLResult,
   parsers?: ExtensionParsers | void,
 ): QueryResult<QueryResultRow> {
   const rows = Array.isArray(result) ? [...result] : [];
   if (parsers?.size && rows.length) {
-    if (!result.columns) {
-      throw new Error("Missing Bun SQL column metadata for extension parsers");
-    }
-    // Bun returns one property per name. Only the last duplicate is visible.
-    const seen = new Set<string>();
-    for (let i = result.columns.length - 1; i >= 0; i--) {
-      const { name, type } = result.columns[i];
-      if (seen.has(name)) {
-        continue;
+    // Bun batches keep the column metadata on each result set. Preserve the
+    // nested results and their counts, including empty command results.
+    if (rows.every(Array.isArray)) {
+      for (const set of rows) {
+        decodeBunResult(set, parsers);
       }
-      seen.add(name);
-      const parse = parsers.get(type);
-      if (!parse) {
-        continue;
-      }
-      for (const row of rows) {
-        if (row[name] != null) {
-          row[name] = parse(row[name]);
-        }
-      }
+    } else {
+      decodeBunResult(result, parsers);
     }
   }
   const rowCount =
@@ -811,6 +826,7 @@ export interface SqliteDatabase {
 
 interface SqliteStatement {
   readonly reader: boolean;
+  readonly paramsCount?: number;
   get(...params: any): QueryResultRow | undefined | null;
   all(...params: any): QueryResultRow[];
   run(...params: any): SqliteRunResult;
@@ -870,8 +886,14 @@ export class Sqlite implements Connection, SyncClient {
     return this.querySync(query, values);
   }
 
-  private convertValues(values: any[]) {
-    return values.map((value) => {
+  private prepare(query: string, values: any[] = []) {
+    const statement = this.db.prepare(query);
+    // bun:sqlite skips arity checking when no values are supplied. Use the
+    // compiled statement so quoted '?' characters and comments don't count.
+    if (!values.length && statement.paramsCount) {
+      throw new RangeError("Too few parameter values were provided");
+    }
+    const params = values.map((value) => {
       if (typeof value === "boolean") {
         return Number(value);
       }
@@ -881,11 +903,11 @@ export class Sqlite implements Connection, SyncClient {
       }
       return value instanceof Date ? value.toISOString() : value;
     });
+    return { statement, params };
   }
 
   querySync(query: string, values?: any[]): QueryResult<QueryResultRow> {
-    const statement = this.db.prepare(query);
-    const params = values ? this.convertValues(values) : [];
+    const { statement, params } = this.prepare(query, values);
     if (!statement.reader) {
       const result = statement.run(...params);
       return { rowCount: result.changes, rows: [] };
@@ -905,16 +927,9 @@ export class Sqlite implements Connection, SyncClient {
   }
 
   queryAllSync(query: string, values?: any[]): QueryResult<QueryResultRow> {
-    let r: any[];
-    if (values) {
-      r = this.db.prepare(query).all(this.convertValues(values));
-    } else {
-      r = this.db.prepare(query).all();
-    }
-    return {
-      rowCount: r.length,
-      rows: r,
-    };
+    const { statement, params } = this.prepare(query, values);
+    const rows = statement.all(...params);
+    return { rowCount: rows.length, rows };
   }
 
   async exec(query: string, values?: any[]): Promise<ExecResult> {
@@ -924,16 +939,8 @@ export class Sqlite implements Connection, SyncClient {
   }
 
   execSync(query: string, values?: any[]): ExecResult {
-    let r: SqliteRunResult;
-    if (values) {
-      r = this.db.prepare(query).run(this.convertValues(values));
-    } else {
-      r = this.db.prepare(query).run();
-    }
-    return {
-      rowCount: r!.changes,
-      rows: [],
-    };
+    const { statement, params } = this.prepare(query, values);
+    return { rowCount: statement.run(...params).changes, rows: [] };
   }
 
   async close() {

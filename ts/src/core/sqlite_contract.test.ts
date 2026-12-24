@@ -137,3 +137,26 @@ test("SQLite rejects out-of-range BigInts before writing either sign", () => {
 test("SQLite waits up to five seconds for a concurrent writer", () => {
   expect(open().querySync("PRAGMA busy_timeout").rows[0].timeout).toBe(5000);
 });
+
+for (const method of ["querySync", "execSync", "queryAllSync"] as const) {
+  test(
+    method +
+      " rejects missing parameters before writing and accepts explicit null",
+    () => {
+      const db = open();
+      db.execSync("CREATE TABLE q (v TEXT)");
+      const sql =
+        "INSERT INTO q VALUES (?)" +
+        (method === "queryAllSync" ? " RETURNING v" : "");
+      expect(() => db[method](sql, [])).toThrow();
+      expect(() => db[method](sql)).toThrow();
+      expect(db.querySync("SELECT count(*) AS n FROM q").rows).toEqual([
+        { n: 0 },
+      ]);
+      db[method](sql, [null]);
+      expect(
+        db.queryAllSync("SELECT v FROM q WHERE '?' = '?'", []).rows,
+      ).toEqual([{ v: null }]);
+    },
+  );
+}

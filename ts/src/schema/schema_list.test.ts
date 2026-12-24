@@ -5,6 +5,7 @@ import {
   BooleanListType,
   DateListType,
   EnumListType,
+  IntegerEnumListType,
   FloatListType,
   IntegerListType,
   StringListType,
@@ -684,4 +685,15 @@ test("list nullability is independent of element nullability", async () => {
   expect(await days.valid(["2026-01-02", null])).toBe(true);
   expect(await days.valid([undefined])).toBe(false);
   expect(days.format(["2026-01-02", null], true)).toEqual(["2026-01-02", null]);
+});
+
+test("enum lists can declare nullable elements without accepting unknown values", async () => {
+  const tags = EnumListType({ values: ["ONE"], nullableContents: true });
+  const codes = IntegerEnumListType({ map: { ONE: 1 }, nullableContents: true });
+  expect(await tags.valid(["ONE", null])).toBe(true);
+  expect(await tags.valid(["OTHER", null])).toBe(false);
+  expect(await codes.valid([null, 1])).toBe(true);
+  expect(await codes.valid([null, 2])).toBe(false);
+  expect(tags.format(["ONE", null], true)).toEqual(["ONE", null]);
+  expect(codes.format([null, 1], true)).toEqual([null, 1]);
 });

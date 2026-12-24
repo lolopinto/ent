@@ -553,6 +553,85 @@ test("unique JSON keys use the field format and preserve loader filters", async 
   }
 });
 
+test("cached float array predicates distinguish non-finite elements and SQL null", async () => {
+  const pool = connect().getPool();
+  await pool.query(`CREATE TABLE float_keys AS SELECT * FROM (VALUES
+    (1, ARRAY['NaN'::float8]), (2, ARRAY['Infinity'::float8]),
+    (3, ARRAY[NULL::float8]), (4, ARRAY['-Infinity'::float8])
+  ) AS t(id, vals)`);
+  const context = {
+    cache: new ContextCache(),
+    getViewer: () => new LoggedOutViewer(),
+  };
+  const keys = [NaN, Infinity, null, -Infinity];
+  const ids: number[] = [];
+  for (const key of keys) {
+    const options = {
+      tableName: "float_keys",
+      fields: ["id"],
+      clause: Eq("vals", [key]),
+    };
+    const [row] = await loadRows({ ...options, context });
+    ids.push(row.id);
+  }
+  expect(ids).toEqual([1, 2, 3, 4]);
+});
+
+test("typed JSONB equality binds raw boolean and numeric scalars", async () => {
+  await connect()
+    .getPool()
+    .query(
+      "INSERT INTO json_keys VALUES (11, 'false'), (12, '0'), (13, '1.25')",
+    );
+  for (const [id, value] of [
+    [11, false],
+    [12, 0],
+    [13, 1.25],
+  ] as const) {
+    expect(
+      await loadRows({
+        ...jsonKeys,
+        clause: Eq("body", sensitiveValue(value), undefined, "jsonb"),
+      }),
+    ).toEqual([{ id }]);
+  }
+});
+
+test("typed JSON and JSONB writes preserve primitive values and masking", async () => {
+  const pool = connect().getPool();
+  await pool.query("CREATE TABLE scalar_docs (id int, doc json, body jsonb)");
+  const base = {
+    tableName: "scalar_docs",
+    jsonColumns: new Map([
+      ["doc", "json" as const],
+      ["body", "jsonb" as const],
+    ]),
+  };
+  const [insert, values, masks] = buildInsertQuery(
+    {
+      ...base,
+      fields: { id: 1, doc: false, body: 0 },
+      fieldsToLog: { id: 1, doc: "hidden", body: "hidden" },
+    },
+    "RETURNING doc, body",
+  );
+  expect(masks).toEqual([1, "hidden", "hidden"]);
+  expect((await pool.query(insert, values)).rows).toEqual([
+    { doc: false, body: 0 },
+  ]);
+  const [update, edits] = buildUpdateQuery(
+    {
+      ...base,
+      fields: { doc: -1.25, body: true },
+      whereClause: Eq("id", 1),
+    },
+    "RETURNING doc, body",
+  );
+  expect((await pool.query(update, edits)).rows).toEqual([
+    { doc: -1.25, body: true },
+  ]);
+});
+
 test("typed insert, update and comparison share JSON encoding and redaction", async () => {
   const db = connect();
   const jsonColumns = new Map([["body", "jsonb" as const]]);
@@ -769,6 +848,53 @@ test("extension parsers follow result types through writes, aliases and transact
   } finally {
     clearExtensionRuntimes();
     await setup.query("DROP TABLE IF EXISTS public.names");
+    await setup.query("DROP EXTENSION citext");
+  }
+});
+
+test("extension parsers decode each result set without reporting a committed batch as failed", async () => {
+  const setup = tdb.getPostgresClient();
+  await setup.query("CREATE EXTENSION citext SCHEMA ent_feature");
+  try {
+    await setup.query(
+      "CREATE TABLE tally (val int); INSERT INTO tally VALUES (0)",
+    );
+    registerExtensionRuntime({
+      name: "citext",
+      types: [{ name: "citext", parse: (v) => v?.toUpperCase() }],
+    });
+    const db = connect({
+      extensions: [{ name: "citext", installSchema: "ent_feature" }],
+    });
+    const update = "UPDATE tally SET val = val + 1;";
+    let failure: unknown;
+    try {
+      await db.getPool().exec(update + update);
+    } catch (error) {
+      failure = error;
+    }
+    expect((await setup.query("SELECT val FROM tally")).rows).toEqual([
+      { val: 2 },
+    ]);
+    expect(failure).toBeUndefined();
+    if (driver === "bun") {
+      const sql =
+        "SELECT 'one'::ent_feature.citext AS v; SELECT 'two'::text AS v;";
+      const client = await db.getNewClient();
+      try {
+        for (const conn of [db.getPool(), client]) {
+          const { rows, rowCount } = await conn.queryAll(sql);
+          expect(rowCount).toBe(2);
+          expect(rows[0][0]).toEqual({ v: "ONE" });
+          expect(rows[1][0]).toEqual({ v: "two" });
+        }
+      } finally {
+        await client.release();
+      }
+    }
+  } finally {
+    clearExtensionRuntimes();
+    await setup.query("DROP TABLE IF EXISTS tally");
     await setup.query("DROP EXTENSION citext");
   }
 });

@@ -33,11 +33,14 @@ export function rawValue(val: any) {
   return isSensitive(val) ? val.value() : val;
 }
 
-// PostgreSQL arrays can carry bigint without going through JSON. Tag array
-// structure as well, so a nested array cannot impersonate a bigint element.
+// JSON.stringify collapses non-finite numbers to null and rejects bigint.
+// Tag nested arrays too, so their contents cannot impersonate these tags.
 function arrayKey(value: unknown): unknown {
   if (Array.isArray(value)) {
     return ["array", value.map(arrayKey)];
+  }
+  if (typeof value === "number" && !Number.isFinite(value)) {
+    return ["number", String(value)];
   }
   return typeof value === "bigint" ? ["bigint", String(value)] : value;
 }
@@ -54,10 +57,11 @@ export class SQLParameter {
     log?: { value: any },
   ) {
     const raw = rawValue(input);
-    this.value =
-      storage && raw !== null && typeof raw === "object"
-        ? JSON.stringify(raw)
-        : raw;
+    // Formatted strings already contain JSON. A raw null denotes SQL NULL.
+    const encode = storage && raw !== null && (
+      typeof raw === "object" || typeof raw === "boolean" || Number.isFinite(raw)
+    );
+    this.value = encode ? JSON.stringify(raw) : raw;
     this.logValue = log
       ? log.value
       : isSensitive(input)
