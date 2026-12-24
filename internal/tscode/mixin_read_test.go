@@ -16,10 +16,15 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestEntityOwnsOverriddenMixinReads(t *testing.T) {
+func useSQLiteForCodegen(t *testing.T) {
+	t.Helper()
 	previous := config.Get().DB
 	t.Cleanup(func() { require.NoError(t, data.ResetDB(nil, previous)) })
 	require.NoError(t, data.ResetDB(nil, &config.DBConfig{Dialect: string(config.SQLite), FilePath: ":memory:"}))
+}
+
+func TestEntityOwnsOverriddenMixinReads(t *testing.T) {
+	useSQLiteForCodegen(t)
 	root := t.TempDir()
 	stringField := func(name, pattern string) *input.Field {
 		return &input.Field{Name: name, Type: &input.FieldType{DBType: input.String}, PatternName: pattern}
