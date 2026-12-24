@@ -2245,25 +2245,25 @@ func (s *Schema) runDepgraph(c Container, d *depgraph.Depgraph) error {
 	})
 }
 
-func (s *Schema) PatternFieldWithMixin(f *field.Field) bool {
-	name := f.GetPatternName()
-	if name == "" {
-		return false
+// MixinFieldDeclaration returns the inherited property when its type matches.
+// A storage key override preserves the inherited TypeScript type.
+func (s *Schema) MixinFieldDeclaration(f *field.Field) *field.Field {
+	p := s.Patterns[f.GetPatternName()]
+	if p == nil || !p.HasMixin() {
+		return nil
 	}
-
-	p := s.Patterns[name]
-	if p == nil {
-		return false
+	decl := p.FieldInfo.GetFieldByName(f.FieldName)
+	if decl == nil || decl.Nullable() != f.Nullable() {
+		return nil
 	}
+	return decl
+}
 
-	if !p.HasMixin() {
-		return false
-	}
-
-	// The mixin can hydrate a field only when it reads the same column
-	// and enforces the same nullability as the concrete entity.
-	patternField := p.FieldInfo.GetFieldByName(f.FieldName)
-	return patternField.Nullable() == f.Nullable() && patternField.GetDbColName() == f.GetDbColName()
+// MixinLoadsField is used for the fields in the loader projection. The entity
+// reads an overridden column itself, even when it inherits the declaration.
+func (s *Schema) MixinLoadsField(f *field.Field) bool {
+	decl := s.MixinFieldDeclaration(f)
+	return decl != nil && decl.GetDbColName() == f.GetDbColName()
 }
 
 func (s *Schema) GetCustomTypeByTSName(name string) field.CustomTypeWithHasConvertFunction {

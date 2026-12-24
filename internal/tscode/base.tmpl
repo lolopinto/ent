@@ -128,7 +128,7 @@ implements {{useTypeImport "Ent"}}<{{$viewerType}}>
   {{ end -}}
   readonly nodeType = {{useImport "NodeType"}}.{{.Node}};
   {{range $field := .FieldInfo.EntFields -}}
-    {{ if not ($schema.PatternFieldWithMixin $field) -}}
+    {{ if not ($schema.MixinFieldDeclaration $field) -}}
       {{ range $field.GetTsTypeImports -}}
         {{ reserveTypeImportPath . false -}}
         {{$typ := useTypeImportMaybe .Import -}}
@@ -151,7 +151,7 @@ implements {{useTypeImport "Ent"}}<{{$viewerType}}>
       super(viewer, data, mode{{if $mixinInfo.OverriddenFields}}, [{{range $mixinInfo.OverriddenFields}}{{printf "%q" .}},{{end}}]{{end}});
     {{ end -}}
     {{range $field := .FieldInfo.FieldsToLoad -}}
-      {{ if not ($schema.PatternFieldWithMixin $field) -}}
+      {{ if not ($schema.MixinLoadsField $field) -}}
         {{$val := printf "data.%s" $field.GetDbColName -}}
         this.{{$field.TsFieldName $cfg}} = {{callAndConvertFunc $field $cfg $val "mode" }}
       {{ end -}}

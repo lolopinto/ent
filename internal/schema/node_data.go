@@ -850,9 +850,9 @@ func (nodeData *NodeData) GetMixinInfo(s *Schema, cfg codegenapi.Config) (*mixin
 		if pattern == nil {
 			return nil, fmt.Errorf("couldn't find pattern info with name %s", p)
 		}
-		for _, field := range pattern.FieldInfo.EntFields() {
+		for _, field := range pattern.FieldInfo.FieldsToLoad() {
 			concrete := nodeData.FieldInfo.GetFieldByName(field.FieldName)
-			if concrete != nil && !s.PatternFieldWithMixin(concrete) {
+			if concrete != nil && !s.MixinLoadsField(concrete) {
 				overridden = append(overridden, field.FieldName)
 			}
 		}
