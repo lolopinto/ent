@@ -552,6 +552,85 @@ test("unique JSON keys use the field format and preserve loader filters", async 
   }
 });
 
+test("cached float array predicates distinguish non-finite elements and SQL null", async () => {
+  const pool = connect().getPool();
+  await pool.query(`CREATE TABLE float_keys AS SELECT * FROM (VALUES
+    (1, ARRAY['NaN'::float8]), (2, ARRAY['Infinity'::float8]),
+    (3, ARRAY[NULL::float8]), (4, ARRAY['-Infinity'::float8])
+  ) AS t(id, vals)`);
+  const context = {
+    cache: new ContextCache(),
+    getViewer: () => new LoggedOutViewer(),
+  };
+  const keys = [NaN, Infinity, null, -Infinity];
+  const ids: number[] = [];
+  for (const key of keys) {
+    const options = {
+      tableName: "float_keys",
+      fields: ["id"],
+      clause: Eq("vals", [key]),
+    };
+    const [row] = await loadRows({ ...options, context });
+    ids.push(row.id);
+  }
+  expect(ids).toEqual([1, 2, 3, 4]);
+});
+
+test("typed JSONB equality binds raw boolean and numeric scalars", async () => {
+  await connect()
+    .getPool()
+    .query(
+      "INSERT INTO json_keys VALUES (11, 'false'), (12, '0'), (13, '1.25')",
+    );
+  for (const [id, value] of [
+    [11, false],
+    [12, 0],
+    [13, 1.25],
+  ] as const) {
+    expect(
+      await loadRows({
+        ...jsonKeys,
+        clause: Eq("body", sensitiveValue(value), undefined, "jsonb"),
+      }),
+    ).toEqual([{ id }]);
+  }
+});
+
+test("typed JSON and JSONB writes preserve primitive values and masking", async () => {
+  const pool = connect().getPool();
+  await pool.query("CREATE TABLE scalar_docs (id int, doc json, body jsonb)");
+  const base = {
+    tableName: "scalar_docs",
+    jsonColumns: new Map([
+      ["doc", "json" as const],
+      ["body", "jsonb" as const],
+    ]),
+  };
+  const [insert, values, masks] = buildInsertQuery(
+    {
+      ...base,
+      fields: { id: 1, doc: false, body: 0 },
+      fieldsToLog: { id: 1, doc: "hidden", body: "hidden" },
+    },
+    "RETURNING doc, body",
+  );
+  expect(masks).toEqual([1, "hidden", "hidden"]);
+  expect((await pool.query(insert, values)).rows).toEqual([
+    { doc: false, body: 0 },
+  ]);
+  const [update, edits] = buildUpdateQuery(
+    {
+      ...base,
+      fields: { doc: -1.25, body: true },
+      whereClause: Eq("id", 1),
+    },
+    "RETURNING doc, body",
+  );
+  expect((await pool.query(update, edits)).rows).toEqual([
+    { doc: -1.25, body: true },
+  ]);
+});
+
 test("typed insert, update and comparison share JSON encoding and redaction", async () => {
   const db = connect();
   const jsonColumns = new Map([["body", "jsonb" as const]]);
