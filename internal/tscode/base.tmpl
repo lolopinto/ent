@@ -148,7 +148,7 @@ implements {{useTypeImport "Ent"}}<{{$viewerType}}>
   constructor(public viewer: {{$viewerType}}, data: {{useTypeImport "Data"}}, mode: {{useTypeImport "EntReadMode"}} = "load") {
     {{ if $hasMixins -}}
       // @ts-ignore pass to mixin
-      super(viewer, data, mode);
+      super(viewer, data, mode{{if $mixinInfo.OverriddenFields}}, [{{range $mixinInfo.OverriddenFields}}{{printf "%q" .}},{{end}}]{{end}});
     {{ end -}}
     {{range $field := .FieldInfo.EntFields -}}
       {{ if fieldLoadedInBaseClass $schema $field -}}
