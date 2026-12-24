@@ -217,7 +217,6 @@ func (s *Schema) addEnumFromInputNode(nodeName string, node *input.Node, nodeDat
 
 func (s *Schema) addEnumFrom(input *enum.Input, nodeData *NodeData, inputNode *input.Node, exposeToGraphQL bool) error {
 	tsEnum, gqlEnum := enum.GetEnums(input)
-	s.applyRuntimeOptionsToEnum(tsEnum)
 
 	// first create EnumInfo...
 	info := &EnumInfo{
@@ -258,7 +257,6 @@ func (s *Schema) addEnumFromPattern(enumType enttype.EnumeratedType, pattern *in
 
 func (s *Schema) addEnumFromInput(input *enum.Input, pattern *input.Pattern, exposeToGraphQL bool) (*EnumInfo, error) {
 	tsEnum, gqlEnum := enum.GetEnums(input)
-	s.applyRuntimeOptionsToEnum(tsEnum)
 
 	// first create EnumInfo...
 	info := &EnumInfo{
@@ -276,13 +274,6 @@ func (s *Schema) addEnumFromInput(input *enum.Input, pattern *input.Pattern, exp
 		return nil, err
 	}
 	return info, nil
-}
-
-func (s *Schema) applyRuntimeOptionsToEnum(tsEnum *enum.Enum) {
-	if tsEnum == nil || s.cfg == nil {
-		return
-	}
-	tsEnum.ConvertListFromString = !entconfig.IsSQLiteDialect()
 }
 
 func (s *Schema) addGlobalEnum(enumType enttype.EnumeratedType, exposeToGraphQL bool) (*EnumInfo, error) {
