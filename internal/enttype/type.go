@@ -1150,7 +1150,7 @@ func getNullableEnumConvertMap(typ string, disable bool, globalType string, s Sc
 
 func getListEnumConvertMap(typ string, disable bool, globalType string, s SchemaType) ConvertDataTypeRet {
 	if disable || s.IsGlobalEnumWithDisableUnknownType(globalType) {
-		return nil
+		return getAllDialectsImportMap(runtimeConverter("convertList"))
 	}
 	return getAllDialectsImportMap(&tsimport.ImportPath{
 		ImportPath: "src/ent/generated/types",
@@ -1160,7 +1160,7 @@ func getListEnumConvertMap(typ string, disable bool, globalType string, s Schema
 
 func getNullableListEnumConvertMap(typ string, disable bool, globalType string, s SchemaType) ConvertDataTypeRet {
 	if disable || s.IsGlobalEnumWithDisableUnknownType(globalType) {
-		return nil
+		return getAllDialectsImportMap(runtimeConverter("convertNullableList"))
 	}
 	return getAllDialectsImportMap(&tsimport.ImportPath{
 		ImportPath: "src/ent/generated/types",
@@ -2059,7 +2059,7 @@ func ConvertImportPaths(t Type, s SchemaType) []*tsimport.ImportPath {
 
 // Separate runtime helpers from application converters such as convertList
 // generated for an enum named List in the same entity.
-func postgresConverter(name string) *tsimport.ImportPath {
+func runtimeConverter(name string) *tsimport.ImportPath {
 	imp := tsimport.NewEntImportPath("ent" + strings.ToUpper(name[:1]) + name[1:])
 	imp.OriginalImport = name
 	return imp
@@ -2071,9 +2071,9 @@ func PostgresConvertImportPaths(t Type) []*tsimport.ImportPath {
 	}
 	switch tt := t.(type) {
 	case *DateType:
-		return []*tsimport.ImportPath{postgresConverter("convertDBDate")}
+		return []*tsimport.ImportPath{runtimeConverter("convertDBDate")}
 	case *NullableDateType:
-		return []*tsimport.ImportPath{postgresConverter("convertNullableDBDate")}
+		return []*tsimport.ImportPath{runtimeConverter("convertNullableDBDate")}
 	case *ArrayListType:
 		return postgresListConvertImportPaths(tt.ElemType, false)
 	case *NullableArrayListType:
@@ -2103,7 +2103,7 @@ func postgresListConvertImportPaths(elem TSType, nullable bool) []*tsimport.Impo
 			imp = "convertList"
 		}
 	}
-	return []*tsimport.ImportPath{postgresConverter(imp)}
+	return []*tsimport.ImportPath{runtimeConverter(imp)}
 }
 
 // this exists because we need to account for lists...

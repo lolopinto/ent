@@ -16,9 +16,7 @@ export enum {{.Name}} {
 
 {{ $conv := .GetConvertFunctionInfo }}
 {{if $conv }}
-  {{ if $conv.ConvertListFromString -}}
-    {{ reserveAllImport "@snowtop/ent/core/convert" "entConvert" }}
-  {{ end -}}
+  {{ reserveAllImport "@snowtop/ent/core/convert" "entConvert" }}
   {{$enumName := .Name}}
   export function {{$conv.Name}}(val: {{$conv.ConvertFuncTSType}}): {{$enumName}} {
     switch (val) {
@@ -38,23 +36,16 @@ export enum {{.Name}} {
     return {{$conv.Name}}(val);
   }
 
-  {{ $input := printf "(%s | null)[]" $conv.ConvertFuncTSType -}}
-  {{ if $conv.ConvertListFromString -}}
-    {{ $input = printf "%s | string" $input -}}
-  {{ end -}}
+  {{ $input := printf "(%s | null)[] | string" $conv.ConvertFuncTSType -}}
   export function {{$conv.ListName}}(val: {{$conv.ConvertFuncTSType}}[]): {{$enumName}}[];
   export function {{$conv.ListName}}(val: {{$input}}): ({{$enumName}} | null)[];
   export function {{$conv.ListName}}(val: {{$input}}): ({{$enumName}} | null)[] {
-    {{ if $conv.ConvertListFromString -}}
-      const input = {{useImport "entConvert"}}.convertList<{{$conv.ConvertFuncTSType}} | null>(
-        val,
-        {{if eq $conv.ConvertFuncTSType "number" -}}
-          (v: any) => (typeof v === "string" ? Number(v) : v),
-        {{end -}}
-      );
-    {{ else -}}
-      const input = val;
-    {{ end -}}
+    const input = {{useImport "entConvert"}}.convertList<{{$conv.ConvertFuncTSType}} | null>(
+      val,
+      {{if eq $conv.ConvertFuncTSType "number" -}}
+        (v: any) => (typeof v === "string" ? Number(v) : v),
+      {{end -}}
+    );
     // Only present values participate in the unknown enum fallback.
     return input.map({{$conv.NullableName}});
   }
