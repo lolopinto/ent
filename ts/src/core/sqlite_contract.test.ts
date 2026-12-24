@@ -139,6 +139,21 @@ test("SQLite waits up to five seconds for a concurrent writer", () => {
 });
 
 for (const method of ["querySync", "execSync", "queryAllSync"] as const) {
+  for (const [name, placeholder, value] of [
+    ["empty nested list", "?", []],
+    ["nested list", "?", [42]],
+    ["named binding with an out-of-range bigint", ":v", { v: 1n << 63n }],
+  ] as const) {
+    test(method + " rejects " + name + " before writing", () => {
+      const db = open();
+      db.execSync("CREATE TABLE q (n INTEGER)");
+      const returning = method === "execSync" ? "" : " RETURNING n";
+      const sql = "INSERT INTO q VALUES (" + placeholder + ")" + returning;
+      expect(() => db[method](sql, [value])).toThrow();
+      expect(db.queryAllSync("SELECT n FROM q").rows).toEqual([]);
+    });
+  }
+
   test(
     method +
       " rejects missing parameters before writing and accepts explicit null",
@@ -154,9 +169,10 @@ for (const method of ["querySync", "execSync", "queryAllSync"] as const) {
         { n: 0 },
       ]);
       db[method](sql, [null]);
+      db[method](sql, [Buffer.from([1, 2])]);
       expect(
-        db.queryAllSync("SELECT v FROM q WHERE '?' = '?'", []).rows,
-      ).toEqual([{ v: null }]);
+        db.queryAllSync("SELECT v FROM q WHERE '?' = '?' ORDER BY rowid", []).rows,
+      ).toEqual([{ v: null }, { v: Buffer.from([1, 2]) }]);
     },
   );
 }

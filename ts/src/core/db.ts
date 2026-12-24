@@ -893,6 +893,8 @@ export class Sqlite implements Connection, SyncClient {
     if (!values.length && statement.paramsCount) {
       throw new RangeError("Too few parameter values were provided");
     }
+    // Pass the positional array intact to get, all and run. Spreading it
+    // lets a lone nested array or object become a new set of bindings.
     const params = values.map((value) => {
       if (typeof value === "boolean") {
         return Number(value);
@@ -909,10 +911,10 @@ export class Sqlite implements Connection, SyncClient {
   querySync(query: string, values?: any[]): QueryResult<QueryResultRow> {
     const { statement, params } = this.prepare(query, values);
     if (!statement.reader) {
-      const result = statement.run(...params);
+      const result = statement.run(params);
       return { rowCount: result.changes, rows: [] };
     }
-    const row = statement.get(...params);
+    const row = statement.get(params);
     // better-sqlite3 returns undefined and bun:sqlite returns null.
     return row == null
       ? { rowCount: 0, rows: [] }
@@ -928,7 +930,7 @@ export class Sqlite implements Connection, SyncClient {
 
   queryAllSync(query: string, values?: any[]): QueryResult<QueryResultRow> {
     const { statement, params } = this.prepare(query, values);
-    const rows = statement.all(...params);
+    const rows = statement.all(params);
     return { rowCount: rows.length, rows };
   }
 
@@ -940,7 +942,7 @@ export class Sqlite implements Connection, SyncClient {
 
   execSync(query: string, values?: any[]): ExecResult {
     const { statement, params } = this.prepare(query, values);
-    return { rowCount: statement.run(...params).changes, rows: [] };
+    return { rowCount: statement.run(params).changes, rows: [] };
   }
 
   async close() {
