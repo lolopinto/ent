@@ -7,6 +7,7 @@ import {
   StructType,
   StructTypeAsList,
   EnumType,
+  EnumListType,
   EntSchema,
   StringType,
   TimestamptzType,
@@ -28,6 +29,12 @@ const SearchDocumentSchema = new EntSchema({
     title: StringType({ unique: true }),
     publishedOn: DateType({ serverDefault: new Date("2024-01-02T12:00:00Z") }),
     reviewDates: DateListType({ nullable: true, nullableContents: true }),
+    tags: EnumListType({
+      tsType: "Tag",
+      values: ["ONE", "TWO"],
+      nullable: true,
+      nullableContents: true,
+    }),
     ranks: IntegerListType({ serverDefault: [] }),
     lookup: StructType({
       tsType: "DocumentLookup",

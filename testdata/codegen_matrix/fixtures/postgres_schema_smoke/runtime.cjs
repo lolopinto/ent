@@ -62,6 +62,25 @@ async function run() {
   assert.deepEqual(defaulted.prefs, { theme: "light" });
   assert.equal(defaulted.category, "general");
 
+  const tags = ["ONE", null, "TWO"];
+  const tagged = Create.create(viewer, {
+    ...fields,
+    ...keys("tagged"),
+    title: "tagged",
+    tags,
+  });
+  const preview = await tagged.builder.orchestrator.getPossibleUnsafeEntForPrivacy();
+  const saved = await tagged.saveX();
+  const reloaded = await SearchDocument.loadX(viewer, saved.id);
+  const raw = await db.getPool().query(
+    "SELECT to_json(tags) AS tags FROM matrix_pg_search_documents WHERE id = $1",
+    [saved.id],
+  );
+  assert.deepEqual(raw.rows[0].tags, tags);
+  assert.deepEqual(preview.tags, tags);
+  assert.deepEqual(saved.tags, tags);
+  assert.deepEqual(reloaded.tags, tags);
+
   // Reusing a defaulted struct must preserve omissions and explicit nulls.
   for (const [title, prefs] of [
     ["copy", defaulted.prefs],
