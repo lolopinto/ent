@@ -373,9 +373,16 @@ describe("extension initialization", () => {
         ],
       }),
     } as unknown as Pool;
-    const parsers = await initializeExtensions(pool, []);
+    const initializing = initializeExtensions(pool, []);
+    // A later registration belongs to the next pool, even during catalog I/O.
+    registerExtensionRuntime({
+      name: "two",
+      types: [{ name: "color", parse: (v) => "next" + v }],
+    });
+    const parsers = await initializing;
     expect(parsers.size).toBe(2);
-    expect(parsers.get(10)!("red")).toBe("onered");
     expect(parsers.get(11)!("blue")).toBe("twoblue");
+    expect((await initializeExtensions(pool, [])).get(11)!("blue")).toBe("nextblue");
+    expect(parsers.get(10)!("red")).toBe("onered");
   });
 });
