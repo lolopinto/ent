@@ -771,6 +771,7 @@ export interface SqliteDatabase {
 
 interface SqliteStatement {
   readonly reader: boolean;
+  readonly paramsCount?: number;
   get(...params: any): QueryResultRow | undefined | null;
   all(...params: any): QueryResultRow[];
   run(...params: any): SqliteRunResult;
@@ -830,8 +831,14 @@ export class Sqlite implements Connection, SyncClient {
     return this.querySync(query, values);
   }
 
-  private convertValues(values: any[]) {
-    return values.map((value) => {
+  private prepare(query: string, values: any[] = []) {
+    const statement = this.db.prepare(query);
+    // bun:sqlite skips arity checking when no values are supplied. Use the
+    // compiled statement so quoted '?' characters and comments don't count.
+    if (!values.length && statement.paramsCount) {
+      throw new RangeError("Too few parameter values were provided");
+    }
+    const params = values.map((value) => {
       if (typeof value === "boolean") {
         return Number(value);
       }
@@ -841,11 +848,11 @@ export class Sqlite implements Connection, SyncClient {
       }
       return value instanceof Date ? value.toISOString() : value;
     });
+    return { statement, params };
   }
 
   querySync(query: string, values?: any[]): QueryResult<QueryResultRow> {
-    const statement = this.db.prepare(query);
-    const params = values ? this.convertValues(values) : [];
+    const { statement, params } = this.prepare(query, values);
     if (!statement.reader) {
       const result = statement.run(...params);
       return { rowCount: result.changes, rows: [] };
@@ -865,16 +872,9 @@ export class Sqlite implements Connection, SyncClient {
   }
 
   queryAllSync(query: string, values?: any[]): QueryResult<QueryResultRow> {
-    let r: any[];
-    if (values) {
-      r = this.db.prepare(query).all(this.convertValues(values));
-    } else {
-      r = this.db.prepare(query).all();
-    }
-    return {
-      rowCount: r.length,
-      rows: r,
-    };
+    const { statement, params } = this.prepare(query, values);
+    const rows = statement.all(...params);
+    return { rowCount: rows.length, rows };
   }
 
   async exec(query: string, values?: any[]): Promise<ExecResult> {
@@ -884,16 +884,8 @@ export class Sqlite implements Connection, SyncClient {
   }
 
   execSync(query: string, values?: any[]): ExecResult {
-    let r: SqliteRunResult;
-    if (values) {
-      r = this.db.prepare(query).run(this.convertValues(values));
-    } else {
-      r = this.db.prepare(query).run();
-    }
-    return {
-      rowCount: r!.changes,
-      rows: [],
-    };
+    const { statement, params } = this.prepare(query, values);
+    return { rowCount: statement.run(...params).changes, rows: [] };
   }
 
   async close() {
