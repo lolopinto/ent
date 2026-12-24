@@ -828,9 +828,10 @@ func (nodeData *NodeData) HasMixins() bool {
 }
 
 type mixinInfo struct {
-	Imports    []*tsimport.ImportPath
-	Extends    string
-	Implements string
+	OverriddenFields []string
+	Imports          []*tsimport.ImportPath
+	Extends          string
+	Implements       string
 }
 
 func (nodeData *NodeData) GetMixinInfo(s *Schema, cfg codegenapi.Config) (*mixinInfo, error) {
@@ -839,6 +840,7 @@ func (nodeData *NodeData) GetMixinInfo(s *Schema, cfg codegenapi.Config) (*mixin
 	var extends strings.Builder
 	var impls []string
 
+	var overridden []string
 	var interfaces []string
 
 	viewerType := cfg.GetTemplatizedViewer().GetImport()
@@ -847,6 +849,12 @@ func (nodeData *NodeData) GetMixinInfo(s *Schema, cfg codegenapi.Config) (*mixin
 		pattern := s.Patterns[p]
 		if pattern == nil {
 			return nil, fmt.Errorf("couldn't find pattern info with name %s", p)
+		}
+		for _, field := range pattern.FieldInfo.EntFields() {
+			concrete := nodeData.FieldInfo.GetFieldByName(field.FieldName)
+			if concrete != nil && !s.PatternFieldWithMixin(concrete) {
+				overridden = append(overridden, field.FieldName)
+			}
 		}
 		imps = append(imps, &tsimport.ImportPath{
 			ImportPath: codepath.GetInternalImportPath(),
@@ -869,9 +877,10 @@ func (nodeData *NodeData) GetMixinInfo(s *Schema, cfg codegenapi.Config) (*mixin
 	extends.WriteString(strings.Repeat(")", len(nodeData.PatternsWithMixins)))
 
 	return &mixinInfo{
-		Imports:    imps,
-		Extends:    extends.String(),
-		Implements: strings.Join(impls, ", "),
+		OverriddenFields: overridden,
+		Imports:          imps,
+		Extends:          extends.String(),
+		Implements:       strings.Join(impls, ", "),
 	}, nil
 }
 
