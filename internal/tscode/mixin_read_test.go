@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/lolopinto/ent/ent/config"
+	"github.com/lolopinto/ent/ent/data"
 	"github.com/lolopinto/ent/internal/codegen"
 	"github.com/lolopinto/ent/internal/codegen/codegenapi"
 	"github.com/lolopinto/ent/internal/schema"
@@ -15,6 +17,9 @@ import (
 )
 
 func TestEntityOwnsOverriddenMixinReads(t *testing.T) {
+	previous := config.Get().DB
+	t.Cleanup(func() { require.NoError(t, data.ResetDB(nil, previous)) })
+	require.NoError(t, data.ResetDB(nil, &config.DBConfig{Dialect: string(config.SQLite), FilePath: ":memory:"}))
 	root := t.TempDir()
 	stringField := func(name, pattern string) *input.Field {
 		return &input.Field{Name: name, Type: &input.FieldType{DBType: input.String}, PatternName: pattern}
@@ -29,25 +34,43 @@ func TestEntityOwnsOverriddenMixinReads(t *testing.T) {
 		f.Private = &input.PrivateOptions{}
 		return f
 	}
+	tags := func(pattern string) *input.Field {
+		return &input.Field{Name: "tags", PatternName: pattern, Nullable: true, Type: &input.FieldType{
+			DBType: input.List, NullableContents: true, ListElemType: &input.FieldType{
+				DBType: input.StringEnum, Type: "Tag", GraphQLType: "Tag", Values: []string{"ONE", "TWO"},
+			},
+		}}
+	}
 	yes := true
 	s, err := schema.ParseFromInputSchema(&codegenapi.DummyConfig{}, &input.Schema{
 		Patterns: map[string]*input.Pattern{
 			"contact": {Name: "contact", Fields: []*input.Field{
 				stringField("nickname", ""), stringField("handle", ""), stringField("label", ""),
 			}},
-			"credentials": {Name: "credentials", Fields: []*input.Field{private("")}},
+			"credentials": {Name: "credentials", Fields: []*input.Field{private(""), tags("")}},
 			"details":     {Name: "details", Fields: []*input.Field{deferred("")}},
 		},
 		Nodes: map[string]*input.Node{
 			"Account": {
 				Fields: []*input.Field{
 					{Name: "id", Type: &input.FieldType{DBType: input.UUID}, PrimaryKey: true},
-					deferred("details"), private("credentials"),
+					deferred("details"), private("credentials"), tags("credentials"),
+					{Name: "ranks", Type: &input.FieldType{
+						DBType: input.List, NullableContents: true, ListElemType: &input.FieldType{
+							DBType: input.IntEnum, IntEnumMap: map[string]int{"FIRST": 1, "SECOND": 2},
+						},
+					}},
+					{Name: "statuses", Type: &input.FieldType{
+						DBType: input.List, NullableContents: true, ListElemType: &input.FieldType{
+							DBType: input.StringEnum, Values: []string{"OPEN", "CLOSED"}, DisableUnknownType: true,
+						},
+					}},
 				},
 				Patterns: []string{"details", "credentials"},
 				FieldOverrides: map[string]*input.FieldOverride{
 					"description": {StorageKey: "bio"},
 					"code":        {StorageKey: "account_code"},
+					"tags":        {StorageKey: "account_tags"},
 				},
 			},
 			"Profile": {
@@ -84,7 +107,13 @@ func TestEntityOwnsOverriddenMixinReads(t *testing.T) {
 		delete process.env.DB_CONNECTION_STRING;
 		DB.initDB({connectionString: "sqlite:///"});
 		const {Profile, Account} = require("src/ent/internal");
-		test("deferred pattern field", async () => {
+		test("enum list with unknown fallback disabled", () => {
+			const account = new Account({}, {
+				id: "person", account_code: "abc", account_tags: null, ranks: [], statuses: '["OPEN",null]',
+			});
+			assert.deepEqual(account.statuses, ["OPEN", null]);
+		});
+		test("SQLite load and deferred pattern fields", async () => {
 			const db = DB.getInstance().getSQLiteClient();
 			try {
 				db.execSync("CREATE TABLE profiles (id TEXT, nickname TEXT, public_handle TEXT, label TEXT, description TEXT)");
@@ -92,10 +121,15 @@ func TestEntityOwnsOverriddenMixinReads(t *testing.T) {
 				const profile = await Profile.loadX(new IDViewer("person"), "person");
 				db.execSync("UPDATE profiles SET description = 'after'");
 				assert.equal(await profile.description(), "after");
-				db.execSync("CREATE TABLE accounts (id TEXT, bio TEXT, account_code TEXT)");
-				db.execSync("INSERT INTO accounts VALUES ('person', 'before', 'abc')");
+				db.execSync("CREATE TABLE accounts (id TEXT, bio TEXT, account_code TEXT, account_tags TEXT, ranks TEXT, statuses TEXT)");
+				const tags = ["ONE", null, "TWO"], ranks = [1, null, 2], statuses = ["OPEN", null, "CLOSED"];
+				db.execSync("INSERT INTO accounts VALUES ('person', 'before', 'abc', ?, ?, ?)",
+					[tags, ranks, statuses].map(values => JSON.stringify(values)));
 				const account = await Account.loadX(new IDViewer("person"), "person");
 				assert.equal(account.code, "abc");
+				assert.deepEqual(account.tags, tags);
+				assert.deepEqual(account.ranks, ranks);
+				assert.deepEqual(account.statuses, statuses);
 				db.execSync("UPDATE accounts SET bio = 'after'");
 				assert.equal(await account.description(), "after");
 			} finally {
