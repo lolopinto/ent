@@ -351,7 +351,15 @@ describe("extension initialization", () => {
   });
 
   test("import-only parsers are optional and scoped to their owning extension", async () => {
-    for (const name of ["one", "two", "missing"]) {
+    class ColorParser {
+      readonly name = "color";
+      constructor(private prefix: string) {}
+      parse(value: string | null) {
+        return this.prefix + value;
+      }
+    }
+    registerExtensionRuntime({ name: "one", types: [new ColorParser("one")] });
+    for (const name of ["two", "missing"]) {
       registerExtensionRuntime({
         name,
         types: [{ name: "color", parse: (v) => name + v }],
