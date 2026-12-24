@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"testing"
 
 	"github.com/lolopinto/ent/ent"
@@ -92,6 +93,9 @@ func TestPostgresPartialEntityAndEnumConverters(t *testing.T) {
 		out, err := cmd.CombinedOutput()
 		require.NoError(t, err, "%s", out)
 	})
+	t.Run("enum lists without strict null checks", func(t *testing.T) {
+		checkGeneratedTypes(t, filepath.Join(root, "src/ent/generated/types.ts"), false)
+	})
 	t.Run("enum lists preserve null elements for field validation", func(t *testing.T) {
 		cmd := exec.Command("node", "-r", "ts-node/register/transpile-only", "-e", `
 			const assert = require("node:assert/strict");
@@ -151,4 +155,29 @@ func TestStoredStructRead(t *testing.T) {
 			require.NoError(t, err, "%s", out)
 		})
 	}
+}
+
+// Check only the generated file with the consumer's compiler options. Ent
+// source is resolved for types but has its own TypeScript configuration.
+func checkGeneratedTypes(t *testing.T, file string, strict bool) {
+	t.Helper()
+	cmd := exec.Command("node", "-e", `
+		const ts = require("typescript");
+		const file = process.argv[1];
+		const program = ts.createProgram([file], {
+			strict: process.argv[2] === "true", noUnusedLocals: true,
+			target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS,
+			baseUrl: process.cwd(), paths: {
+				"@snowtop/ent": ["src/index.ts"], "@snowtop/ent/*": ["src/*"],
+			},
+		});
+		const source = program.getSourceFile(file);
+		if (!source) throw new Error("Missing generated file " + file);
+		const errors = program.getSemanticDiagnostics(source);
+		for (const d of errors) console.error("TS" + d.code, ts.flattenDiagnosticMessageText(d.messageText, "\n"));
+		if (errors.length) process.exitCode = 1;
+	`, file, strconv.FormatBool(strict))
+	cmd.Dir = "../../ts"
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err, "%s", out)
 }
