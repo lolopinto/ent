@@ -625,9 +625,9 @@ func (t *TimestamptzType) GetImportType() Import {
 	return &TimestamptzImport{}
 }
 
-type DateType struct {
-	TimestampType
-}
+// Calendar dates are ISO strings. They use the ordinary list decoder and
+// don't inherit the timestamp conversions to JavaScript Date objects.
+type DateType struct{}
 
 func (t *DateType) GetDBType() string {
 	return "sa.Date()"
@@ -654,20 +654,6 @@ func (t *DateType) GetTSGraphQLImports(input bool) []*tsimport.ImportPath {
 
 func (t *DateType) GetTSType() string {
 	return "string"
-}
-
-func (t *DateType) Convert(s SchemaType) ConvertDataTypeRet {
-	return nil
-}
-
-// SQLite stores a list as JSON text. Decode the container while preserving
-// each calendar date as an ISO string.
-func (t *DateType) convertListWithItem(s SchemaType) ConvertDataTypeRet {
-	return getSqliteImportMap(runtimeConverter("convertList"))
-}
-
-func (t *DateType) convertNullableListWithItem(s SchemaType) ConvertDataTypeRet {
-	return getSqliteImportMap(runtimeConverter("convertNullableList"))
 }
 
 type NullableTimestampType struct {
@@ -712,9 +698,7 @@ func (t *NullableTimestamptzType) GetImportType() Import {
 	return &TimestamptzImport{}
 }
 
-type NullableDateType struct {
-	NullableTimestampType
-}
+type NullableDateType struct{}
 
 func (t *NullableDateType) GetDBType() string {
 	return "sa.Date()"
@@ -740,10 +724,6 @@ func (t *NullableDateType) GetTSGraphQLImports(input bool) []*tsimport.ImportPat
 
 func (t *NullableDateType) GetTSType() string {
 	return "string | null"
-}
-
-func (t *NullableDateType) Convert(s SchemaType) ConvertDataTypeRet {
-	return nil
 }
 
 type TimeType struct {
@@ -1454,13 +1434,31 @@ func (t *ArrayListType) GetTSGraphQLImports(input bool) []*tsimport.ImportPath {
 	return ret
 }
 
-func (t *ArrayListType) Convert(s SchemaType) ConvertDataTypeRet {
-	elem, ok := t.ElemType.(convertListElemType)
+// Element nullability controls validation. A nullable element without its
+// own list decoder still uses the underlying type's conversion.
+func listConversion(s SchemaType, elem TSType, nullableList bool) ConvertDataTypeRet {
+	converter, ok := elem.(convertListElemType)
 	if !ok {
-		// NB: this is intentionally only sqlite because postgres automatically returns as a list but sqlite doesn't
-		return getSqliteImportMap(tsimport.NewEntImportPath("convertList"))
+		if nullable, hasBase := elem.(NonNullableType); hasBase {
+			converter, ok = nullable.GetNonNullableType().(convertListElemType)
+		}
 	}
-	return elem.convertListWithItem(s)
+	if ok {
+		if nullableList {
+			return converter.convertNullableListWithItem(s)
+		}
+		return converter.convertListWithItem(s)
+	}
+	// SQLite stores lists as JSON text. Alias runtime helpers so a generated
+	// enum named List can use its own convertList function in the same file.
+	if nullableList {
+		return getSqliteImportMap(runtimeConverter("convertNullableList"))
+	}
+	return getSqliteImportMap(runtimeConverter("convertList"))
+}
+
+func (t *ArrayListType) Convert(s SchemaType) ConvertDataTypeRet {
+	return listConversion(s, t.ElemType, false)
 }
 
 func (t *ArrayListType) GetImportDepsType() *tsimport.ImportPath {
@@ -1553,11 +1551,7 @@ func (t *NullableArrayListType) GetTSGraphQLImports(input bool) []*tsimport.Impo
 // and NullableArrayListType /ArrayListType for regular lists?
 // TODO GetCustomTypeInfo
 func (t *NullableArrayListType) Convert(s SchemaType) ConvertDataTypeRet {
-	elem, ok := t.ElemType.(convertListElemType)
-	if !ok {
-		return getSqliteImportMap(tsimport.NewEntImportPath("convertNullableList"))
-	}
-	return elem.convertNullableListWithItem(s)
+	return listConversion(s, t.ElemType, true)
 }
 
 func (t *NullableArrayListType) GetImportDepsType() *tsimport.ImportPath {
