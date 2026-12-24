@@ -1,6 +1,7 @@
 package generateschema
 
 import (
+	"embed"
 	"errors"
 	"fmt"
 	"path"
@@ -19,8 +20,10 @@ import (
 	"github.com/lolopinto/ent/internal/schema/input"
 	"github.com/lolopinto/ent/internal/syncerr"
 	"github.com/lolopinto/ent/internal/tsimport"
-	"github.com/lolopinto/ent/internal/util"
 )
+
+//go:embed schema.tmpl
+var templates embed.FS
 
 func parseRegField(s string, seen map[string]bool) (*input.Field, error) {
 	parts := strings.Split(s, ":")
@@ -565,14 +568,14 @@ func generateSchema(cfg *codegen.Config, data *CodegenData, node string) error {
 	tsimps := tsimport.NewImports(cfg, filePath)
 
 	return file.Write(&file.TemplatedBasedFileWriter{
-		Config:            cfg,
-		Data:              data,
-		AbsPathToTemplate: util.GetAbsolutePath("schema.tmpl"),
-		TemplateName:      "schema.tmpl",
-		PathToFile:        filePath,
-		TsImports:         tsimps,
-		EditableCode:      true,
-		FuncMap:           getFuncMap(tsimps),
+		Config:       cfg,
+		Data:         data,
+		TemplateFS:   templates,
+		TemplatePath: "schema.tmpl",
+		PathToFile:   filePath,
+		TsImports:    tsimps,
+		EditableCode: true,
+		FuncMap:      getFuncMap(tsimps),
 	})
 }
 

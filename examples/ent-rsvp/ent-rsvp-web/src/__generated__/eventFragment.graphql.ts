@@ -1,44 +1,46 @@
+/**
+ * @generated SignedSource<<5ed1bb5dca41a4ba8ba68a77dbe8a058>>
+ * @lightSyntaxTransform
+ */
+
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
 
-import { ReaderFragment } from "relay-runtime";
-import { FragmentRefs } from "relay-runtime";
-export type eventFragment = {
+import type { ReaderFragment } from 'relay-runtime';
+import type { FragmentRefs } from "relay-runtime";
+export type eventFragment$data = {
+  readonly creator: {
+    readonly firstName: string;
     readonly id: string;
-    readonly creator: {
+  } | null | undefined;
+  readonly eventActivities: {
+    readonly edges: ReadonlyArray<{
+      readonly node: {
+        readonly address: {
+          readonly apartment: string | null | undefined;
+          readonly city: string;
+          readonly id: string;
+          readonly state: string;
+          readonly street: string;
+          readonly zipCode: string;
+        } | null | undefined;
+        readonly endTime: any | null | undefined;
         readonly id: string;
-        readonly firstName: string;
-    } | null;
-    readonly name: string;
-    readonly eventActivities: {
-        readonly edges: ReadonlyArray<{
-            readonly node: {
-                readonly id: string;
-                readonly name: string;
-                readonly startTime: unknown;
-                readonly endTime: unknown | null;
-                readonly location: string;
-                readonly address: {
-                    readonly id: string;
-                    readonly street: string;
-                    readonly city: string;
-                    readonly state: string;
-                    readonly zipCode: string;
-                    readonly apartment: string | null;
-                } | null;
-            };
-        }>;
-    };
-    readonly " $refType": "eventFragment";
+        readonly location: string;
+        readonly name: string;
+        readonly startTime: any;
+      };
+    }>;
+  };
+  readonly id: string;
+  readonly name: string;
+  readonly " $fragmentType": "eventFragment";
 };
-export type eventFragment$data = eventFragment;
 export type eventFragment$key = {
-    readonly " $data"?: eventFragment$data;
-    readonly " $fragmentRefs": FragmentRefs<"eventFragment">;
+  readonly " $data"?: eventFragment$data;
+  readonly " $fragmentSpreads": FragmentRefs<"eventFragment">;
 };
-
-
 
 const node: ReaderFragment = (function(){
 var v0 = {
@@ -61,7 +63,7 @@ return {
   "metadata": null,
   "name": "eventFragment",
   "selections": [
-    (v0/*: any*/),
+    (v0/*:: as any*/),
     {
       "alias": null,
       "args": null,
@@ -70,7 +72,7 @@ return {
       "name": "creator",
       "plural": false,
       "selections": [
-        (v0/*: any*/),
+        (v0/*:: as any*/),
         {
           "alias": null,
           "args": null,
@@ -81,7 +83,7 @@ return {
       ],
       "storageKey": null
     },
-    (v1/*: any*/),
+    (v1/*:: as any*/),
     {
       "alias": null,
       "args": [
@@ -112,8 +114,8 @@ return {
               "name": "node",
               "plural": false,
               "selections": [
-                (v0/*: any*/),
-                (v1/*: any*/),
+                (v0/*:: as any*/),
+                (v1/*:: as any*/),
                 {
                   "alias": null,
                   "args": null,
@@ -143,7 +145,7 @@ return {
                   "name": "address",
                   "plural": false,
                   "selections": [
-                    (v0/*: any*/),
+                    (v0/*:: as any*/),
                     {
                       "alias": null,
                       "args": null,
@@ -196,5 +198,7 @@ return {
   "abstractKey": null
 };
 })();
-(node as any).hash = 'b614490cb87e52700ad671f1cd816761';
+
+(node as any).hash = "b614490cb87e52700ad671f1cd816761";
+
 export default node;

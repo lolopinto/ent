@@ -1,3 +1,6 @@
+import { once } from "node:events";
+import { createServer } from "node:http";
+import type { Server } from "node:net";
 import express, { Express, RequestHandler } from "express";
 import {
   getGraphQLParameters,
@@ -24,36 +27,44 @@ import { inspect } from "util";
 // TODO need to make it obvious that jest-expect-message is a peer?dependency and setupFilesAfterEnv is a requirement to use this
 // or change the usage here.
 
-const bunAgentServerClose = Symbol("bunAgentServerClose");
-const bunAgentServerCleanups = new Set<() => Promise<void>>();
-let bunAgentServerCleanupRegistered = false;
+type Cleanup = () => Promise<void>;
 
-function registerBunAgentServerCleanup(cleanup: () => Promise<void>) {
-  let cleanupPromise: Promise<void> | undefined;
-  const cleanupOnce = () => {
-    cleanupPromise = cleanupPromise || cleanup();
-    return cleanupPromise;
-  };
-  bunAgentServerCleanups.add(cleanupOnce);
-
-  const afterAllFn = (globalThis as { afterAll?: (fn: () => any) => void })
-    .afterAll;
-  if (!bunAgentServerCleanupRegistered && typeof afterAllFn === "function") {
-    bunAgentServerCleanupRegistered = true;
-    afterAllFn(async () => {
-      const cleanups = [...bunAgentServerCleanups];
-      bunAgentServerCleanups.clear();
-      await Promise.all(cleanups.map((cleanup) => cleanup()));
-    });
-  }
-  return cleanupOnce;
+interface ClientTarget {
+  target: Express | Server | string;
+  // Original factory input when Supertest wraps an app or Bun uses a URL.
+  server?: Server | Express;
 }
 
-export async function cleanupBunGraphQLTestAgent(test: any) {
-  const cleanup = test?.[bunAgentServerClose];
-  if (cleanup) {
-    await cleanup();
-  }
+function createRegistry() {
+  return {
+    sessions: new Map<supertest.Agent, Cleanup>(),
+    listeners: new WeakMap<Server, { ready: Promise<void>; users: number }>(),
+    targets: new WeakMap<supertest.Agent, ClientTarget>(),
+  };
+}
+
+// Jest can reload this module after setup without replacing the suite global.
+// Keep the teardown hook and reloaded clients on the same listener registry.
+const registryKey = Symbol.for("@snowtop/ent-graphql-tests/registry/v1");
+const suite = globalThis as typeof globalThis & {
+  [registryKey]?: ReturnType<typeof createRegistry>;
+};
+const { sessions, listeners, targets } = (suite[registryKey] ??=
+  createRegistry());
+
+/** Release the listener owned by a factory-created session. Safe to call twice. */
+export async function cleanupGraphQLTestAgent(client: supertest.Agent) {
+  const close = sessions.get(client);
+  sessions.delete(client);
+  await close?.();
+}
+
+// Preserve the original Bun cleanup API.
+export const cleanupBunGraphQLTestAgent = cleanupGraphQLTestAgent;
+
+/** Release all sessions when called from a suite teardown hook. */
+export async function cleanupGraphQLTestAgents() {
+  await Promise.all(Array.from(sessions.keys(), cleanupGraphQLTestAgent));
 }
 
 function server(config: queryConfig): Express {
@@ -147,95 +158,212 @@ type BunTestTarget = {
   url: string;
 };
 
-async function createBunTestHarness(
-  config: queryConfig,
-  persistentAgent: boolean,
-  testFactory?: (app: Express) => supertest.Agent,
-): Promise<{
-  test: supertest.Agent;
-  cleanup?: () => Promise<void>;
-}> {
-  const app = config.server ? config.server : server(config);
-  const httpServer = await new Promise<any>((resolve) => {
-    const srv = app.listen(0, () => resolve(srv));
-  });
-  const address = httpServer.address();
-  if (!address || typeof address === "string") {
-    throw new Error("could not determine test server address");
-  }
-  const url = `http://127.0.0.1:${address.port}`;
-  let closePromise: Promise<void> | undefined;
-  const close = () => {
-    closePromise =
-      closePromise ||
-      new Promise<void>((resolve, reject) => {
-        httpServer.close((err?: Error) => (err ? reject(err) : resolve()));
-      });
-    return closePromise;
-  };
+// Supertest always dials IPv4. A wildcard bind can select a port already
+// occupied on IPv4 by another process on macOS.
+const loopback = "127.0.0.1";
 
-  if (persistentAgent) {
-    try {
-      let test: supertest.Agent;
-      // Keep the existing Express app factory contract. If bunTest is present,
-      // it owns the URL-backed agent and testFactory still runs against the app.
-      const factoryAgent = testFactory?.(app);
-      if (config.bunTest) {
-        test = config.bunTest({ app, url });
-      } else if (factoryAgent) {
-        test = factoryAgent;
-      } else {
-        test = supertest.agent(url);
-      }
-      (test as any)[bunAgentServerClose] = registerBunAgentServerCleanup(close);
-      return { test };
-    } catch (err) {
-      await close();
-      throw err;
-    }
+function loopbackPort(srv: Server) {
+  const address = srv.address();
+  if (!address || typeof address === "string" || address.address !== loopback) {
+    throw new Error(
+      "GraphQL tests require a server bound to 127.0.0.1. Bind shared Supertest servers before starting concurrent HTTP requests.",
+    );
   }
-  return {
-    test: supertest(url),
-    cleanup: close,
+  return address.port;
+}
+
+function closeServer(srv: Server) {
+  return new Promise<void>((resolve, reject) => {
+    srv.close((err) => (err ? reject(err) : resolve()));
+  });
+}
+
+async function bind(srv: Server) {
+  // Closing during an asynchronous bind can suppress both listening and
+  // error. Abort the wait so every acquisition rejects and can retry.
+  const startup = new AbortController();
+  const onClose = () => startup.abort();
+  srv.once("close", onClose);
+  try {
+    await once(srv.listen(0, loopback), "listening", {
+      signal: startup.signal,
+    });
+    loopbackPort(srv);
+  } catch (err) {
+    if (startup.signal.aborted) {
+      throw new Error("GraphQL test server closed before listening");
+    }
+    if (srv.listening) {
+      await closeServer(srv);
+    }
+    throw err;
+  } finally {
+    srv.off("close", onClose);
+  }
+}
+
+// Reserve the listener by server identity before awaiting its asynchronous bind.
+async function acquire(srv: Server): Promise<Cleanup | undefined> {
+  let entry = listeners.get(srv);
+  if (!entry) {
+    if (srv.listening) {
+      loopbackPort(srv);
+      return;
+    }
+    const forget = () => {
+      if (listeners.get(srv) === entry) {
+        listeners.delete(srv);
+      }
+    };
+    const ready = bind(srv).then(
+      () => {
+        srv.once("close", forget);
+      },
+      (error) => {
+        forget();
+        throw error;
+      },
+    );
+    entry = { ready, users: 0 };
+    listeners.set(srv, entry);
+  }
+  entry.users++;
+  await entry.ready;
+  return async () => {
+    if (--entry.users === 0 && listeners.get(srv) === entry) {
+      listeners.delete(srv);
+      await closeServer(srv);
+    }
   };
 }
 
-async function makeGraphQLRequest(
+interface PreparedRequest {
+  client: supertest.Agent;
+  request: supertest.Test;
+  cleanup?: Cleanup;
+  session?: boolean;
+}
+
+async function post(
+  client: supertest.Agent,
+  path: string,
+  target: Server | string,
+) {
+  const request: supertest.Test & { _server?: Server } = client.post(path);
+  if (request.app !== target) {
+    // A misconfigured client may have started a different server. Supertest 7
+    // sets _server only for a temporary listener started by this very Test.
+    if (request._server && request._server === request.app) {
+      await closeServer(request._server);
+    }
+    throw new Error("Supertest must use the supplied loopback server or URL");
+  }
+  // Supertest requests are thenable. Wrap the request to avoid sending it here.
+  return { request };
+}
+
+async function prepareRequest(config: queryConfig): Promise<PreparedRequest> {
+  const path = config.graphQLPath || "/graphql";
+  const factory = config.test;
+  if (factory && typeof factory !== "function") {
+    return clientRequest(factory, path, config.server);
+  }
+  const app = config.server ?? server(config);
+  if (process.versions.bun && config.bunTest) {
+    const srv = typeof app === "function" ? createServer(app) : app;
+    const cleanup = await acquire(srv);
+    try {
+      factory?.(app);
+      const url = `http://${loopback}:${loopbackPort(srv)}`;
+      const client = config.bunTest({ app, url });
+      const { request } = await post(client, path, url);
+      targets.set(client, { target: url, server: app });
+      return { client, request, cleanup, session: true };
+    } catch (err) {
+      await cleanup?.();
+      throw err;
+    }
+  }
+
+  if (factory) {
+    const client = factory(app);
+    if (!client) {
+      throw new Error("config.test must return a supertest agent");
+    }
+    return clientRequest(client, path, config.server, app);
+  }
+  const client = supertest(app);
+  targets.set(client, { target: app });
+  return clientRequest(client, path);
+}
+
+async function clientRequest(
+  client: supertest.Agent,
+  path: string,
+  supplied?: Server | string | Express,
+  factoryInput?: Express | Server | string,
+): Promise<PreparedRequest> {
+  // A plain supertest(target) first reveals its target in .post(), which
+  // itself may call listen(0). Require it up front to avoid a bind/close cycle.
+  const agentTarget = (client as { app?: Server | string }).app;
+  let known = targets.get(client);
+  // A session factory receives the Express app, but Supertest exposes the
+  // HTTP server it created around that app. Preserve both identities.
+  if (
+    !known &&
+    typeof factoryInput === "function" &&
+    typeof agentTarget === "object"
+  ) {
+    known = { target: agentTarget, server: factoryInput };
+    targets.set(client, known);
+  }
+  const target = known?.target ?? agentTarget ?? supplied;
+  // For an external agent we can only verify a directly registered handler.
+  const wrapsApp =
+    !known &&
+    typeof agentTarget === "object" &&
+    typeof supplied === "function" &&
+    agentTarget.listeners("request").includes(supplied);
+  if (
+    supplied !== undefined &&
+    supplied !== target &&
+    supplied !== known?.server &&
+    !wrapsApp
+  ) {
+    throw new Error("Supertest must use the supplied loopback server or URL");
+  }
+  if (!target || (typeof target === "function" && !known)) {
+    throw new Error(
+      "Pass the same server or URL in config.server when using a plain Supertest client",
+    );
+  }
+  if (typeof target === "string") {
+    return { client, ...(await post(client, path, target)) };
+  }
+
+  const srv = typeof target === "function" ? createServer(target) : target;
+  const cleanup = await acquire(srv);
+  try {
+    const transport = typeof target === "function" ? supertest(srv) : client;
+    const { request } = await post(transport, path, srv);
+    return {
+      client,
+      request,
+      cleanup,
+      session: factoryInput !== undefined && !!agentTarget,
+    };
+  } catch (err) {
+    await cleanup?.();
+    throw err;
+  }
+}
+
+function makeGraphQLRequest(
+  request: supertest.Test,
   config: queryConfig,
   query: string,
   fieldArgs: Readonly<GraphQLArgument[]>,
-): Promise<{
-  test: supertest.Agent;
-  request: supertest.Test;
-  cleanup?: () => Promise<void>;
-}> {
-  let test: supertest.Agent;
-  let cleanup: (() => Promise<void>) | undefined;
-
-  if (config.test) {
-    if (typeof config.test === "function") {
-      if (process.versions.bun) {
-        ({ test } = await createBunTestHarness(config, true, config.test));
-      } else {
-        const factoryAgent = config.test(
-          config.server ? config.server : server(config),
-        );
-        if (!factoryAgent) {
-          throw new Error("config.test must return a supertest agent");
-        }
-        test = factoryAgent;
-      }
-    } else {
-      test = config.test;
-    }
-  } else if (process.versions.bun && config.bunTest) {
-    ({ test } = await createBunTestHarness(config, true));
-  } else if (process.versions.bun) {
-    ({ test, cleanup } = await createBunTestHarness(config, false));
-  } else {
-    test = supertest(config.server ? config.server : server(config));
-  }
-
+): supertest.Test {
   let files = new Map();
 
   // handle files
@@ -267,9 +395,7 @@ async function makeGraphQLRequest(
   }
 
   if (files.size) {
-    let ret = test
-      .post(config.graphQLPath || "/graphql")
-      .set(config.headers || {});
+    let ret = request.set(config.headers || {});
 
     ret.field(
       "operations",
@@ -294,20 +420,9 @@ async function makeGraphQLRequest(
       idx++;
     }
 
-    return { test, request: ret, cleanup };
-  } else {
-    return {
-      test,
-      request: test
-        .post(config.graphQLPath || "/graphql")
-        .set(config.headers || {})
-        .send({
-          query: query,
-          variables,
-        }),
-      cleanup,
-    };
+    return ret;
   }
+  return request.set(config.headers || {}).send({ query, variables });
 }
 
 // GraphQL field names may also be inherited JavaScript property names.
@@ -451,6 +566,11 @@ interface queryConfig {
   viewer?: Viewer;
   // to init express e.g. session, passport initialize etc
   init?: (app: Express) => void;
+  /**
+   * Import the setup entry point for suite cleanup or call cleanupGraphQLTestAgent.
+   * Supply server on first use of a plain supertest(server) or supertest(url) client.
+   * For external agents mixing HTTP and GraphQL, use a prebound loopback server or URL.
+   */
   test?: supertest.Agent | ((express: Express) => supertest.Agent);
   // Bun supertest must target a listening URL; use this for Bun-specific agent setup.
   bunTest?: (target: BunTestTarget) => supertest.Agent;
@@ -474,6 +594,7 @@ interface queryConfig {
   callback?: (res: supertest.Response) => void;
   inlineFragmentRoot?: string;
   customHandlers?: RequestHandler[];
+  /** Bind shared HTTP servers to 127.0.0.1 before using them with Supertest. */
   server?: any;
   graphQLPath?: string;
 }
@@ -626,26 +747,47 @@ async function expectFromRoot(
   if (config.debugMode) {
     console.log(q);
   }
-  const {
-    test: st,
-    request,
-    cleanup,
-  } = await makeGraphQLRequest(config, q, fieldArgs);
-  let res: supertest.Response;
+  const { client, request, cleanup, session } = await prepareRequest(config);
+  let keep = false;
   try {
-    res = await request.expect("Content-Type", /json/);
+    const res = await makeGraphQLRequest(request, config, q, fieldArgs).expect(
+      "Content-Type",
+      /json/,
+    );
+    await checkResponse(config, options, res);
+    // post() validated the plain client's target. Keep the original app for
+    // helper-created clients, whose request may use a temporary server.
+    if (
+      !targets.has(client) &&
+      !("app" in client) &&
+      typeof request.app !== "function"
+    ) {
+      targets.set(client, { target: request.app });
+    }
+    if (session && cleanup && !sessions.has(client)) {
+      sessions.set(client, cleanup);
+      keep = true;
+    }
+    return client;
   } finally {
-    if (cleanup) {
-      await cleanup();
+    if (!keep) {
+      await cleanup?.();
     }
   }
+}
+
+async function checkResponse(
+  config: rootConfig,
+  options: Option[],
+  res: supertest.Response,
+) {
   if (config.debugMode) {
     console.log(inspect(res.body, false, 3));
   }
   // if there's a callback, let everything be done there and we're done
   if (config.callback) {
     config.callback(res);
-    return st;
+    return;
   }
   if (config.expectedStatus !== undefined) {
     expect(res.status).toBe(config.expectedStatus);
@@ -670,14 +812,14 @@ async function expectFromRoot(
     } else {
       throw new Error(`unhandled error ${JSON.stringify(errors)}`);
     }
-    return st;
+    return;
   }
   let data = res.body.data;
   let result = data[config.root];
 
   if (config.rootQueryNull) {
     expect(result, "root query wasn't null").toBe(null);
-    return st;
+    return;
   }
 
   // special case. TODO needs to be handled better
@@ -685,7 +827,7 @@ async function expectFromRoot(
     const parts = splitPath(options[0][0]);
     if (parts.length == 1 && parts[0] === "") {
       expect(options[0][1]).toStrictEqual(result);
-      return st;
+      return;
     }
   }
 
@@ -768,7 +910,7 @@ async function expectFromRoot(
         // at the part of the path where it's expected to be null, confirm it is before proceeding
         if (nullParts.length === i + 1) {
           expect(current, `path ${nullPath} expected to be null`).toBe(null);
-          return st;
+          return;
         }
 
         if (undefinedParts.length === i + 1) {
@@ -776,7 +918,7 @@ async function expectFromRoot(
             current,
             `path ${undefinedPath} expected to be undefined`,
           ).toBe(undefined);
-          return st;
+          return;
         }
 
         if (listIdx !== undefined && nullPath?.indexOf("[") === -1) {
@@ -803,5 +945,4 @@ async function expectFromRoot(
       }
     }),
   );
-  return st;
 }

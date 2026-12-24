@@ -11,6 +11,7 @@ Changelog for the npm version are [here](/CHANGELOG.md).
 
 ### Added
 
+- Copy `tsent` and its Python migration environment from the opt-in [tools image](release_image/README.md#using-the-tools-image). Consumers provide compatible Python 3.12 and libpq. The CLI embeds generation templates and the fallback Biome configuration, so it can run without a Go source tree.
 - Include a software bill of materials for each published image architecture (#2064).
 
 ### Changed

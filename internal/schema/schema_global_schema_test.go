@@ -261,7 +261,61 @@ func TestFieldWithDeclaredDBExtension(t *testing.T) {
 	require.NotNil(t, field)
 	assert.Equal(t, `auto_schema.schema_item.CustomSQLAlchemyType("point")`, field.GetDbTypeForField())
 	assert.Equal(t, "postgis", field.GetDBExtension())
+	assert.Empty(t, schema.LoaderExtensions(location.NodeData))
+	key := inputSchema.Nodes["Location"].Fields[1]
+	key.Unique = true
+	key.StorageKey = "point_key"
+	schema, err = parseFromInputSchema(inputSchema, base.TypeScript)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{"point_key": "postgis"}, schema.LoaderExtensions(schema.Nodes["Location"].NodeData))
+	key.Type.PostgresType = "point[]"
+	schema, err = parseFromInputSchema(inputSchema, base.TypeScript)
+	require.NoError(t, err)
+	assert.Empty(t, schema.LoaderExtensions(schema.Nodes["Location"].NodeData))
 }
+
+func TestLoaderExtensionsForPrimaryAndUniqueKeys(t *testing.T) {
+	withPostgresDialect(t)
+
+	citext := func(name, storageKey string) *input.Field {
+		return &input.Field{
+			Name:       name,
+			StorageKey: storageKey,
+			Type:       &input.FieldType{DBType: input.String, PostgresType: "citext", DBExtension: "citext"},
+		}
+	}
+	id := citext("id", "id")
+	id.PrimaryKey = true
+	node := &input.Node{
+		Fields: []*input.Field{
+			id,
+			{Name: "workspaceID", Type: &input.FieldType{DBType: input.UUID}},
+			citext("email", "contact_email"),
+			citext("handle", "member_handle"),
+			citext("label", "member_label"),
+		},
+		Constraints: []*input.Constraint{
+			{Name: "workspace_email", Type: input.UniqueConstraint, Columns: []string{"workspaceID", "email"}},
+		},
+		Indices: []*input.Index{
+			{Name: "workspace_handle", Unique: true, Columns: []string{"workspaceID", "handle"}},
+			{Name: "workspace_label", Columns: []string{"workspaceID", "label"}},
+		},
+	}
+	s, err := parseFromInputSchema(&input.Schema{
+		Nodes: map[string]*input.Node{"Member": node},
+		GlobalSchema: &input.GlobalSchema{
+			DBExtensions: []*input.DBExtension{{Name: "citext", InstallSchema: "public"}},
+		},
+	}, base.TypeScript)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{
+		"id":            "citext",
+		"contact_email": "citext",
+		"member_handle": "citext",
+	}, s.LoaderExtensions(s.Nodes["Member"].NodeData))
+}
+
 func TestDBExtensions(t *testing.T) {
 	inputSchema := &input.Schema{
 		Nodes: map[string]*input.Node{

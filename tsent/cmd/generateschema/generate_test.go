@@ -3,6 +3,8 @@ package generateschema
 import (
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -264,6 +266,19 @@ func testFields(t *testing.T, exp []*expField, fields []*input.Field) {
 
 		assert.Equal(t, expF.expFieldObjectCall, FieldObjectCall(f), f.Name)
 	}
+}
+
+func TestGenerateSchemaFromEmbeddedTemplate(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "src", "schema")
+	require.NoError(t, os.MkdirAll(dir, 0755))
+	cfg, err := codegen.NewConfig(dir, "")
+	require.NoError(t, err)
+	data := NewEnumCodegenData(cfg, "RequestStatus", "status", []string{"open", "closed"})
+	require.NoError(t, generateSchema(cfg, data, "RequestStatus"))
+	generated, err := os.ReadFile(filepath.Join(dir, "request_status_schema.ts"))
+	require.NoError(t, err)
+	require.Contains(t, string(generated), "RequestStatusSchema")
+	require.Contains(t, string(generated), `"open"`)
 }
 
 func TestEnumCodegenData(t *testing.T) {

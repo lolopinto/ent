@@ -1,47 +1,38 @@
+/**
+ * @generated SignedSource<<8d03cf9a12118ef4efbfb5755c8248bf>>
+ * @lightSyntaxTransform
+ */
+
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
 
-import { ConcreteRequest } from "relay-runtime";
+import type { ConcreteRequest } from 'relay-runtime';
 export type EventActivityEditInput = {
-    id: string;
-    addressId?: string | null;
-    name?: string | null;
-    eventID?: string | null;
-    startTime?: unknown | null;
-    endTime?: unknown | null;
-    location?: string | null;
-    description?: string | null;
-    inviteAllGuests?: boolean | null;
+  addressId?: string | null | undefined;
+  description?: string | null | undefined;
+  endTime?: any | null | undefined;
+  eventId?: string | null | undefined;
+  id: string;
+  inviteAllGuests?: boolean | null | undefined;
+  location?: string | null | undefined;
+  name?: string | null | undefined;
+  startTime?: any | null | undefined;
 };
-export type eventActivityEditMutationVariables = {
-    input: EventActivityEditInput;
+export type eventActivityEditMutation$variables = {
+  input: EventActivityEditInput;
 };
-export type eventActivityEditMutationResponse = {
-    readonly eventActivityEdit: {
-        readonly eventActivity: {
-            readonly id: string;
-        };
+export type eventActivityEditMutation$data = {
+  readonly eventActivityEdit: {
+    readonly eventActivity: {
+      readonly id: string;
     };
+  };
 };
 export type eventActivityEditMutation = {
-    readonly response: eventActivityEditMutationResponse;
-    readonly variables: eventActivityEditMutationVariables;
+  response: eventActivityEditMutation$data;
+  variables: eventActivityEditMutation$variables;
 };
-
-
-
-/*
-mutation eventActivityEditMutation(
-  $input: EventActivityEditInput!
-) {
-  eventActivityEdit(input: $input) {
-    eventActivity {
-      id
-    }
-  }
-}
-*/
 
 const node: ConcreteRequest = (function(){
 var v0 = [
@@ -90,20 +81,20 @@ v1 = [
 ];
 return {
   "fragment": {
-    "argumentDefinitions": (v0/*: any*/),
+    "argumentDefinitions": (v0/*:: as any*/),
     "kind": "Fragment",
     "metadata": null,
     "name": "eventActivityEditMutation",
-    "selections": (v1/*: any*/),
+    "selections": (v1/*:: as any*/),
     "type": "Mutation",
     "abstractKey": null
   },
   "kind": "Request",
   "operation": {
-    "argumentDefinitions": (v0/*: any*/),
+    "argumentDefinitions": (v0/*:: as any*/),
     "kind": "Operation",
     "name": "eventActivityEditMutation",
-    "selections": (v1/*: any*/)
+    "selections": (v1/*:: as any*/)
   },
   "params": {
     "cacheID": "d15e7f85e7c342c755023d8ae74ff9db",
@@ -115,5 +106,7 @@ return {
   }
 };
 })();
-(node as any).hash = 'b02a1e140a305e1d74247946307adfcd';
+
+(node as any).hash = "b02a1e140a305e1d74247946307adfcd";
+
 export default node;

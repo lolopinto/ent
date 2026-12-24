@@ -1,3 +1,13 @@
+import * as fs from "fs";
+import * as path from "path";
+import * as os from "os";
+import { And, Eq, ExtensionEq, ExtensionNotEq, TextIn } from "./clause";
+import { ObjectLoaderFactory } from "./loaders/object_loader";
+import { TestContext } from "../testutils/context/test_context";
+import type { Data, Viewer } from "./base";
+import { AlwaysAllowPrivacyPolicy } from "./privacy";
+import { loadEnts, loadEntsList, loadRows } from "./ent";
+import { buildQuery } from "./query_impl";
 import { defineConfig } from "../config";
 import { loadConfig } from "./config";
 import { Client } from "pg";
@@ -8,6 +18,7 @@ import { clearExtensionRuntimes, registerExtensionRuntime } from "./extensions";
 // Jest runs this with node-postgres. CI also runs the same assertions under Bun.
 const driver = "Bun" in globalThis ? "bun" : "pg";
 const database = new PostgresTestDatabase();
+const optionalTypes: { name: string; type: string; value: string }[] = [];
 const previousURL = process.env.DB_CONNECTION_STRING;
 const previousDatabase = process.env.PGDATABASE;
 
@@ -31,6 +42,43 @@ beforeAll(async () => {
   );
   await client.query('CREATE SCHEMA "shared extensions"');
   await client.query('CREATE EXTENSION hstore WITH SCHEMA "shared extensions"');
+  await client.query('CREATE EXTENSION citext WITH SCHEMA "shared extensions"');
+  await client.query('CREATE EXTENSION ltree WITH SCHEMA "shared extensions"');
+  await client.query(`CREATE TABLE ent_feature.items (
+    tag "shared extensions".citext UNIQUE, attrs "shared extensions".hstore,
+    path "shared extensions".ltree, note text)`);
+  await client.query(`INSERT INTO ent_feature.items VALUES
+    ('HELLO', 'a=>b', 'a.b', 'HELLO'), (NULL, NULL, NULL, NULL)`);
+  // Stock PostgreSQL CI covers citext, hstore and ltree. Also exercise
+  // extension-specific equality on the pgvector and PostGIS test images.
+  for (const ext of [
+    { name: "vector", type: "vector", value: "[1,2,3]" },
+    { name: "postgis", type: "geometry", value: "POINT (1 2)" },
+    { name: "postgis", type: "geography", value: "POINT (1 2)" },
+  ]) {
+    const available = await client.query(
+      "SELECT 1 FROM pg_available_extensions WHERE name = $1",
+      [ext.name],
+    );
+    if (!available.rowCount) {
+      continue;
+    }
+    await client.query(
+      `CREATE EXTENSION IF NOT EXISTS ${ext.name} WITH SCHEMA public`,
+    );
+    await client.query(
+      `ALTER TABLE ent_feature.items ADD COLUMN ${ext.type}_value public.${ext.type}`,
+    );
+    await client.query(
+      `UPDATE ent_feature.items SET ${ext.type}_value = $1 WHERE note IS NOT NULL`,
+      [ext.value],
+    );
+    optionalTypes.push(ext);
+  }
+
+  await client.query(
+    "CREATE TABLE ent_feature.records (source text DEFAULT 'branch')",
+  );
   await client.query(
     "CREATE TABLE tenant_a.records (source text DEFAULT 'tenant_a')",
   );
@@ -58,6 +106,73 @@ function databaseURL() {
   url.password = password;
   return url;
 }
+
+test.each([false, true])(
+  "nested extension startup on " + driver + " with YAML=%s",
+  async (withYAML) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "nested-ent-"));
+    const app = path.join(dir, "backend");
+    const state = path.join(app, "src", "schema", ".ent");
+    const cwd = process.cwd();
+    const previousDriver = process.env.ENT_POSTGRES_DRIVER;
+    try {
+      fs.mkdirSync(path.join(dir, ".git"));
+      fs.mkdirSync(state, { recursive: true });
+      fs.writeFileSync(
+        path.join(state, "dev_schema.json"),
+        JSON.stringify({ schemaName: "ent_feature" }),
+      );
+      fs.writeFileSync(
+        path.join(app, "ent.yml"),
+        "devSchema:\n  enabled: true\n  schemaName: tenant_a\n",
+      );
+      process.chdir(app);
+      process.env.DB_CONNECTION_STRING = databaseURL().toString();
+      process.env.ENT_POSTGRES_DRIVER = driver;
+      loadConfig(
+        defineConfig({
+          extensions: [{ name: "citext", installSchema: "shared extensions" }],
+        }),
+      );
+      const early = buildQuery({
+        tableName: "items",
+        fields: ["note"],
+        clause: ExtensionEq("tag", "hello", "citext"),
+      });
+      expect(Eq("id", 1).clause(1)).toBe("id = $1");
+      expect(() => ExtensionEq("tag", "hello", "missing")).toThrow(
+        "installSchema",
+      );
+      expect(DB.instance).toBeUndefined();
+      if (withYAML) {
+        loadConfig();
+      }
+      const db = DB.getInstance();
+      database.trackRuntimeDB(db);
+      const query = "INSERT INTO records DEFAULT VALUES RETURNING source";
+      const source = withYAML ? "tenant_a" : "branch";
+      expect((await db.getPool().query(query)).rows).toEqual([{ source }]);
+      expect(DB.getExtensionSchema("citext")).toBe("shared extensions");
+      if (!withYAML) {
+        expect((await db.getPool().query(early, ["hello"])).rows).toEqual([
+          { note: "HELLO" },
+        ]);
+      }
+    } finally {
+      process.chdir(cwd);
+      fs.rmSync(dir, { recursive: true, force: true });
+      delete process.env.DB_CONNECTION_STRING;
+      if (previousDriver === undefined) {
+        delete process.env.ENT_POSTGRES_DRIVER;
+      } else {
+        process.env.ENT_POSTGRES_DRIVER = previousDriver;
+      }
+      Reflect.deleteProperty(DB, "instance");
+      Reflect.deleteProperty(DB, "dialect");
+      loadConfig({ extensions: [] });
+    }
+  },
+);
 
 test.each([false, true])(
   "dev search path on every " + driver + " connection with includePublic=%s",
@@ -103,6 +218,165 @@ test.each([false, true])(
     } finally {
       await reserved.release();
     }
+  },
+);
+
+test(
+  "extension helpers qualify only explicit comparisons on " + driver,
+  async () => {
+    const config = defineConfig({
+      extensions: [
+        ...["citext", "hstore", "ltree"].map((name) => ({
+          name,
+          installSchema: "shared extensions",
+        })),
+        ...Array.from(new Set(optionalTypes.map((t) => t.name)), (name) => ({
+          name,
+          installSchema: "public",
+        })),
+      ],
+    });
+    loadConfig({
+      ...config,
+      postgresDriver: driver,
+      dbConnectionString: databaseURL().toString(),
+      devSchema: { enabled: true, schemaName: "ent_feature" },
+    });
+    const db = DB.getInstance();
+    database.trackRuntimeDB(db);
+    const items = { tableName: "items", alias: "i", fields: ["note"] };
+    const match = ExtensionEq("tag", "hello", "citext");
+    const found = [{ note: "HELLO" }];
+    expect(await loadRows({ ...items, clause: match })).toEqual(found);
+    expect(buildQuery({ ...items, clause: match })).toContain(
+      'i.tag OPERATOR("shared extensions".=) $1',
+    );
+    expect(Eq("tag", "hello").clause(1)).toBe("tag = $1");
+    expect(TextIn("tag", ["a", "b"]).clause(1)).toBe("tag IN ($1, $2)");
+    expect(
+      await loadRows({
+        ...items,
+        clause: And(
+          ExtensionEq("path", "a.b", "ltree"),
+          ExtensionEq("attrs", "a=>b", "hstore"),
+        ),
+      }),
+    ).toEqual(found);
+    expect(
+      await loadRows({
+        ...items,
+        clause: ExtensionNotEq("tag", "hello", "citext"),
+      }),
+    ).toEqual([]);
+    expect(
+      await loadRows({ ...items, clause: ExtensionEq("tag", null, "citext") }),
+    ).toEqual([{ note: null }]);
+    expect(await loadRows({ ...items, clause: Eq("note", "hello") })).toEqual(
+      [],
+    );
+    const pool = db.getPool();
+    for (const { name, type, value } of optionalTypes) {
+      const predicate = ExtensionEq(type + "_value", value, name);
+      expect(predicate.clause(1)).toContain('OPERATOR("public".=)');
+      expect(await loadRows({ ...items, clause: predicate })).toEqual(found);
+      const excluded = ExtensionNotEq(type + "_value", value, name);
+      expect(await loadRows({ ...items, clause: excluded })).toEqual([]);
+    }
+    expect((await pool.query("SHOW search_path")).rows[0].search_path).toBe(
+      "ent_feature",
+    );
+    expect(
+      (await pool.query("SELECT to_regclass('public_only') AS t")).rows[0].t,
+    ).toBeNull();
+  },
+);
+
+test(
+  "extension unique loaders retain request positions and filters on " + driver,
+  async () => {
+    loadConfig({
+      extensions: [{ name: "citext", installSchema: "shared extensions" }],
+      postgresDriver: driver,
+      dbConnectionString: databaseURL().toString(),
+      devSchema: { enabled: true, schemaName: "ent_feature" },
+    });
+    database.trackRuntimeDB(DB.getInstance());
+    const options = {
+      tableName: "items",
+      fields: ["tag", "note"],
+      key: "tag",
+      fieldExtensions: new Map([["tag", "citext"]]),
+      clause: Eq("note", "HELLO"),
+    };
+    const factory = new ObjectLoaderFactory(options);
+    const row = { tag: "HELLO", note: "HELLO" };
+    for (const context of [undefined, new TestContext()]) {
+      const loader = factory.createLoader(context);
+      expect(await loader.load("hEllo")).toEqual(row);
+      expect(
+        await loader.loadMany(["HELLO", "missing", "hello", "HELLO"]),
+      ).toEqual([row, null, row, row]);
+      const hidden = new ObjectLoaderFactory({
+        ...options,
+        clause: Eq("note", "hidden"),
+      });
+      expect(
+        await hidden.createLoader(context).loadMany(["hello", "HELLO"]),
+      ).toEqual([null, null]);
+    }
+  },
+);
+
+test(
+  "ordered entity loads keep the database's primary key matches on " + driver,
+  async () => {
+    loadConfig({
+      extensions: [{ name: "citext", installSchema: "shared extensions" }],
+      postgresDriver: driver,
+      dbConnectionString: databaseURL().toString(),
+      devSchema: { enabled: true, schemaName: "ent_feature" },
+    });
+    const db = DB.getInstance();
+    database.trackRuntimeDB(db);
+    await db
+      .getPool()
+      .query('CREATE TABLE roles (id "shared extensions".citext PRIMARY KEY)');
+    await db.getPool().query("INSERT INTO roles VALUES ('Admin'), ('Guest')");
+    class Role {
+      readonly nodeType = "Role";
+      readonly id: string;
+      constructor(
+        public viewer: Viewer,
+        row: Data,
+      ) {
+        this.id = row.id;
+      }
+      getPrivacyPolicy() {
+        return AlwaysAllowPrivacyPolicy;
+      }
+      __setRawDBData() {}
+    }
+    const select = { tableName: "roles", fields: ["id"] };
+    const options = {
+      ...select,
+      ent: Role,
+      loaderFactory: new ObjectLoaderFactory({
+        ...select,
+        key: "id",
+        fieldExtensions: new Map([["id", "citext"]]),
+      }),
+    };
+    const viewer = new TestContext().getViewer();
+    const ids = ["guest", "missing", "ADMIN", "Guest", "admin"];
+    const list = await loadEntsList(viewer, options, ...ids);
+    expect(list.map((role) => role.id)).toEqual([
+      "Guest",
+      "Admin",
+      "Guest",
+      "Admin",
+    ]);
+    const byID = await loadEnts(viewer, options, ...ids);
+    expect([...byID.keys()]).toEqual(["Guest", "Admin"]);
   },
 );
 
@@ -207,7 +481,9 @@ describe("production search path", () => {
 
 test("validates the application config on " + driver, async () => {
   const start = (installSchema: string) => {
-    const config = defineConfig({ extensions: [{ name: "hstore", installSchema }] });
+    const config = defineConfig({
+      extensions: [{ name: "hstore", installSchema }],
+    });
     loadConfig({
       ...config,
       runtime: driver === "bun" ? "bun" : "node",

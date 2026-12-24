@@ -1,3 +1,5 @@
+import { once } from "node:events";
+import type { Server } from "node:http";
 import express from "express";
 import {
   GraphQLSchema,
@@ -132,6 +134,41 @@ test("bun mode preserves the Express app test factory contract", async () => {
     await cleanupBunGraphQLTestAgent(agent);
     expect(factoryCalled).toBe(true);
     expect(agent).toBe(factoryAgent);
+  });
+});
+
+test("Bun URL agents keep their loopback port until cleanup", async () => {
+  await withBunRuntime(async () => {
+    const schema = new GraphQLSchema({
+      query: new GraphQLObjectType({
+        name: "Query",
+        fields: { hello: { type: GraphQLString, resolve: () => "world" } },
+      }),
+    });
+    let listener: Server | undefined;
+    const cfg: queryRootConfig = {
+      schema,
+      args: {},
+      root: "hello",
+      init(app) {
+        app.use((req, _res, next) => {
+          listener = (req.socket as typeof req.socket & { server: Server }).server;
+          next();
+        });
+      },
+      bunTest({ url }) {
+        expect(new URL(url).hostname).toBe("127.0.0.1");
+        return supertest.agent(url);
+      },
+    };
+    const agent = await expectQueryFromRoot(cfg, ["", "world"]);
+    try {
+      expect(listener?.address()).toMatchObject({ address: "127.0.0.1" });
+      await expectQueryFromRoot({ ...cfg, test: agent }, ["", "world"]);
+    } finally {
+      await cleanupBunGraphQLTestAgent(agent);
+    }
+    expect(listener?.listening).toBe(false);
   });
 });
 
@@ -1550,10 +1587,15 @@ test("custom server", async () => {
 
   app.use("/hello", async (req, res) => res.json({ world: true }));
 
-  const r = await supertest(app).get("/hello").send();
-
-  expect(r.error).toBe(false);
-  expect(r.body).toStrictEqual({ world: true });
+  const listener = app.listen(0, "127.0.0.1");
+  await once(listener, "listening");
+  try {
+    const r = await supertest(listener).get("/hello").send();
+    expect(r.error).toBe(false);
+    expect(r.body).toStrictEqual({ world: true });
+  } finally {
+    listener.close();
+  }
 
   await expectQueryFromRoot(
     {
@@ -1567,7 +1609,7 @@ test("custom server", async () => {
   );
 
   // content type error because we tried to hit /graphql even though doesn't exist
-  expect(
+  await expect(
     expectQueryFromRoot(
       {
         schema,

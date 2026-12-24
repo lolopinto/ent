@@ -1,6 +1,6 @@
 import type { Field } from "../../schema/schema";
 import { jsonStorage } from "../query_expression";
-import { getSelectFieldsKey } from "../query_impl";
+import { buildQueryData, getSelectFieldsKey } from "../query_impl";
 import { cacheDiagnosticKey } from "../cache_utils";
 import DataLoader from "dataloader";
 import {
@@ -14,7 +14,7 @@ import {
   PrimableLoader,
   DataOptions,
 } from "../base";
-import { loadRow, loadRows } from "../ent";
+import { loadRow, loadRows, performRawQuery } from "../ent";
 import { mapWithConcurrency } from "../async_utils";
 import * as clause from "../clause";
 import { logIf } from "../logger";
@@ -43,8 +43,75 @@ export function setClauseLoaderConcurrency(limit: number) {
 
 export { mapWithConcurrency };
 
+// Generated reads, writes and conflict reloads use the same column metadata.
+export function keyEq(
+  options: Pick<ObjectLoaderOptions, "fieldExtensions"> | undefined,
+  column: string,
+  value: unknown,
+): clause.Clause {
+  const extension = options?.fieldExtensions?.get(column);
+  return extension && value != null
+    ? clause.ExtensionEq(column, value, extension)
+    : clause.Eq(column, value);
+}
+
+// Extension equality can match distinct request keys to the same stored
+// value (e.g. "A" and "a" for citext). Let PostgreSQL associate each row
+// with its request position instead of comparing the values in JavaScript.
+async function loadExtensionKeys<K, V>(
+  options: ObjectLoaderOptions,
+  extension: string,
+  keys: K[],
+  context?: Context,
+): Promise<(V | null)[]> {
+  const predicate = (key: K) =>
+    getCombinedClause(options, clause.ExtensionEq(options.key, key, extension));
+  if (keys.length === 1) {
+    return [
+      (await loadRow({
+        ...options,
+        context,
+        clause: predicate(keys[0]),
+      })) as V | null,
+    ];
+  }
+  const result = new Array<V | null>(keys.length).fill(null);
+  const values: any[] = [];
+  const logValues: any[] = [];
+  const queries = keys.map((key, index) => {
+    const fragment = buildQueryData(
+      {
+        ...options,
+        fields: [
+          ...options.fields,
+          {
+            alias: '"ent.key.index"',
+            expression: clause.Expression(String(index)),
+          },
+        ],
+        clause: predicate(key),
+      },
+      values.length + 1,
+    );
+    values.push(...fragment.values);
+    logValues.push(...fragment.logValues);
+    return fragment.query;
+  });
+  const rows = await performRawQuery(
+    queries.join(" UNION ALL "),
+    values,
+    logValues,
+  );
+  for (const row of rows) {
+    const index = row["ent.key.index"];
+    delete row["ent.key.index"];
+    result[index] = row as V;
+  }
+  return result;
+}
+
 async function loadRowsForIDLoader<K, V = Data>(
-  options: SelectDataOptions,
+  options: ObjectLoaderOptions,
   ids: K[],
   context?: Context,
 ) {
@@ -58,6 +125,17 @@ async function loadRowsForIDLoader<K, V = Data>(
     }
   } else {
     batches.push(ids);
+  }
+
+  const extension = options.fieldExtensions?.get(col);
+  if (extension) {
+    const rows: (V | null)[] = [];
+    for (const batch of batches) {
+      rows.push(
+        ...(await loadExtensionKeys<K, V>(options, extension, batch, context)),
+      );
+    }
+    return rows;
   }
 
   let m = new Map<K, number>();
@@ -159,7 +237,7 @@ function getBatchConfiguration(options: ObjectLoaderOptions) {
   };
 }
 
-function createDataLoader(options: SelectDataOptions, context?: Context) {
+function createDataLoader(options: ObjectLoaderOptions, context?: Context) {
   const loaderName = `objectLoader:${options.tableName}:${options.key}`;
   const loaderOptions: DataLoader.Options<any, any> = {
     maxBatchSize: getLoaderMaxBatchSize(),
@@ -408,7 +486,7 @@ export class ObjectLoader<
 
     const cls = getCombinedClause(
       this.options,
-      clause.Eq(this.options.key, key),
+      keyEq(this.options, this.options.key, key),
     );
     const rowOptions: LoadRowOptions = {
       ...this.options,
@@ -543,6 +621,8 @@ export class ObjectCountLoader<V extends Data = Data, K = keyof V>
 }
 
 export interface ObjectLoaderOptions extends SelectDataOptions {
+  // Maps scalar extension columns in primary and unique keys to their extension names.
+  fieldExtensions?: ReadonlyMap<string, string>;
   // Identifies equivalent dynamic clauses across loader instances. Required by
   // factories; direct loaders without it omit loaderId from batch metrics.
   instanceKey?: string;
@@ -570,7 +650,11 @@ export class ObjectLoaderFactory<V extends Data = Data>
     } else if (this.options.clause) {
       instanceKey = this.options.clause.instanceKey();
     }
+    const extension = options.fieldExtensions?.get(options.key);
     this.name = `${options.tableName}:${options.key}:${instanceKey}`;
+    if (extension) {
+      this.name += `:extension:${extension}`;
+    }
   }
 
   createLoader(context?: Context): ObjectLoader<V> {

@@ -30,6 +30,14 @@
     {{end}}
   ];
 
+  {{ $extensions := $.Schema.LoaderExtensions . -}}
+  {{ if $extensions -}}
+    const {{.NodeInstance}}FieldExtensions = new Map([
+      {{range $col, $ext := $extensions -}}
+        [{{printf "%q" $col}}, {{printf "%q" $ext}}],
+      {{end -}}
+    ]);
+  {{ end -}}
   {{ $groups := .GetNodeLoaders }}
   {{range $loaders := $groups}}
     {{ range $loaders }}
@@ -37,6 +45,9 @@
         tableName: {{$table}},
         fields: {{$fields}},
         key: {{.Pkey}},
+        {{ if $extensions -}}
+          fieldExtensions: {{$nodeData.NodeInstance}}FieldExtensions,
+        {{ end -}}
         {{$transformsLoaderCodegen := .TransformsLoaderCodegen -}}
         {{ if $transformsLoaderCodegen -}}
           {{ range $transformsLoaderCodegen.Imports -}}

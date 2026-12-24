@@ -1,54 +1,38 @@
+/**
+ * @generated SignedSource<<8d226755e496ed99141b7166a8ecad77>>
+ * @lightSyntaxTransform
+ */
+
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
 
-import { ConcreteRequest } from "relay-runtime";
+import type { ConcreteRequest } from 'relay-runtime';
 export type AuthGuestInput = {
-    emailAddress: string;
-    code: string;
+  code: string;
+  emailAddress: string;
 };
-export type authGuestMutationVariables = {
-    input: AuthGuestInput;
+export type authGuestMutation$variables = {
+  input: AuthGuestInput;
 };
-export type authGuestMutationResponse = {
-    readonly authGuest: {
-        readonly viewer: {
-            readonly guest: {
-                readonly id: string;
-                readonly emailAddress: string | null;
-            } | null;
-            readonly user: {
-                readonly id: string;
-            } | null;
-        };
-        readonly token: string;
+export type authGuestMutation$data = {
+  readonly authGuest: {
+    readonly token: string;
+    readonly viewer: {
+      readonly guest: {
+        readonly emailAddress: string | null | undefined;
+        readonly id: string;
+      } | null | undefined;
+      readonly user: {
+        readonly id: string;
+      } | null | undefined;
     };
+  };
 };
 export type authGuestMutation = {
-    readonly response: authGuestMutationResponse;
-    readonly variables: authGuestMutationVariables;
+  response: authGuestMutation$data;
+  variables: authGuestMutation$variables;
 };
-
-
-
-/*
-mutation authGuestMutation(
-  $input: AuthGuestInput!
-) {
-  authGuest(input: $input) {
-    viewer {
-      guest {
-        id
-        emailAddress
-      }
-      user {
-        id
-      }
-    }
-    token
-  }
-}
-*/
 
 const node: ConcreteRequest = (function(){
 var v0 = [
@@ -96,7 +80,7 @@ v2 = [
             "name": "guest",
             "plural": false,
             "selections": [
-              (v1/*: any*/),
+              (v1/*:: as any*/),
               {
                 "alias": null,
                 "args": null,
@@ -115,7 +99,7 @@ v2 = [
             "name": "user",
             "plural": false,
             "selections": [
-              (v1/*: any*/)
+              (v1/*:: as any*/)
             ],
             "storageKey": null
           }
@@ -135,20 +119,20 @@ v2 = [
 ];
 return {
   "fragment": {
-    "argumentDefinitions": (v0/*: any*/),
+    "argumentDefinitions": (v0/*:: as any*/),
     "kind": "Fragment",
     "metadata": null,
     "name": "authGuestMutation",
-    "selections": (v2/*: any*/),
+    "selections": (v2/*:: as any*/),
     "type": "Mutation",
     "abstractKey": null
   },
   "kind": "Request",
   "operation": {
-    "argumentDefinitions": (v0/*: any*/),
+    "argumentDefinitions": (v0/*:: as any*/),
     "kind": "Operation",
     "name": "authGuestMutation",
-    "selections": (v2/*: any*/)
+    "selections": (v2/*:: as any*/)
   },
   "params": {
     "cacheID": "3197fed2c8e6c999f35091e8805f1259",
@@ -160,5 +144,7 @@ return {
   }
 };
 })();
-(node as any).hash = 'fabed21ee31eee105f8204480957003c';
+
+(node as any).hash = "fabed21ee31eee105f8204480957003c";
+
 export default node;
