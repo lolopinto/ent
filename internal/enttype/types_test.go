@@ -926,6 +926,18 @@ func (fs *fakeSchema) IsGlobalEnumWithDisableUnknownType(typ string) bool {
 	return false
 }
 
+func TestSQLiteDateListConverters(t *testing.T) {
+	day := &enttype.DateType{}
+	required := (&enttype.ArrayListType{ElemType: day}).Convert(&fakeSchema{})
+	optional := (&enttype.NullableArrayListType{ElemType: day}).Convert(&fakeSchema{})
+	require.Len(t, required[config.SQLite], 1)
+	require.Len(t, optional[config.SQLite], 1)
+	require.Equal(t, "convertList", required[config.SQLite][0].OriginalImport)
+	require.Equal(t, "convertNullableList", optional[config.SQLite][0].OriginalImport)
+	require.Empty(t, required[config.Postgres])
+	require.Empty(t, optional[config.Postgres])
+}
+
 func TestPostgresConvertFuncs(t *testing.T) {
 	if config.GetDialect() != config.Postgres {
 		t.Skip("Postgres converters only apply to Postgres")
