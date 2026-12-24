@@ -29,7 +29,7 @@ func TestArrayListType(t *testing.T) {
 				nullableType: &enttype.NullableArrayListType{
 					ElemType: &enttype.StringType{},
 				},
-				convertSqliteFns: []string{"convertList"},
+				convertSqliteFns: []string{"entConvertList"},
 			},
 		},
 		"nullable string list": {
@@ -49,7 +49,7 @@ func TestArrayListType(t *testing.T) {
 				nonNullableType: &enttype.ArrayListType{
 					ElemType: &enttype.StringType{},
 				},
-				convertSqliteFns: []string{"convertNullableList"},
+				convertSqliteFns: []string{"entConvertNullableList"},
 			},
 		},
 		"int list": {
@@ -70,7 +70,7 @@ func TestArrayListType(t *testing.T) {
 				nullableType: &enttype.NullableArrayListType{
 					ElemType: &enttype.IntegerType{},
 				},
-				convertSqliteFns: []string{"convertList"},
+				convertSqliteFns: []string{"entConvertList"},
 			},
 		},
 		"nullable int list": {
@@ -90,7 +90,7 @@ func TestArrayListType(t *testing.T) {
 				nonNullableType: &enttype.ArrayListType{
 					ElemType: &enttype.IntegerType{},
 				},
-				convertSqliteFns: []string{"convertNullableList"},
+				convertSqliteFns: []string{"entConvertNullableList"},
 			},
 		},
 		"bool list": {
@@ -152,7 +152,7 @@ func TestArrayListType(t *testing.T) {
 				nullableType: &enttype.NullableArrayListType{
 					ElemType: &enttype.FloatType{},
 				},
-				convertSqliteFns: []string{"convertList"},
+				convertSqliteFns: []string{"entConvertList"},
 			},
 		},
 		"nullable float list": {
@@ -172,7 +172,7 @@ func TestArrayListType(t *testing.T) {
 				nonNullableType: &enttype.ArrayListType{
 					ElemType: &enttype.FloatType{},
 				},
-				convertSqliteFns: []string{"convertNullableList"},
+				convertSqliteFns: []string{"entConvertNullableList"},
 			},
 		},
 		"date list": {
@@ -193,6 +193,7 @@ func TestArrayListType(t *testing.T) {
 				nullableType: &enttype.NullableArrayListType{
 					ElemType: &enttype.DateType{},
 				},
+				convertSqliteFns: []string{"entConvertList"},
 			},
 		},
 		"nullable date list": {
@@ -212,6 +213,7 @@ func TestArrayListType(t *testing.T) {
 				nonNullableType: &enttype.ArrayListType{
 					ElemType: &enttype.DateType{},
 				},
+				convertSqliteFns: []string{"entConvertNullableList"},
 			},
 		},
 		"time list": {
@@ -232,7 +234,7 @@ func TestArrayListType(t *testing.T) {
 				nullableType: &enttype.NullableArrayListType{
 					ElemType: &enttype.TimeType{},
 				},
-				convertSqliteFns: []string{"convertList"},
+				convertSqliteFns: []string{"entConvertList"},
 			},
 		},
 		"nullable time list": {
@@ -252,7 +254,7 @@ func TestArrayListType(t *testing.T) {
 				nonNullableType: &enttype.ArrayListType{
 					ElemType: &enttype.TimeType{},
 				},
-				convertSqliteFns: []string{"convertNullableList"},
+				convertSqliteFns: []string{"entConvertNullableList"},
 			},
 		},
 		"timetz list": {
@@ -273,7 +275,7 @@ func TestArrayListType(t *testing.T) {
 				nullableType: &enttype.NullableArrayListType{
 					ElemType: &enttype.TimetzType{},
 				},
-				convertSqliteFns: []string{"convertList"},
+				convertSqliteFns: []string{"entConvertList"},
 			},
 		},
 		"nullable timetz list": {
@@ -293,7 +295,7 @@ func TestArrayListType(t *testing.T) {
 				nonNullableType: &enttype.ArrayListType{
 					ElemType: &enttype.TimetzType{},
 				},
-				convertSqliteFns: []string{"convertNullableList"},
+				convertSqliteFns: []string{"entConvertNullableList"},
 			},
 		},
 		"timestamp list": {
