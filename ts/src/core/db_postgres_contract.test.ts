@@ -1,3 +1,4 @@
+import { clearExtensionRuntimes, registerExtensionRuntime } from "./extensions";
 import { TypeOverrides } from "pg";
 import DB, { Dialect, defaultTimestampParser, getSQLState } from "./db";
 import { loadConfig } from "./config";
@@ -704,3 +705,53 @@ if (driver === "pg") {
     expect(rows[0].until).toBe(defaultTimestampParser("infinity"));
   });
 }
+
+// A built-in contrib extension exercises real, database-local OIDs on every CI
+// PostgreSQL service. The package suites also cover PostGIS and pgvector.
+test("extension parsers follow result types through writes, aliases and transactions", async () => {
+  const setup = tdb.getPostgresClient();
+  await setup.query("CREATE EXTENSION citext SCHEMA ent_feature");
+  const extensions = [{ name: "citext", installSchema: "ent_feature" }];
+  const register = (tag: string) =>
+    registerExtensionRuntime({
+      name: "citext",
+      types: [{ name: "citext", parse: (v) => v == null ? v : tag + v }],
+    });
+  try {
+    register("first:");
+    const db = connect({ extensions });
+    const pool = db.getPool();
+    await pool.query("CREATE TABLE public.names (name ent_feature.citext)");
+    const { rows } = await pool.exec(
+      "INSERT INTO public.names VALUES ($1) RETURNING name AS alias, name::text AS plain",
+      ["Ada"],
+    );
+    expect(rows).toEqual([{ alias: "first:Ada", plain: "Ada" }]);
+    const client = await db.getNewClient();
+    try {
+      await client.query("BEGIN");
+      const result = await client.queryAll(
+        "SELECT ARRAY[[name, NULL], [name, name]] AS names, NULL::ent_feature.citext AS missing FROM public.names",
+      );
+      expect(result.rows).toEqual([{
+        names: [["first:Ada", null], ["first:Ada", "first:Ada"]],
+        missing: null,
+      }]);
+      const updated = await client.exec(
+        "UPDATE public.names SET name = $1 RETURNING name", ["Bea"],
+      );
+      expect(updated.rows).toEqual([{ name: "first:Bea" }]);
+    } finally {
+      await client.query("ROLLBACK");
+      await client.release();
+    }
+    register("second:");
+    const second = connect({ extensions }).getPool();
+    expect((await second.query("SELECT name FROM public.names")).rows).toEqual([{ name: "second:Ada" }]);
+    expect((await pool.queryAll("SELECT name FROM public.names")).rows).toEqual([{ name: "first:Ada" }]);
+  } finally {
+    clearExtensionRuntimes();
+    await setup.query("DROP TABLE IF EXISTS public.names");
+    await setup.query("DROP EXTENSION citext");
+  }
+});

@@ -259,6 +259,25 @@ describe("extension initialization", () => {
     );
   });
 
+  test("respects extension-specific array separators and nested nulls", async () => {
+    registerExtensionRuntime({
+      name: "postgis",
+      types: [{ name: "geometry", parse: (value) => value && "[" + value + "]" }],
+    });
+    const pool = {
+      query: jest.fn().mockResolvedValue({
+        rows: [{ oid: 9321, typname: "geometry", typarray: 9322, typdelim: ":" }],
+      }),
+    } as unknown as Pool;
+    const types = new TypeOverrides();
+    await initializeExtensions(pool, [], "pg", types);
+    const parse = types.getTypeParser(9322 as any) as unknown as (str: string) => unknown;
+    expect(parse('{point:NULL:other}')).toEqual(["[point]", null, "[other]"]);
+    expect(parse('{{"left:right":a,b}:{NULL:"NULL"}}')).toEqual([
+      ["[left:right]", "[a,b]"], [null, "[NULL]"],
+    ]);
+  });
+
   test("bun driver rejects extensions that require pg type parsers", async () => {
     registerExtensionRuntime({
       name: "vector",
