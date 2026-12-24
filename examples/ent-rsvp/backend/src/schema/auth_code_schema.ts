@@ -10,7 +10,7 @@ import { EmailType } from "@snowtop/ent-email";
 
 const AuthCodeSchema = new EntSchema({
   fields: {
-    code: StringType(),
+    code: StringType({ sensitive: true }),
     guestID: UUIDType({
       foreignKey: { schema: "Guest", column: "id" },
       unique: true,

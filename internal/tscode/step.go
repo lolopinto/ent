@@ -1,6 +1,7 @@
 package tscode
 
 import (
+	"embed"
 	"fmt"
 	"path"
 	"path/filepath"
@@ -27,8 +28,10 @@ import (
 	"github.com/lolopinto/ent/internal/schema/enum"
 	"github.com/lolopinto/ent/internal/syncerr"
 	"github.com/lolopinto/ent/internal/tsimport"
-	"github.com/lolopinto/ent/internal/util"
 )
+
+//go:embed *.tmpl
+var templates embed.FS
 
 type Step struct {
 	m         sync.Mutex
@@ -728,9 +731,9 @@ func writeBaseModelFile(nodeData *schema.NodeData, processor *codegen.Processor)
 			PrivacyConfig: cfg.GetDefaultEntPolicy(),
 			Schema:        processor.Schema,
 		},
-		AbsPathToTemplate:  util.GetAbsolutePath("base.tmpl"),
-		TemplateName:       "base.tmpl",
-		OtherTemplateFiles: []string{util.GetAbsolutePath("../schema/enum/enum.tmpl")},
+		TemplateFS:         templates,
+		TemplatePath:       "base.tmpl",
+		OtherTemplateFiles: []string{"enum.tmpl"},
 		PathToFile:         filePath,
 		TsImports:          imps,
 		FuncMap:            getBaseFuncs(processor.Schema, imps),
@@ -758,9 +761,9 @@ func writeMixinFile(processor *codegen.Processor, pattern *schema.PatternInfo) e
 			Package: cfg.GetImportPackage(),
 			Schema:  processor.Schema,
 		},
-		AbsPathToTemplate:  util.GetAbsolutePath("mixin.tmpl"),
-		TemplateName:       "mixin.tmpl",
-		OtherTemplateFiles: []string{util.GetAbsolutePath("../schema/enum/enum.tmpl")},
+		TemplateFS:         templates,
+		TemplatePath:       "mixin.tmpl",
+		OtherTemplateFiles: []string{"enum.tmpl"},
 		PathToFile:         filePath,
 		TsImports:          imps,
 		FuncMap:            getBaseFuncs(processor.Schema, imps),
@@ -780,9 +783,9 @@ func writeMixinBaseFile(processor *codegen.Processor, pattern *schema.PatternInf
 			Package: cfg.GetImportPackage(),
 			Schema:  processor.Schema,
 		},
-		AbsPathToTemplate:  util.GetAbsolutePath("mixin_base.tmpl"),
-		TemplateName:       "mixin_base.tmpl",
-		OtherTemplateFiles: []string{util.GetAbsolutePath("../schema/enum/enum.tmpl")},
+		TemplateFS:         templates,
+		TemplatePath:       "mixin_base.tmpl",
+		OtherTemplateFiles: []string{"enum.tmpl"},
 		PathToFile:         filePath,
 		TsImports:          imps,
 		FuncMap:            getBaseFuncs(processor.Schema, imps),
@@ -800,12 +803,12 @@ func writeEntFile(nodeData *schema.NodeData, processor *codegen.Processor) error
 			CodePath: cfg,
 			Package:  cfg.GetImportPackage(),
 		},
-		AbsPathToTemplate: util.GetAbsolutePath("ent.tmpl"),
-		TemplateName:      "ent.tmpl",
-		PathToFile:        filePath,
-		TsImports:         imps,
-		FuncMap:           imps.FuncMap(),
-		EditableCode:      true,
+		TemplateFS:   templates,
+		TemplatePath: "ent.tmpl",
+		PathToFile:   filePath,
+		TsImports:    imps,
+		FuncMap:      imps.FuncMap(),
+		EditableCode: true,
 		// only write this file once.
 		// TODO need a flag to overwrite this later.
 	}, file.WriteOnce())
@@ -842,12 +845,12 @@ func writeAssocEdgeQueryFile(processor *codegen.Processor, e *edge.AssociationEd
 			SourceNode: sourceNode,
 			Config:     cfg,
 		},
-		AbsPathToTemplate: util.GetAbsolutePath("assoc_ent_query.tmpl"),
-		TemplateName:      "assoc_ent_query.tmpl",
-		PathToFile:        filePath,
-		TsImports:         imps,
-		FuncMap:           imps.FuncMap(),
-		EditableCode:      true,
+		TemplateFS:   templates,
+		TemplatePath: "assoc_ent_query.tmpl",
+		PathToFile:   filePath,
+		TsImports:    imps,
+		FuncMap:      imps.FuncMap(),
+		EditableCode: true,
 	}, file.WriteOnce())
 }
 
@@ -871,12 +874,12 @@ func writeCustomEdgeQueryFile(processor *codegen.Processor, nodeData *schema.Nod
 			EdgeQueryBase:        e.EdgeQueryBase(),
 			OverwriteConstructor: e.GetOverwriteConstructorInfo(),
 		},
-		AbsPathToTemplate: util.GetAbsolutePath("custom_ent_query.tmpl"),
-		TemplateName:      "custom_ent_query.tmpl",
-		PathToFile:        filePath,
-		TsImports:         imps,
-		FuncMap:           imps.FuncMap(),
-		EditableCode:      true,
+		TemplateFS:   templates,
+		TemplatePath: "custom_ent_query.tmpl",
+		PathToFile:   filePath,
+		TsImports:    imps,
+		FuncMap:      imps.FuncMap(),
+		EditableCode: true,
 	}, file.WriteOnce())
 }
 
@@ -932,11 +935,11 @@ func writeBaseQueryFileImpl(processor *codegen.Processor, info *BaseQueryEdgeInf
 			Package: cfg.GetImportPackage(),
 			Config:  cfg,
 		},
-		AbsPathToTemplate: util.GetAbsolutePath("ent_query_base.tmpl"),
-		TemplateName:      "ent_query_base.tmpl",
-		PathToFile:        info.FilePath,
-		TsImports:         imps,
-		FuncMap:           imps.FuncMap(),
+		TemplateFS:   templates,
+		TemplatePath: "ent_query_base.tmpl",
+		PathToFile:   info.FilePath,
+		TsImports:    imps,
+		FuncMap:      imps.FuncMap(),
 	})
 }
 
@@ -954,11 +957,11 @@ func writeLoadAnyFile(nodeData []*enum.Data, processor *codegen.Processor) error
 			nodeData,
 			cfg.GetImportPackage(),
 		},
-		AbsPathToTemplate: util.GetAbsolutePath("loadAny.tmpl"),
-		TemplateName:      "loadAny.tmpl",
-		PathToFile:        filePath,
-		TsImports:         imps,
-		FuncMap:           imps.FuncMap(),
+		TemplateFS:   templates,
+		TemplatePath: "loadAny.tmpl",
+		PathToFile:   filePath,
+		TsImports:    imps,
+		FuncMap:      imps.FuncMap(),
 	})
 }
 
@@ -1025,16 +1028,16 @@ func writeTypesFile(processor *codegen.Processor, nodeData []*enum.Data, edgeDat
 			// e.g. in types.tmpl, we don't wanna import types defined in that file
 			root,
 		},
-		AbsPathToTemplate: util.GetAbsolutePath("types.tmpl"),
+		TemplateFS:   templates,
+		TemplatePath: "types.tmpl",
 		OtherTemplateFiles: []string{
-			util.GetAbsolutePath("../schema/enum/enum.tmpl"),
-			util.GetAbsolutePath("interface.tmpl"),
-			util.GetAbsolutePath("custom_interface.tmpl"),
+			"enum.tmpl",
+			"interface.tmpl",
+			"custom_interface.tmpl",
 		},
-		TemplateName: "types.tmpl",
-		PathToFile:   filePath,
-		TsImports:    imps,
-		FuncMap:      getBaseFuncs(processor.Schema, imps),
+		PathToFile: filePath,
+		TsImports:  imps,
+		FuncMap:    getBaseFuncs(processor.Schema, imps),
 	})
 }
 
@@ -1052,11 +1055,11 @@ func writeLoaderFile(processor *codegen.Processor) error {
 			processor.Schema,
 			cfg.GetImportPackage(),
 		},
-		AbsPathToTemplate: util.GetAbsolutePath("loaders.tmpl"),
-		TemplateName:      "loaders.tmpl",
-		PathToFile:        filePath,
-		TsImports:         imps,
-		FuncMap:           imps.FuncMap(),
+		TemplateFS:   templates,
+		TemplatePath: "loaders.tmpl",
+		PathToFile:   filePath,
+		TsImports:    imps,
+		FuncMap:      imps.FuncMap(),
 	})
 }
 
@@ -1157,11 +1160,11 @@ func writeInternalEntFile(s *schema.Schema, processor *codegen.Processor) error 
 			cfg.GetImportPackage(),
 			cfg.GetGlobalImportPath(),
 		},
-		AbsPathToTemplate: util.GetAbsolutePath("internal.tmpl"),
-		TemplateName:      "internal.tmpl",
-		PathToFile:        path,
-		TsImports:         imps,
-		FuncMap:           imps.FuncMap(),
+		TemplateFS:   templates,
+		TemplatePath: "internal.tmpl",
+		PathToFile:   path,
+		TsImports:    imps,
+		FuncMap:      imps.FuncMap(),
 	})
 }
 
@@ -1174,12 +1177,12 @@ func writeEntIndexFile(processor *codegen.Processor) error {
 	// written only once since it just exposes ./internal
 	// hmm. writeOnce() removes the generated header...
 	return file.Write(&file.TemplatedBasedFileWriter{
-		Config:            processor.Config,
-		AbsPathToTemplate: util.GetAbsolutePath("index.tmpl"),
-		TemplateName:      "index.tmpl",
-		PathToFile:        path,
-		TsImports:         imps,
-		FuncMap:           imps.FuncMap(),
+		Config:       processor.Config,
+		TemplateFS:   templates,
+		TemplatePath: "index.tmpl",
+		PathToFile:   path,
+		TsImports:    imps,
+		FuncMap:      imps.FuncMap(),
 	}, file.WriteOnce())
 }
 
@@ -1201,10 +1204,10 @@ func writeBuilderFile(nodeData *schema.NodeData, processor *codegen.Processor) e
 			Imports:  imports,
 			Schema:   processor.Schema,
 		},
-		AbsPathToTemplate: util.GetAbsolutePath("builder.tmpl"),
-		TemplateName:      "builder.tmpl",
+		TemplateFS:   templates,
+		TemplatePath: "builder.tmpl",
 		OtherTemplateFiles: []string{
-			util.GetAbsolutePath("edge_builder.tmpl"),
+			"edge_builder.tmpl",
 		},
 		PathToFile: filePath,
 		TsImports:  imps,
@@ -1230,10 +1233,10 @@ func writeMixinBuilderFile(processor *codegen.Processor, pattern *schema.Pattern
 			Imports: imports,
 			Schema:  processor.Schema,
 		},
-		AbsPathToTemplate: util.GetAbsolutePath("mixin_builder.tmpl"),
-		TemplateName:      "mixin_builder.tmpl",
+		TemplateFS:   templates,
+		TemplatePath: "mixin_builder.tmpl",
 		OtherTemplateFiles: []string{
-			util.GetAbsolutePath("edge_builder.tmpl"),
+			"edge_builder.tmpl",
 		},
 		PathToFile: filePath,
 		TsImports:  imps,

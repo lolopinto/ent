@@ -1,46 +1,37 @@
+/**
+ * @generated SignedSource<<a002bf3f1c80658d5d68522c12a1aa7a>>
+ * @lightSyntaxTransform
+ */
+
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
 
-import { ConcreteRequest } from "relay-runtime";
+import type { ConcreteRequest } from 'relay-runtime';
 export type AddressEditInput = {
-    id: string;
-    street?: string | null;
-    city?: string | null;
-    state?: string | null;
-    zipCode?: string | null;
-    apartment?: string | null;
-    ownerID?: string | null;
-    ownerType?: string | null;
+  apartment?: string | null | undefined;
+  city?: string | null | undefined;
+  id: string;
+  ownerId?: string | null | undefined;
+  ownerType?: string | null | undefined;
+  state?: string | null | undefined;
+  street?: string | null | undefined;
+  zipCode?: string | null | undefined;
 };
-export type addressEditMutationVariables = {
-    input: AddressEditInput;
+export type addressEditMutation$variables = {
+  input: AddressEditInput;
 };
-export type addressEditMutationResponse = {
-    readonly addressEdit: {
-        readonly address: {
-            readonly id: string;
-        };
+export type addressEditMutation$data = {
+  readonly addressEdit: {
+    readonly address: {
+      readonly id: string;
     };
+  };
 };
 export type addressEditMutation = {
-    readonly response: addressEditMutationResponse;
-    readonly variables: addressEditMutationVariables;
+  response: addressEditMutation$data;
+  variables: addressEditMutation$variables;
 };
-
-
-
-/*
-mutation addressEditMutation(
-  $input: AddressEditInput!
-) {
-  addressEdit(input: $input) {
-    address {
-      id
-    }
-  }
-}
-*/
 
 const node: ConcreteRequest = (function(){
 var v0 = [
@@ -89,20 +80,20 @@ v1 = [
 ];
 return {
   "fragment": {
-    "argumentDefinitions": (v0/*: any*/),
+    "argumentDefinitions": (v0/*:: as any*/),
     "kind": "Fragment",
     "metadata": null,
     "name": "addressEditMutation",
-    "selections": (v1/*: any*/),
+    "selections": (v1/*:: as any*/),
     "type": "Mutation",
     "abstractKey": null
   },
   "kind": "Request",
   "operation": {
-    "argumentDefinitions": (v0/*: any*/),
+    "argumentDefinitions": (v0/*:: as any*/),
     "kind": "Operation",
     "name": "addressEditMutation",
-    "selections": (v1/*: any*/)
+    "selections": (v1/*:: as any*/)
   },
   "params": {
     "cacheID": "d2e2fd9b0cc2e12982e095a38144d695",
@@ -114,5 +105,7 @@ return {
   }
 };
 })();
-(node as any).hash = '8c3290495487e90887e3d663f847c205';
+
+(node as any).hash = "8c3290495487e90887e3d663f847c205";
+
 export default node;

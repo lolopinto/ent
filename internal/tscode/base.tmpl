@@ -96,6 +96,9 @@
       {{/* TODO "id" https://github.com/lolopinto/ent/issues/1064 */ -}}
       fields: ["id", "{{$field.GetDbColName}}"],
       key: "id",
+      {{ if index ($schema.LoaderExtensions $nodeData) "id" -}}
+        fieldExtensions: {{$loaderInfo}}.loaderFactory.options.fieldExtensions,
+      {{ end -}}
       instanceKey: `${ {{$loaderInfo}}.tableName}-{{$field.GetDbColName}}`,
     });
   {{ end -}}

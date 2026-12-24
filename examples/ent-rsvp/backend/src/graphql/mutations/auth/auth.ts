@@ -1,17 +1,22 @@
-import { RequestContext, loadRow, query } from "@snowtop/ent";
+import { IDViewer, RequestContext } from "@snowtop/ent";
 import { gqlContextType, gqlMutation, gqlQuery } from "@snowtop/ent/graphql";
-import { useAndVerifyAuthJWT } from "@snowtop/ent-passport";
-import { Guest, User } from "src/ent";
+import { getJWT } from "src/context/jwt";
+import { AuthCode, Guest, User } from "src/ent";
 import { GraphQLViewer } from "../../resolvers/viewer_type";
-import { GraphQLString } from "graphql";
+import { GraphQLError, GraphQLString } from "graphql";
 import {
   AuthGuestInput,
   AuthGuestPayload,
   AuthUserInput,
   AuthUserPayload,
-  AuthAnyInput,
-  AuthAnyPayload,
 } from "./auth_types";
+
+async function login(context: RequestContext, account: Guest | User) {
+  const viewer = new IDViewer(account.id, { context, ent: account });
+  await context.authViewer(viewer);
+  const kind = account instanceof Guest ? "guest" : "user";
+  return getJWT(context).sign(kind, String(account.id));
+}
 
 export class AuthResolver {
   @gqlMutation({
@@ -31,36 +36,15 @@ export class AuthResolver {
     context: RequestContext,
     input: AuthGuestInput,
   ): Promise<AuthGuestPayload> {
-    const [viewer, token] = await useAndVerifyAuthJWT(
-      context,
-      async () => {
-        // TODO make this easier
-        const row = await loadRow({
-          tableName: "auth_codes",
-          clause: query.And(
-            query.Eq("email_address", input.emailAddress),
-            query.Eq("code", input.code),
-          ),
-          fields: ["guest_id"],
-        });
-        return row?.guest_id;
-      },
-      {
-        secretOrKey: "secret",
-        signInOptions: {
-          algorithm: "HS256",
-          expiresIn: "30 days",
-        },
-      },
-      Guest.loaderOptions(),
-      {
-        session: false,
-      },
-    );
-    if (!viewer) {
-      throw new Error(`could not log user in with given credentials`);
+    const id = await AuthCode.verifyInvite(input.emailAddress, input.code);
+    const guest = id && (await Guest.load(new IDViewer(id, { context }), id));
+    if (!guest || guest.emailAddress !== input.emailAddress) {
+      throw new GraphQLError("invalid login credentials", {
+        extensions: { code: "INVALID_INVITATION" },
+      });
     }
-    return new AuthGuestPayload(token, new GraphQLViewer(viewer));
+    const token = await login(context, guest);
+    return new AuthGuestPayload(token, new GraphQLViewer(context.getViewer()));
   }
 
   @gqlQuery({
@@ -118,65 +102,16 @@ export class AuthResolver {
     context: RequestContext,
     input: AuthUserInput,
   ): Promise<AuthUserPayload> {
-    const [viewer, token] = await useAndVerifyAuthJWT(
-      context,
-      async () => {
-        const data = await User.validateEmailPassword(
-          input.emailAddress,
-          input.password,
-        );
-        return data?.id;
-      },
-      {
-        secretOrKey: "secret",
-        signInOptions: {
-          algorithm: "HS256",
-          expiresIn: "30 days",
-        },
-      },
-      User.loaderOptions(),
-      {
-        session: false,
-      },
+    const data = await User.validateEmailPassword(
+      input.emailAddress,
+      input.password,
     );
-    if (!viewer) {
-      throw new Error(`not the right credentials`);
+    const user =
+      data && (await User.load(new IDViewer(data.id, { context }), data.id));
+    if (!user) {
+      throw new Error("invalid login credentials");
     }
-
-    return new AuthUserPayload(token, new GraphQLViewer(viewer));
-  }
-
-  @gqlMutation({
-    class: "AuthResolver",
-    name: "authAny",
-    type: AuthAnyPayload,
-    args: [
-      gqlContextType(),
-      {
-        name: "input",
-        type: AuthAnyInput,
-      },
-    ],
-    async: true,
-  })
-  async authAny(
-    context: RequestContext,
-    input: AuthAnyInput,
-  ): Promise<AuthAnyPayload> {
-    if (input.user && input.guest) {
-      throw new Error("cannot have both user and guest");
-    }
-    let userPayload: AuthUserPayload | null = null;
-    let guestPayload: AuthGuestPayload | null = null;
-    if (input.guest) {
-      guestPayload = await this.authGuest(context, input.guest);
-    }
-    if (input.user) {
-      userPayload = await this.authUser(context, input.user);
-    }
-    if (!userPayload && !guestPayload) {
-      throw new Error("no valid credentials");
-    }
-    return new AuthAnyPayload(userPayload, guestPayload);
+    const token = await login(context, user);
+    return new AuthUserPayload(token, new GraphQLViewer(context.getViewer()));
   }
 }

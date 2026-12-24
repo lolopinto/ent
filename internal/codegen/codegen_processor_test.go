@@ -10,7 +10,6 @@ import (
 	"github.com/lolopinto/ent/internal/schema"
 	"github.com/lolopinto/ent/internal/schema/base"
 	"github.com/lolopinto/ent/internal/schema/input"
-	"github.com/lolopinto/ent/internal/util"
 	"github.com/stretchr/testify/require"
 )
 
@@ -104,9 +103,11 @@ func TestBiomeConfigPathPrefersLocalConfig(t *testing.T) {
 		absPathToConfigs: tmpDir,
 	}
 
-	configPath, err := cfg.GetBiomeConfigPath()
+	configPath, cleanup, err := cfg.biomeConfigPath()
 	require.NoError(t, err)
+	cleanup()
 	require.Equal(t, localConfigPath, configPath)
+	require.FileExists(t, localConfigPath)
 }
 
 func TestBiomeConfigPathFallsBackToRepoDefault(t *testing.T) {
@@ -117,9 +118,16 @@ func TestBiomeConfigPathFallsBackToRepoDefault(t *testing.T) {
 		absPathToConfigs: tmpDir,
 	}
 
-	configPath, err := cfg.GetBiomeConfigPath()
+	configPath, cleanup, err := cfg.biomeConfigPath()
 	require.NoError(t, err)
-	require.Equal(t, util.GetAbsolutePath("../../ts/biome.json"), configPath)
+	want, err := os.ReadFile("../../ts/biome.json")
+	require.NoError(t, err)
+	got, err := os.ReadFile(configPath)
+	cleanup()
+	require.NoError(t, err)
+	require.Equal(t, want, got)
+	require.NoFileExists(t, filepath.Join(tmpDir, "biome.json"))
+	require.NoFileExists(t, configPath)
 }
 
 func TestPrettierConfigSelectsPrettierFormatter(t *testing.T) {

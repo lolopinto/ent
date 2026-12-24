@@ -1,6 +1,7 @@
 package db
 
 import (
+	"embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,8 +26,10 @@ import (
 	"github.com/lolopinto/ent/ent/config"
 	"github.com/lolopinto/ent/internal/field"
 	"github.com/lolopinto/ent/internal/schema"
-	"github.com/lolopinto/ent/internal/util"
 )
+
+//go:embed db_schema.tmpl
+var templates embed.FS
 
 type Step struct {
 	db *dbSchema
@@ -744,6 +747,22 @@ func checkDBFilesInfo(cfg *codegen.Config) *dbFileInfo {
 	}
 }
 
+const sharedRevisionPrefix = `metadata.info["shared_revisions"] = `
+
+// The generator emits one JSON-compatible assignment. Classification alone
+// changes migration replay, not DDL. Keep checking every other byte for drift.
+func withoutSharedRevisions(contents string) string {
+	before, rest, found := strings.Cut(contents, "\n"+sharedRevisionPrefix)
+	if !found {
+		return contents
+	}
+	value, after, ok := strings.Cut(rest, "\n")
+	if !ok || !json.Valid([]byte(value)) {
+		return contents
+	}
+	return before + "\n" + after
+}
+
 func compareDbFilesInfo(processor *codegen.Processor, before, after *dbFileInfo) error {
 	// TODO we need a different way to handle this
 	if processor.Config.WriteAllFiles() {
@@ -763,7 +782,7 @@ func compareDbFilesInfo(processor *codegen.Processor, before, after *dbFileInfo)
 	// time is not enough. we need to check the contents of the files
 	// should this be a prompt????
 	if after.schemaPy.exists && before.schemaPy.exists &&
-		string(before.schemaPy.contents) != string(after.schemaPy.contents) {
+		withoutSharedRevisions(string(before.schemaPy.contents)) != withoutSharedRevisions(string(after.schemaPy.contents)) {
 		return fmt.Errorf("schema.py changed when no version files changed. there's an ent db error. you should file a bug report about what you were trying to do. it's probably unsupported")
 	}
 
@@ -819,8 +838,24 @@ func (s *dbSchema) makeDBChanges(processor *codegen.Processor) error {
 	return compareDbFilesInfo(processor, s.before, after)
 }
 
-func UpgradeDB(cfg *codegen.Config, revision string, sql bool) error {
+// Standalone upgrades always use schema.py. During codegen it still describes
+// the previous build, so supply the current declaration (including removal).
+func UpgradeDB(cfg *codegen.Config, revision string, sql bool, codegenInput *input.Schema) error {
+	previous, err := os.ReadFile(filepath.Join(cfg.GetRootPathToConfigs(), "schema.py"))
+	if os.IsNotExist(err) {
+		return nil // First generation has no migrations to replay.
+	}
+	if err != nil {
+		return err
+	}
 	extraArgs := []string{fmt.Sprintf("-u=%s", revision)}
+	if codegenInput != nil && (codegenInput.SharedRevisions != nil || strings.Contains(string(previous), sharedRevisionPrefix)) {
+		data, err := json.Marshal(codegenInput.SharedRevisions)
+		if err != nil {
+			return err
+		}
+		extraArgs = append(extraArgs, "--codegen_shared_revisions="+string(data))
+	}
 	if sql {
 		extraArgs = append(extraArgs, "--sql=true")
 	}
@@ -867,11 +902,11 @@ func (s *dbSchema) writeSchemaFile(cfg *codegen.Config) error {
 	}
 	if err := file.Write(
 		&file.TemplatedBasedFileWriter{
-			Config:            cfg,
-			Data:              data,
-			AbsPathToTemplate: util.GetAbsolutePath("db_schema.tmpl"),
-			TemplateName:      "db_schema.tmpl",
-			PathToFile:        fmt.Sprintf("%s/schema.py", s.cfg.GetRootPathToConfigs()),
+			Config:       cfg,
+			Data:         data,
+			TemplateFS:   templates,
+			TemplatePath: "db_schema.tmpl",
+			PathToFile:   fmt.Sprintf("%s/schema.py", s.cfg.GetRootPathToConfigs()),
 		},
 	); err != nil {
 		return err
@@ -1000,6 +1035,15 @@ func (s *dbSchema) getSchemaForTemplate(cfg codegenapi.Config) (*dbSchemaTemplat
 		return ret.Data[i].TableName < ret.Data[j].TableName
 	})
 
+	if raw := s.schema.GetInputSchema(); raw != nil && raw.SharedRevisions != nil {
+		// Only strings, lists and maps. JSON quoting is valid Python for these
+		// values and produces deterministic output for the prerequisite maps.
+		data, err := json.Marshal(raw.SharedRevisions)
+		if err != nil {
+			return nil, err
+		}
+		ret.SharedRevisions = sharedRevisionPrefix + string(data)
+	}
 	dbExtensions := s.schema.DBExtensions()
 	if len(dbExtensions) > 0 {
 		extensions := append([]*input.DBExtension{}, dbExtensions...)
@@ -1741,9 +1785,10 @@ type dbDataInfo struct {
 
 // wrapper object to represent the list of tables that will be passed to a schema template file
 type dbSchemaTemplate struct {
-	Config       codegenapi.Config
-	Tables       []dbSchemaTableInfo
-	Edges        []dbEdgeInfo
-	Data         []dbDataInfo
-	DBExtensions []string
+	Config          codegenapi.Config
+	Tables          []dbSchemaTableInfo
+	Edges           []dbEdgeInfo
+	Data            []dbDataInfo
+	DBExtensions    []string
+	SharedRevisions string
 }

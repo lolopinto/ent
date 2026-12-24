@@ -1,30 +1,31 @@
 import { IncomingMessage, ServerResponse } from "http";
-import { Ent, ID, RequestContext, Viewer, LoggedOutViewer } from "@snowtop/ent";
-import { PassportStrategyHandler } from "@snowtop/ent-passport";
-import { User } from "src/ent";
+import {
+  IDViewer,
+  RequestContext,
+  Viewer,
+  LoggedOutViewer,
+  UUIDType,
+} from "@snowtop/ent";
+import { Guest, User } from "src/ent";
+import { getJWT } from "./jwt";
 
-export class OurContext
-  implements RequestContext<Viewer<Ent<any> | null, ID | null>>
-{
-  private viewer: Viewer<Ent<any> | null, ID | null>;
+export class OurContext implements RequestContext {
+  private viewer: Viewer = new LoggedOutViewer(this);
 
   constructor(
     public request: IncomingMessage,
     public response: ServerResponse,
-  ) {
-    this.viewer = new LoggedOutViewer();
-    this.viewer.context = this;
-  }
+  ) {}
 
-  async authViewer(viewer: Viewer<Ent<any> | null, ID | null>): Promise<void> {
+  async authViewer(viewer: Viewer): Promise<void> {
     this.viewer = viewer;
   }
 
   async logout(): Promise<void> {
-    this.viewer = new LoggedOutViewer();
+    this.viewer = new LoggedOutViewer(this);
   }
 
-  getViewer(): Viewer<Ent<any> | null, ID | null> {
+  getViewer(): Viewer {
     return this.viewer;
   }
 
@@ -32,14 +33,18 @@ export class OurContext
     request: IncomingMessage,
     response: ServerResponse,
   ): Promise<OurContext> {
-    const handler = PassportStrategyHandler.jwtHandler({
-      secretOrKey: "secret",
-      loaderOptions: User.loaderOptions(),
-    });
     const ctx = new OurContext(request, response);
-    const viewer = await handler.authViewer(ctx);
-    if (viewer) {
-      ctx.authViewer(viewer);
+    const identity = getJWT(ctx).verify(request.headers.authorization);
+    if (identity && (await UUIDType().valid(identity.id))) {
+      const { id, kind } = identity;
+      const viewer = new IDViewer(id, { context: ctx });
+      const ent =
+        kind === "guest"
+          ? await Guest.load(viewer, id)
+          : await User.load(viewer, id);
+      if (ent) {
+        await ctx.authViewer(new IDViewer(id, { context: ctx, ent }));
+      }
     }
     return ctx;
   }

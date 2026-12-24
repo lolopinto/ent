@@ -101,6 +101,8 @@ export { Expression, ParameterizedExpression } from "./core/clause";
 export type { Clause } from "./core/clause";
 const query = {
   Eq: q.Eq,
+  ExtensionEq: q.ExtensionEq,
+  ExtensionNotEq: q.ExtensionNotEq,
   NotEq: q.NotEq,
   And: q.And,
   AndOptional: q.AndOptional,

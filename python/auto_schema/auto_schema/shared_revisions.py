@@ -1,7 +1,6 @@
 """Database-wide ownership for migration replay and history rewrites."""
 
 import ast
-import json
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -81,28 +80,27 @@ def squash_extensions(command, target, metadata):
     return creates
 
 
-def _database_scripts(context, branch):
-    path = context.config.attributes.get("database_revisions")
-    if path is None or not path.exists():
+def _shared_scripts(context, branch, metadata):
+    if "shared_revisions" not in metadata.info:
         return []
-    manifest = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(manifest, dict) or set(manifest) - {"schema", "revisions", "requires"}:
-        raise ValueError("invalid database_revisions.json")
-    owner = manifest.get("schema", "public")
-    revisions = manifest.get("revisions")
+    shared = metadata.info["shared_revisions"]
+    if not isinstance(shared, dict) or set(shared) - {"ownerSchema", "ids", "requires"}:
+        raise ValueError("invalid sharedRevisions in schema.py")
+    owner = shared.get("ownerSchema", "public")
+    revisions = shared.get("ids")
     if not isinstance(owner, str) or not owner or owner == branch:
-        raise ValueError("database revisions require a separate owner schema")
+        raise ValueError("shared revisions require a separate owner schema")
     if not isinstance(revisions, list) or not revisions or not all(
         isinstance(rev, str) and rev for rev in revisions
     ) or len(set(revisions)) != len(revisions):
-        raise ValueError("database_revisions.json requires a list of distinct revision IDs")
+        raise ValueError("sharedRevisions requires a list of distinct revision IDs")
 
     # Resolve against the very same ScriptDirectory the command uses. A
-    # prefix, alias, stale manifest or unrelated head must never skip work.
+    # prefix, alias, stale declaration or unrelated head must never skip work.
     scripts = {s.revision: s for s in context.script.walk_revisions()}
     unknown = set(revisions) - scripts.keys()
     if unknown:
-        raise ValueError(f"unknown database revisions: {sorted(unknown)}")
+        raise ValueError(f"unknown shared revisions: {sorted(unknown)}")
     canonical = MigrationContext.configure(
         connection=context.connection, opts={"version_table_schema": owner},
     )
@@ -115,7 +113,7 @@ def _database_scripts(context, branch):
     if missing:
         raise ValueError(f'upgrade database schema "{owner}" first. Missing revisions: {sorted(missing)}')
 
-    requires = manifest.get("requires", {})
+    requires = shared.get("requires", {})
     if not isinstance(requires, dict):
         raise ValueError("requires must map shared schemas to tables and columns")
     inspector = sa.inspect(context.connection)
@@ -150,7 +148,7 @@ def branch_migrations(context, metadata):
         extensions = metadata.info.get("db_extensions", {}).get("public", [])
         if extensions:
             compare.validate_shared_extensions(extensions, compare._get_db_extensions(connection), branch)
-        scripts = _database_scripts(context, branch)
+        scripts = _shared_scripts(context, branch, metadata)
 
     locations = _previous_locations(context, extensions) if extensions else {}
 

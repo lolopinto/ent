@@ -1,41 +1,33 @@
+/**
+ * @generated SignedSource<<a3388ea2ef8eaba1d07bc5ba59b3b331>>
+ * @lightSyntaxTransform
+ */
+
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
 
-import { ConcreteRequest } from "relay-runtime";
-export type importGuestsMutationVariables = {
-    eventID: string;
-    file: unknown;
+import type { ConcreteRequest } from 'relay-runtime';
+export type importGuestsMutation$variables = {
+  eventId: string;
+  file: File;
 };
-export type importGuestsMutationResponse = {
-    readonly importGuests: {
-        readonly id: string;
-    };
+export type importGuestsMutation$data = {
+  readonly importGuests: {
+    readonly id: string;
+  };
 };
 export type importGuestsMutation = {
-    readonly response: importGuestsMutationResponse;
-    readonly variables: importGuestsMutationVariables;
+  response: importGuestsMutation$data;
+  variables: importGuestsMutation$variables;
 };
-
-
-
-/*
-mutation importGuestsMutation(
-  $eventID: ID!
-  $file: Upload!
-) {
-  importGuests(eventID: $eventID, file: $file) {
-    id
-  }
-}
-*/
 
 const node: ConcreteRequest = (function(){
 var v0 = [
   {
     "defaultValue": null,
     "kind": "LocalArgument",
-    "name": "eventID"
+    "name": "eventId"
   },
   {
     "defaultValue": null,
@@ -49,8 +41,8 @@ v1 = [
     "args": [
       {
         "kind": "Variable",
-        "name": "eventID",
-        "variableName": "eventID"
+        "name": "eventId",
+        "variableName": "eventId"
       },
       {
         "kind": "Variable",
@@ -76,30 +68,32 @@ v1 = [
 ];
 return {
   "fragment": {
-    "argumentDefinitions": (v0/*: any*/),
+    "argumentDefinitions": (v0/*:: as any*/),
     "kind": "Fragment",
     "metadata": null,
     "name": "importGuestsMutation",
-    "selections": (v1/*: any*/),
+    "selections": (v1/*:: as any*/),
     "type": "Mutation",
     "abstractKey": null
   },
   "kind": "Request",
   "operation": {
-    "argumentDefinitions": (v0/*: any*/),
+    "argumentDefinitions": (v0/*:: as any*/),
     "kind": "Operation",
     "name": "importGuestsMutation",
-    "selections": (v1/*: any*/)
+    "selections": (v1/*:: as any*/)
   },
   "params": {
-    "cacheID": "95e1bb647c6fbd93b1de6672cc4d87a4",
+    "cacheID": "e9412b3b88e5f000e2043d8e6b7de758",
     "id": null,
     "metadata": {},
     "name": "importGuestsMutation",
     "operationKind": "mutation",
-    "text": "mutation importGuestsMutation(\n  $eventID: ID!\n  $file: Upload!\n) {\n  importGuests(eventID: $eventID, file: $file) {\n    id\n  }\n}\n"
+    "text": "mutation importGuestsMutation(\n  $eventId: ID!\n  $file: Upload!\n) {\n  importGuests(eventId: $eventId, file: $file) {\n    id\n  }\n}\n"
   }
 };
 })();
-(node as any).hash = 'f669357f0e1eadfe5e2cd98d47164358';
+
+(node as any).hash = "e90d015d003bea0754bc20eaf8ac1aec";
+
 export default node;

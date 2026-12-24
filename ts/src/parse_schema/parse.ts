@@ -525,6 +525,7 @@ interface Result {
   schemas: schemasDict;
   patterns: patternsDict;
   globalSchema?: ProcessedGlobalSchema;
+  sharedRevisions?: EntConfig["sharedRevisions"];
 }
 
 declare type PotentialSchemas = {
@@ -582,9 +583,9 @@ export async function parseSchema(
       "Move GlobalSchema.dbExtensions to extensions in ent.config.ts and pass the config to loadConfig().",
     );
   }
-  if (globalSchema || config?.extensions.length) {
+  if (globalSchema || config?.extensions?.length) {
     parsedGlobalSchema = await parseGlobalSchema(globalSchema ?? {});
-    if (config?.extensions.length) {
+    if (config?.extensions?.length) {
       // Keep the existing schema wire format for Go and auto_schema. Config
       // alone must not generate an import of a nonexistent global schema.
       parsedGlobalSchema.dbExtensions = config.extensions;
@@ -678,6 +679,7 @@ export async function parseSchema(
     schemas,
     patterns: processPatterns.patternsDict,
     globalSchema: parsedGlobalSchema,
+    sharedRevisions: config?.sharedRevisions,
   };
 }
 interface ProcessedGlobalSchema {

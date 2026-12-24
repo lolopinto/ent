@@ -7,6 +7,7 @@ import {
 import { GraphQLID } from "graphql";
 import type { FileUpload } from "@snowtop/ent/graphql/upload";
 import { parse } from "csv-parse";
+import { pipeline } from "node:stream/promises";
 import { User } from "../../ent/user";
 import CreateContactAction from "../../ent/contact/actions/create_contact_action";
 import { ExampleViewer } from "../../viewer/viewer";
@@ -53,12 +54,13 @@ export class ImportContactResolver {
     label?: ContactLabel,
     _label2?: ContactLabel2,
   ) {
-    const file2 = await file;
+    const upload = await file;
 
     const user = await User.loadX(context.getViewer(), userId);
-    let actions: CreateContactAction[] = [];
+    const actions: CreateContactAction[] = [];
 
-    const parser = file2.createReadStream().pipe(
+    await pipeline(
+      upload.createReadStream(),
       parse({
         columns: ["firstName", "lastName", "emailAddress"],
         fromLine: 2, //skip header
@@ -66,23 +68,25 @@ export class ImportContactResolver {
         skipEmptyLines: true,
         skip_records_with_empty_values: true,
       }),
+      async (records) => {
+        for await (const record of records) {
+          actions.push(
+            CreateContactAction.create(user.viewer, {
+              firstName: record.firstName,
+              lastName: record.lastName,
+              emails: [
+                {
+                  emailAddress: record.emailAddress,
+                  label: label ?? ContactLabel.Default,
+                  ownerId: user.id,
+                },
+              ],
+              userId: user.id,
+            }),
+          );
+        }
+      },
     );
-    for await (const record of parser) {
-      actions.push(
-        CreateContactAction.create(user.viewer, {
-          firstName: record.firstName,
-          lastName: record.lastName,
-          emails: [
-            {
-              emailAddress: record.emailAddress,
-              label: label ?? ContactLabel.Default,
-              ownerId: user.id,
-            },
-          ],
-          userId: user.id,
-        }),
-      );
-    }
     const tx = new Transaction(user.viewer, actions);
     await tx.run();
 

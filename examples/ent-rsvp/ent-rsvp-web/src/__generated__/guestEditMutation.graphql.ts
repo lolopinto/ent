@@ -1,43 +1,33 @@
+/**
+ * @generated SignedSource<<aff8a60596df83406844103bf84301ee>>
+ * @lightSyntaxTransform
+ */
+
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
 
-import { ConcreteRequest } from "relay-runtime";
+import type { ConcreteRequest } from 'relay-runtime';
 export type GuestEditInput = {
-    id: string;
-    name?: string | null;
-    emailAddress?: string | null;
+  emailAddress?: string | null | undefined;
+  id: string;
+  name?: string | null | undefined;
 };
-export type guestEditMutationVariables = {
-    input: GuestEditInput;
+export type guestEditMutation$variables = {
+  input: GuestEditInput;
 };
-export type guestEditMutationResponse = {
-    readonly guestEdit: {
-        readonly guest: {
-            readonly id: string;
-            readonly name: string;
-        };
+export type guestEditMutation$data = {
+  readonly guestEdit: {
+    readonly guest: {
+      readonly id: string;
+      readonly name: string;
     };
+  };
 };
 export type guestEditMutation = {
-    readonly response: guestEditMutationResponse;
-    readonly variables: guestEditMutationVariables;
+  response: guestEditMutation$data;
+  variables: guestEditMutation$variables;
 };
-
-
-
-/*
-mutation guestEditMutation(
-  $input: GuestEditInput!
-) {
-  guestEdit(input: $input) {
-    guest {
-      id
-      name
-    }
-  }
-}
-*/
 
 const node: ConcreteRequest = (function(){
 var v0 = [
@@ -93,20 +83,20 @@ v1 = [
 ];
 return {
   "fragment": {
-    "argumentDefinitions": (v0/*: any*/),
+    "argumentDefinitions": (v0/*:: as any*/),
     "kind": "Fragment",
     "metadata": null,
     "name": "guestEditMutation",
-    "selections": (v1/*: any*/),
+    "selections": (v1/*:: as any*/),
     "type": "Mutation",
     "abstractKey": null
   },
   "kind": "Request",
   "operation": {
-    "argumentDefinitions": (v0/*: any*/),
+    "argumentDefinitions": (v0/*:: as any*/),
     "kind": "Operation",
     "name": "guestEditMutation",
-    "selections": (v1/*: any*/)
+    "selections": (v1/*:: as any*/)
   },
   "params": {
     "cacheID": "87d5af53f02f0fca6943a60fd2044acc",
@@ -118,5 +108,7 @@ return {
   }
 };
 })();
-(node as any).hash = '4da5a3ee4f76b11d9750135313012898';
+
+(node as any).hash = "4da5a3ee4f76b11d9750135313012898";
+
 export default node;

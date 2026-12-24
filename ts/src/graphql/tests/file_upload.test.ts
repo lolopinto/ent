@@ -10,6 +10,7 @@ import {
   GraphQLBoolean,
   GraphQLList,
 } from "graphql";
+import UpstreamGraphQLUpload = require("graphql-upload/GraphQLUpload.js");
 import { GraphQLUpload, graphqlUploadExpress } from "../upload";
 import { expectMutation } from "../../testutils/ent-graphql-tests";
 
@@ -91,7 +92,8 @@ const schema = new GraphQLSchema({
         args: {
           files: {
             type: new GraphQLNonNull(
-              new GraphQLList(new GraphQLNonNull(GraphQLUpload)),
+              // Hand-written and generated fields must share one Upload type.
+              new GraphQLList(new GraphQLNonNull(UpstreamGraphQLUpload)),
             ),
           },
         },
@@ -183,8 +185,15 @@ test("file upload. no graphqlUploadExpress", async () => {
         file,
       },
       disableInputWrapping: true,
+      // Let the client finish sending the body before GraphQL rejects the
+      // unparsed request. Otherwise Bun can report EPIPE instead of the 400.
+      customHandlers: [
+        (req, _res, next) => {
+          req.once("end", next);
+          req.resume();
+        },
+      ],
       expectedStatus: 400,
-      // TODO not sure where this error from is but it's failing as expected which is fine
       expectedError: /Must provide query string/,
     },
     [".", true],

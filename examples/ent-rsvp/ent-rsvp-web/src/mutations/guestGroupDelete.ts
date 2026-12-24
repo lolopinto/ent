@@ -7,23 +7,23 @@ import {
 } from "relay-runtime";
 import {
   GuestGroupDeleteInput,
-  guestGroupDeleteMutationResponse,
+  guestGroupDeleteMutation$data,
 } from "../__generated__/guestGroupDeleteMutation.graphql";
 
 const mutation = graphql`
   mutation guestGroupDeleteMutation($input: GuestGroupDeleteInput!) {
     guestGroupDelete(input: $input) {
-      deletedGuestGroupID
+      deletedGuestGroupId
     }
   }
 `;
 
 export default function commit(
   environment: Environment,
-  eventID: string,
+  eventId: string,
   input: GuestGroupDeleteInput,
   callback?: (
-    r: guestGroupDeleteMutationResponse,
+    r: guestGroupDeleteMutation$data,
     errs: ReadonlyArray<PayloadError> | null | undefined,
   ) => void,
 ) {
@@ -34,14 +34,14 @@ export default function commit(
       // and https://github.com/relayjs/relay-examples/blob/master/todo/js/mutations/RemoveTodoMutation.js#L64
 
       const payload = store.getRootField("guestGroupDelete");
-      const deletedID = payload.getValue("deletedGuestGroupID");
+      const deletedID = payload.getValue("deletedGuestGroupId");
       if (typeof deletedID !== "string") {
         throw new Error(
-          `Expected guestGroupDelete.deletedGuestGroupID to be string, but got: ${typeof deletedID}`,
+          `Expected guestGroupDelete.deletedGuestGroupId to be string, but got: ${typeof deletedID}`,
         );
       }
 
-      const objProxy = store.get(eventID);
+      const objProxy = store.get(eventId);
       const conn = ConnectionHandler.getConnection(
         objProxy,
         "Event_guestGroups",
@@ -53,7 +53,7 @@ export default function commit(
     },
 
     variables: { input },
-    onCompleted: (response: guestGroupDeleteMutationResponse, errors) => {
+    onCompleted: (response: guestGroupDeleteMutation$data, errors) => {
       if (callback) {
         Promise.resolve(callback(response, errors));
       }

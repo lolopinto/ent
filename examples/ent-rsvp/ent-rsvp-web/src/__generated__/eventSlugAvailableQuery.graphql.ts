@@ -1,28 +1,23 @@
+/**
+ * @generated SignedSource<<032bd946c498139a592b7d1ff0390a33>>
+ * @lightSyntaxTransform
+ */
+
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
 
-import { ConcreteRequest } from "relay-runtime";
-export type eventSlugAvailableQueryVariables = {
-    slug: string;
+import type { ConcreteRequest } from 'relay-runtime';
+export type eventSlugAvailableQuery$variables = {
+  slug: string;
 };
-export type eventSlugAvailableQueryResponse = {
-    readonly eventSlugAvailable: boolean;
+export type eventSlugAvailableQuery$data = {
+  readonly eventSlugAvailable: boolean;
 };
 export type eventSlugAvailableQuery = {
-    readonly response: eventSlugAvailableQueryResponse;
-    readonly variables: eventSlugAvailableQueryVariables;
+  response: eventSlugAvailableQuery$data;
+  variables: eventSlugAvailableQuery$variables;
 };
-
-
-
-/*
-query eventSlugAvailableQuery(
-  $slug: String!
-) {
-  eventSlugAvailable(slug: $slug)
-}
-*/
 
 const node: ConcreteRequest = (function(){
 var v0 = [
@@ -49,20 +44,20 @@ v1 = [
 ];
 return {
   "fragment": {
-    "argumentDefinitions": (v0/*: any*/),
+    "argumentDefinitions": (v0/*:: as any*/),
     "kind": "Fragment",
     "metadata": null,
     "name": "eventSlugAvailableQuery",
-    "selections": (v1/*: any*/),
+    "selections": (v1/*:: as any*/),
     "type": "Query",
     "abstractKey": null
   },
   "kind": "Request",
   "operation": {
-    "argumentDefinitions": (v0/*: any*/),
+    "argumentDefinitions": (v0/*:: as any*/),
     "kind": "Operation",
     "name": "eventSlugAvailableQuery",
-    "selections": (v1/*: any*/)
+    "selections": (v1/*:: as any*/)
   },
   "params": {
     "cacheID": "7cd7e4d5c0a3d27cea0d0cc945c7dcad",
@@ -74,5 +69,7 @@ return {
   }
 };
 })();
-(node as any).hash = 'c25cfff41cf4da24d26895ebbfa771e5';
+
+(node as any).hash = "c25cfff41cf4da24d26895ebbfa771e5";
+
 export default node;

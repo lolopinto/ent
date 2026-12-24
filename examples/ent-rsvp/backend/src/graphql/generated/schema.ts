@@ -14,10 +14,6 @@ import {
   AddressEditPayloadType,
 } from "src/graphql/generated/mutations/address/address_edit_type";
 import {
-  AuthAnyInputType,
-  AuthAnyPayloadType,
-} from "src/graphql/generated/mutations/auth_any_type";
-import {
   AuthGuestInputType,
   AuthGuestPayloadType,
 } from "src/graphql/generated/mutations/auth_guest_type";
@@ -140,8 +136,6 @@ export default new GraphQLSchema({
     GuestToDeclinedEventsConnectionType(),
     UserToEventsConnectionType(),
     ViewerType,
-    AuthAnyInputType,
-    AuthAnyPayloadType,
     AuthGuestInputType,
     AuthGuestPayloadType,
     AuthUserInputType,

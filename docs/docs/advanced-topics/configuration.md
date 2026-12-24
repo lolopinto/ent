@@ -202,10 +202,19 @@ If you pass `devSchema` to runtime `loadConfig`, that config is self-sufficient:
 schema directly from the current git branch unless `schemaName` is explicitly provided. It does not
 require `src/schema/.ent/dev_schema.json`.
 
-If runtime config is not provided, ent falls back to `src/schema/.ent/dev_schema.json`, which is
-written by Go codegen. In that state-file mode, ent fails closed if the current branch cannot be
-determined or does not match the stored `branchName`. After switching branches, rerun `tsent codegen`
-before using the generated state again.
+Without an explicit `devSchema` at runtime, Ent uses the application’s generated
+`src/schema/.ent/dev_schema.json`. This applies to `loadConfig(config)` when
+`config` only declares extensions. Run `tsent codegen` from the application
+directory before starting a branch. Without generated state or an explicit
+setting, dev schemas are off by default.
+
+In a monorepo, start each process in its application directory (for example,
+`backend/`) or a subdirectory of that package. TypeScript and Go look for
+`src/schema` starting in the working directory and stop at a package, `ent.yml`
+or Git boundary. An application without state does not inherit another
+application’s state. Git still identifies the branch. If the file records a
+`branchName`, a different or unknown branch stops startup. Run `tsent codegen`
+after switching branches.
 
 Dev connections use the branch schema alone by default. With `includePublic: true`,
 Node and Bun add `public` after the branch schema. This can redirect **writes as
@@ -235,7 +244,8 @@ database or connection. Keep application table lookup separate from extension SQ
 Declare PostgreSQL extensions once in `src/ent.config.ts`. The TypeScript
 schema reader accepts this file or `ent.config.ts` at the application root.
 Use only one. Keeping it under `src` works with projects that compile that
-directory to `dist`. Projects without extensions can omit the file.
+directory to `dist`. Omit the file if you have neither extensions nor
+[shared revisions](#database-wide-revisions).
 
 ```ts title="src/ent.config.ts"
 import { defineConfig } from "@snowtop/ent/config";
@@ -250,14 +260,14 @@ export default defineConfig({
 });
 ```
 
-Only `extensions` is supported here. Keep codegen, migration and driver
+The file accepts `extensions`, `sharedRevisions` or both. Keep other
 settings in `ent.yml`. The schema reader imports the default export during
 codegen. Keep the module free of database connections, server startup and
 imports of generated entities. A plain default export with the same shape
 also works. See [extension options](/docs/ent-schema/global-schema#database-extensions).
 
-Import that module in each application entry point, including workers and
-test setup. Call `loadConfig` before constructing extension expressions or
+If you declare extensions, import the module in each application entry point,
+including workers and test setup. Call `loadConfig` before constructing extension expressions or
 opening a connection. If other modules construct expressions during import,
 load a startup module first.
 
@@ -270,10 +280,22 @@ loadConfig(config);
 
 Loading only extension declarations leaves the connection lazy. You can
 also pass them with connection options in one call, for example
-`loadConfig({ ...config, dbConnectionString })`. The runtime uses compiled
-application imports. It does not look for TypeScript or generated JSON on
-disk. Calling `loadConfig()` alone still reads `ent.yml`. Passing a config
-object bypasses YAML.
+`loadConfig({ ...config, dbConnectionString })`. The runtime uses the compiled
+application import for extension declarations. It never searches the disk
+for `ent.config.ts` or `extensions.json`.
+
+Passing an object to `loadConfig` skips YAML. If your app already calls
+`loadConfig()` for runtime settings in `ent.yml`, keep that call **after**
+registering the extension declarations. Do this before the first query.
+
+```ts
+loadConfig(config);
+loadConfig(); // Loads ent.yml from the application working directory.
+```
+
+Keep `extensions` only in `ent.config.ts`. An explicit extension list in a
+later connection configuration replaces the defaults. A `devSchema` supplied
+by YAML takes precedence over generated state.
 
 On connection, Ent checks installed extensions against declared locations
 and version pins. Use the `pg` driver for extension type parsers. Bun SQL
@@ -300,6 +322,77 @@ configured location with
 `DB.getExtensionSchema("vector")` without opening a connection. Restart clients
 after changing the installation and rebuilding the application.
 
+### Equality on extension columns
+
+**Extensions in `public`.** With dev schemas disabled and PostgreSQL’s
+default `search_path` (`"$user", public`), you can keep existing `query.Eq`,
+`query.NotEq` and `query.TextIn` filters as long as the same extension operators
+remain visible. The [configuration changes](#upgrading-existing-postgresql-projects)
+still apply, including `installSchema: "public"` for generated extension types.
+
+**Custom search paths.** Run `SELECT current_schemas(false);` on an application
+connection to check which schemas are visible. Role, database or connection
+settings can exclude `public` even with dev schemas off. Ent no longer adds
+extension schemas to the path.
+
+Generic filters emit SQL without looking up the column type. If PostgreSQL
+cannot see the extension operator, it may reject the query or use a different
+operator. For example, `email = $1` can become case-sensitive and miss a `citext`
+row whose casing differs from the input.
+
+To make handwritten filters independent of `search_path`, use the extension’s
+query helpers. For scalar types that provide `=` in their installation schema,
+use `query.ExtensionEq` or `query.ExtensionNotEq`. Pass the declared extension
+name as the third argument.
+Ent reads `installSchema` from the config you registered at startup. For example,
+with `citext` installed in `addons`, the first predicate below emits
+`email OPERATOR("addons".=) $1`.
+
+```ts
+const emailMatch = query.ExtensionEq("email", input, "citext");
+const otherEmail = query.ExtensionNotEq("email", input, "citext");
+const eitherEmail = query.Or(
+  emailMatch,
+  query.ExtensionEq("email", alternate, "citext"),
+);
+```
+
+These helpers bind the value as supplied. Use the representation accepted by
+the column type. For spatial or similarity searches, continue using helpers
+such as `dWithin` and `nearestNeighbor`. A `pg_trgm` index on an ordinary
+`text` column does not change that column’s equality semantics.
+
+**Generated primary and unique lookups.** Declare both `postgresType` and
+`dbExtension` on the field’s type and regenerate with `tsent codegen --write-all`.
+For example, given a `citext` entry in `ent.config.ts`, a string field can
+declare its type this way.
+
+```ts
+const email = StringType({ unique: true });
+email.type.postgresType = "citext";
+email.type.dbExtension = "citext";
+```
+
+For a `User` schema with that field, `User.loadFromEmail(viewer, input)`,
+`loadIdFromEmail` and `loadRawDataFromEmail` use the qualified equality operator.
+Batched loaders preserve input order and can return the same stored row for
+two spellings of an email. PostgreSQL decides which keys match. Ent does not
+lowercase inputs or change the connection’s search path.
+
+The same metadata applies to a scalar `id` declared with `primaryKey: true`.
+Ent qualifies equality for primary-key reads, on-demand field loads, edits and
+deletes. For a `citext` ID stored as `Admin`, looking up `admin` returns the
+stored ID `Admin`. The map from `loadMany` uses the stored ID as its key.
+Privacy checks still apply to the returned entities.
+
+**Conflict reloads.** When an insert conflicts and Ent reloads the existing row,
+it qualifies equality for each scalar extension column in the conflict target.
+This includes composite unique constraints and unique indexes. For example,
+with `UNIQUE (workspace_id, email)` and a `citext` email, Ent compares the
+workspace ID normally and the email case-insensitively. Keep the extension
+metadata on the email field and regenerate. Leave `unique: true` off that
+field unless emails must be unique across all workspaces.
+
 ### Comparing PostgreSQL extension types
 
 Ent resolves extension-owned types in the database being compared. It compares
@@ -317,56 +410,81 @@ elements. A permission error stops comparison.
 
 ### Database-wide revisions
 
-Application tables normally belong to each branch. Some projects also maintain a
-shared directory, audit service or other resource once per database. Give that
-work its own revision. List the complete revision IDs in
-`src/schema/database_revisions.json` beside `schema.py`. This optional file can
-classify existing revisions without editing applied files.
+A shared revision runs once for the whole PostgreSQL database. For example,
+several development branches might use one directory of organizations. If a
+migration explicitly creates `directory.organizations`, each branch would try
+to create the same table and a branch downgrade could drop it.
 
-```json
-{
-  "schema": "public",
-  "revisions": ["71aa83c67212", "98fe130c149d"],
-  "requires": {
-    "directory": {
-      "organizations": ["id", "slug"],
-      "memberships": []
-    }
-  }
-}
+Declare the full IDs of those migrations in `sharedRevisions` in
+`src/ent.config.ts` or the application root’s `ent.config.ts`. You can classify
+existing revisions without editing applied files. Leave ordinary application
+migrations out, including handwritten migrations that run in every branch.
+
+```ts title="src/ent.config.ts"
+import { defineConfig } from "@snowtop/ent/config";
+
+export default defineConfig({
+  sharedRevisions: {
+    ids: ["71aa83c67212", "98fe130c149d"],
+    ownerSchema: "public",
+    requires: {
+      directory: {
+        organizations: ["id", "slug"],
+        memberships: [],
+      },
+    },
+  },
+});
 ```
 
-`schema` names the schema holding the database owner's `alembic_version` and
-defaults to `public`. `requires` is optional. It lists shared tables and columns
-that must exist today. An empty column list checks table existence. Checks do
-not verify data, permissions, indexes or column types.
+- `ids` must contain distinct, complete revision IDs. A branch skips **every
+  operation** in each listed revision, in both directions. Never list a revision
+  that also creates a required branch table. Ent already handles structured
+  extension operations individually, even in mixed revisions.
+- `ownerSchema` identifies the schema holding the database owner's
+  `alembic_version`. It defaults to `public`. The shared tables can live in
+  other schemas.
+- `requires` optionally checks shared tables and columns. An empty list checks
+  table existence. These checks do not verify data, permissions, indexes or
+  column types.
 
-1. With dev schemas disabled, upgrade the canonical database first. Run this
-   history once per database. Keep the owner's history and the project revision
-   files in sync.
-2. Enable the branch and run `tsent upgrade`. Before applying any revision, Ent
-   requires each stored owner head and each manifest entry to match a complete
-   local revision ID. Prefixes and aliases are rejected. Ent then verifies the
-   listed revisions are reachable from those heads and checks required
-   resources, even for an already current branch.
-3. Alembic records the same revision graph in the branch. It skips both directions
-   of listed revisions. A branch rollback cannot undo shared work. With a manifest,
-   downgrade retains revision files and squash requires a reviewed replacement
-   history. Roll back shared changes separately after checking every consumer.
+#### Codegen and standalone migrations
 
-A listed revision skips **all** its operations. Never list a revision that also
-creates required branch tables. Ent handles structured extension operations
-individually in mixed revisions. For other mixed operations, split new work by
-scope or prepare a reviewed baseline. Arbitrary Python, schema-qualified DDL,
-`SET search_path` and raw SQL can still address shared objects. Review those
-operations and restrict the branch role's privileges.
+1. Upgrade the database owner with dev schemas disabled. Use the full migration
+   history. A standalone SQL snapshot alone does not establish the owner’s
+   revision history.
+2. Run `tsent codegen` after changing the declaration. Its initial upgrade uses
+   the current config even if the previous `schema.py` lacks these IDs. Codegen
+   writes the declaration into `metadata.info["shared_revisions"]` in
+   `src/schema/schema.py`. Changing just this declaration creates no migration.
+3. Commit the config and generated schema together. Ship `schema.py` and
+   `versions/` together to migration jobs. Standalone `tsent upgrade`,
+   `tsent downgrade` and `auto_schema` use the last generated metadata. They do
+   not evaluate TypeScript. A project that only declares shared revisions
+   needs no runtime import or change to `loadConfig()`.
+
+Before a branch runs migrations, Ent verifies that every stored owner head is
+an exact local revision ID, every declared ID is in the owner's applied history,
+and required resources exist. These checks run even on a current branch.
+Alembic updates the branch's own version table as it passes each shared revision.
+Branch rollback leaves shared objects alone. With `sharedRevisions`, downgrade
+retains revision files and automatic squash is blocked. Plan a replacement
+history and update the shared IDs together.
+
+For other mixed operations, split new work by scope or prepare a reviewed
+baseline. Arbitrary Python, schema-qualified DDL, `SET search_path` and raw SQL
+can still address shared objects. Review those operations and restrict the
+branch role's privileges.
 
 ### Upgrading existing PostgreSQL projects
 
 1. Upgrade the Ent runtime, extension packages, `tsent` and `auto_schema` together,
    including CI and container pins. Remove `runtimeSchemas`. Imports and configured
    extensions no longer set a startup path. Audit pool options, role defaults,
-   raw SQL, triggers and functions that relied on the old path.
+   raw SQL, triggers and functions that relied on the old path. Use
+   [explicit extension helpers](#equality-on-extension-columns) for handwritten
+   filters that relied on Ent adding a schema to the path. Regenerate primary
+   and unique key loaders after updating field metadata and configuration.
 2. Check each database before generating. Use the actual namespace for
    `installSchema`, including `public`, whenever an extension provides a generated
    type or operator class. Add `dbExtension` to custom field and index metadata.
@@ -390,7 +508,8 @@ JOIN pg_catalog.pg_namespace AS n ON n.oid = e.extnamespace;
    for installations you manage separately. A branch validates the current
    declaration and skips structured create, move, update and drop operations.
    Online branch replay resolves unqualified extension types and index operator
-   classes. After a move recorded with `op.set_db_extension_schema`, it also
+   classes, including SQLAlchemy’s native `CITEXT` and `HSTORE` column types in
+   historical downgrades. After a move recorded with `op.set_db_extension_schema`, it also
    resolves references to the old schema against the current installation.
    Ent checks that the declared extension owns the object. Keep the literal move
    in history and update `installSchema` to the new location. Canonical replay

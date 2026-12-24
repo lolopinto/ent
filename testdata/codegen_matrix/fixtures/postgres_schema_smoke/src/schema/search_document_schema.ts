@@ -1,14 +1,25 @@
 import {
   ActionOperation,
+  ConstraintType,
   EnumType,
   EntSchema,
   StringType,
   TimestamptzType,
 } from "@snowtop/ent/schema";
 
+function citext(storageKey: string, unique = false) {
+  const field = StringType({ storageKey, unique });
+  field.type.postgresType = "citext";
+  field.type.dbExtension = "citext";
+  return field;
+}
+
 const SearchDocumentSchema = new EntSchema({
   tableName: "matrix_pg_search_documents",
   fields: {
+    handle: citext("document_handle", true),
+    slug: citext("document_slug"),
+    alias: citext("document_alias"),
     title: StringType(),
     body: StringType({
       nullable: true,
@@ -21,7 +32,19 @@ const SearchDocumentSchema = new EntSchema({
     }),
     publishedAt: TimestamptzType(),
   },
+  constraints: [
+    {
+      name: "matrix_pg_category_slug_key",
+      type: ConstraintType.Unique,
+      columns: ["category", "slug"],
+    },
+  ],
   indices: [
+    {
+      name: "matrix_pg_category_alias_idx",
+      unique: true,
+      columns: ["category", "alias"],
+    },
     {
       name: "matrix_pg_search_documents_title_pattern_idx",
       columns: ["title"],

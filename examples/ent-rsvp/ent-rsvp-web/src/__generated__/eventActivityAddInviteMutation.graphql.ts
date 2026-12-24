@@ -1,40 +1,32 @@
+/**
+ * @generated SignedSource<<f86e0ceb9242949f18412f1de6c0e32a>>
+ * @lightSyntaxTransform
+ */
+
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
 
-import { ConcreteRequest } from "relay-runtime";
+import type { ConcreteRequest } from 'relay-runtime';
 export type EventActivityAddInviteInput = {
-    id: string;
-    inviteID: string;
+  id: string;
+  inviteId: string;
+  test?: string | null | undefined;
 };
-export type eventActivityAddInviteMutationVariables = {
-    input: EventActivityAddInviteInput;
+export type eventActivityAddInviteMutation$variables = {
+  input: EventActivityAddInviteInput;
 };
-export type eventActivityAddInviteMutationResponse = {
-    readonly eventActivityAddInvite: {
-        readonly eventActivity: {
-            readonly id: string;
-        };
+export type eventActivityAddInviteMutation$data = {
+  readonly eventActivityAddInvite: {
+    readonly eventActivity: {
+      readonly id: string;
     };
+  };
 };
 export type eventActivityAddInviteMutation = {
-    readonly response: eventActivityAddInviteMutationResponse;
-    readonly variables: eventActivityAddInviteMutationVariables;
+  response: eventActivityAddInviteMutation$data;
+  variables: eventActivityAddInviteMutation$variables;
 };
-
-
-
-/*
-mutation eventActivityAddInviteMutation(
-  $input: EventActivityAddInviteInput!
-) {
-  eventActivityAddInvite(input: $input) {
-    eventActivity {
-      id
-    }
-  }
-}
-*/
 
 const node: ConcreteRequest = (function(){
 var v0 = [
@@ -83,20 +75,20 @@ v1 = [
 ];
 return {
   "fragment": {
-    "argumentDefinitions": (v0/*: any*/),
+    "argumentDefinitions": (v0/*:: as any*/),
     "kind": "Fragment",
     "metadata": null,
     "name": "eventActivityAddInviteMutation",
-    "selections": (v1/*: any*/),
+    "selections": (v1/*:: as any*/),
     "type": "Mutation",
     "abstractKey": null
   },
   "kind": "Request",
   "operation": {
-    "argumentDefinitions": (v0/*: any*/),
+    "argumentDefinitions": (v0/*:: as any*/),
     "kind": "Operation",
     "name": "eventActivityAddInviteMutation",
-    "selections": (v1/*: any*/)
+    "selections": (v1/*:: as any*/)
   },
   "params": {
     "cacheID": "1b4e92c4a650ae02c344c5169f57e361",
@@ -108,5 +100,7 @@ return {
   }
 };
 })();
-(node as any).hash = '9598d8c6766c8f87364ef77c9ac672da';
+
+(node as any).hash = "9598d8c6766c8f87364ef77c9ac672da";
+
 export default node;

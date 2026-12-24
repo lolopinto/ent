@@ -2,6 +2,8 @@ package file
 
 import (
 	"bytes"
+	"io/fs"
+	"path"
 	"strings"
 	"text/template"
 
@@ -10,9 +12,9 @@ import (
 
 type TemplatedBasedFileWriter struct {
 	Data               interface{}
-	AbsPathToTemplate  string
-	OtherTemplateFiles []string // should also be an absolute path
-	TemplateName       string
+	TemplateFS         fs.FS
+	TemplatePath       string
+	OtherTemplateFiles []string
 	PathToFile         string
 	FuncMap            template.FuncMap
 	PackageName        string
@@ -67,24 +69,19 @@ func (fw *TemplatedBasedFileWriter) addImports(buf *bytes.Buffer) ([]byte, error
 }
 
 func (fw *TemplatedBasedFileWriter) executeTemplate() (*bytes.Buffer, error) {
-	paths := []string{fw.AbsPathToTemplate}
-	if len(fw.OtherTemplateFiles) != 0 {
-		paths = append(paths, fw.OtherTemplateFiles...)
-	}
-	t := template.New(fw.TemplateName)
+	paths := append([]string{fw.TemplatePath}, fw.OtherTemplateFiles...)
+	t := template.New(path.Base(fw.TemplatePath))
 	if fw.FuncMap != nil {
 		t = t.Funcs(fw.FuncMap)
 	}
-	t, err := t.ParseFiles(paths...)
+	t, err := t.ParseFS(fw.TemplateFS, paths...)
 	if err != nil {
 		return nil, err
 	}
 
 	var buffer bytes.Buffer
 
-	// execute the template and store in buffer
-	//	err = t.Execute(&buffer, fw.Data)
-	err = t.ExecuteTemplate(&buffer, fw.TemplateName, fw.Data)
+	err = t.Execute(&buffer, fw.Data)
 	return &buffer, err
 }
 

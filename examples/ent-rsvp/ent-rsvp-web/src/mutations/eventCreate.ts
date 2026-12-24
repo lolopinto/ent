@@ -1,7 +1,7 @@
 import { graphql } from "react-relay";
 import {
   EventCreateInput,
-  eventCreateMutationResponse,
+  eventCreateMutation$data,
 } from "../__generated__/eventCreateMutation.graphql";
 import commit from "./base";
 
@@ -17,4 +17,4 @@ const mutation = graphql`
   }
 `;
 
-export default commit<EventCreateInput, eventCreateMutationResponse>(mutation);
+export default commit<EventCreateInput, eventCreateMutation$data>(mutation);

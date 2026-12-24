@@ -1,5 +1,4 @@
 import os
-from pathlib import Path
 
 from alembic.config import Config
 from alembic import command
@@ -10,11 +9,10 @@ from . import config, runner
 
 class Command(object):
 
-    def __init__(self, connection, schema_path):
+    def __init__(self, connection, schema_path, *, has_shared_revisions=False):
         alembic_cfg = Config()
         self.branch = config.dev_schema()
-        self.database_revisions_path = Path(schema_path) / "database_revisions.json"
-        alembic_cfg.attributes["database_revisions"] = self.database_revisions_path
+        self.has_shared_revisions = has_shared_revisions
 
         # script location is where we're running this from so keep that local
         alembic_cfg.set_main_option(
@@ -96,7 +94,7 @@ class Command(object):
 
     def downgrade(self, revision='', delete_files=True):
         # A branch owns its version rows, never the shared revision files.
-        if self.branch or self.database_revisions_path.exists():
+        if self.branch or self.has_shared_revisions:
             delete_files = False
         paths = [rev.path for rev in self.downgrade_revisions(revision)] if delete_files else []
         command.downgrade(self.alembic_cfg, revision)
