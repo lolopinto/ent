@@ -660,12 +660,14 @@ func (t *DateType) Convert(s SchemaType) ConvertDataTypeRet {
 	return nil
 }
 
+// SQLite stores a list as JSON text. Decode the container while preserving
+// each calendar date as an ISO string.
 func (t *DateType) convertListWithItem(s SchemaType) ConvertDataTypeRet {
-	return nil
+	return getSqliteImportMap(runtimeConverter("convertList"))
 }
 
 func (t *DateType) convertNullableListWithItem(s SchemaType) ConvertDataTypeRet {
-	return nil
+	return getSqliteImportMap(runtimeConverter("convertNullableList"))
 }
 
 type NullableTimestampType struct {
