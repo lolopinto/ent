@@ -63,7 +63,8 @@ export interface {{$p.GetMixinInterfaceBaseName}}<TViewer extends {{useTypeImpor
 type Constructor<T extends {{$p.GetMixinInterfaceBaseName}} = {{$p.GetMixinInterfaceBaseName}}> = new (...args: any[]) => T;
 
 
-{{ if $p.HasFields -}}
+{{ $loaded := $p.FieldInfo.FieldsToLoad -}}
+{{ if $loaded -}}
   function extractFromArgs<TViewer extends {{useTypeImport "Viewer"}}, TData extends {{useTypeImport "Data"}}>(
     args: any[],
   ): { viewer: TViewer; data: TData; mode: {{useTypeImport "EntReadMode"}}; overridden?: readonly string[] } {
@@ -87,21 +88,18 @@ export function {{$p.GetMixinBaseName}}<T extends Constructor>(BaseClass: T) {
       readonly {{$field.TsFieldName $cfg}}!: {{$field.TsFieldType $cfg}};
     {{end -}}
   
+    {{ if $loaded -}}
     constructor(...args: any[]) {
       super(...args);
-      {{ if $p.HasFields -}}
-        const { data, mode, overridden } = extractFromArgs(args);
-      {{ end -}}
-
-      {{ range $field := $p.FieldInfo.EntFields -}}
-        {{if $field.FetchOnLoad -}}
-          {{$val := printf "data.%s" $field.GetDbColName -}}
-          {{/* The concrete entity reads overridden fields with its own column and type. */}}
-          if (!overridden?.includes({{printf "%q" $field.FieldName}})) {
-            this.{{$field.TsFieldName $cfg}} = {{callAndConvertFunc $field $cfg $val "mode" }};
-          }
-        {{end -}}
+      const { data, mode, overridden } = extractFromArgs(args);
+      {{ range $field := $loaded -}}
+        {{$val := printf "data.%s" $field.GetDbColName -}}
+        {{/* The concrete entity reads overridden fields with its own column and type. */}}
+        if (!overridden?.includes({{printf "%q" $field.FieldName}})) {
+          this.{{$field.TsFieldName $cfg}} = {{callAndConvertFunc $field $cfg $val "mode" }};
+        }
       {{end -}}
     }
+    {{ end -}}
   };
 }
