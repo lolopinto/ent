@@ -35,6 +35,9 @@ proves semantic search returns the expected chunks:
 
 After codegen, run the generated action, reload and search test with Bun 1.4.4
 or later against the example database. Both runs use the local Ent source.
+The Bun tests ignore `DB_CONNECTION_STRING` from the shell and `.env`.
+They check the local test database selected by `POSTGRES_TEST_DB` and
+`POSTGRES_PORT` before writing.
 
 ```sh
 npm run test:bun
