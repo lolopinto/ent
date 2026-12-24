@@ -1345,9 +1345,5 @@ func getBaseFuncs(s *schema.Schema, imps *tsimport.Imports) template.FuncMap {
 		return fmt.Sprintf("readField(%s, %q, %s, %s%s)", val, f.GetDbColName(), mode, fieldReadOptions(f, cfg), decoder), nil
 	}
 
-	m["fieldLoadedInBaseClass"] = func(s *schema.Schema, f *field.Field) bool {
-		return !s.PatternFieldWithMixin(f) && f.FetchOnLoad()
-	}
-
 	return m
 }
