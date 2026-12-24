@@ -11,6 +11,7 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 
 ### Added
 
+- Native Bun SQL now decodes registered PostgreSQL extension types, including PostGIS and pgvector, on Bun 1.4.4 or later. Both drivers preserve nested extension arrays, null elements and type-specific separators.
 - Fetch applications can use `buildFetchContext` and `createGraphQLFetchHandler` for GraphQL JSON requests. Bun now opens SQLite databases with `bun:sqlite` and matches Node’s foreign key enforcement and read and write counts. The SQLite test helper exposes the shared driver interface (#2070).
 - Scalar lists can declare `nullableContents: true` independently of column nullability in TypeScript and GraphQL (#2068).
 - Use `query.ExtensionEq` and `query.ExtensionNotEq` for explicit comparisons on PostgreSQL extension columns outside the search path (#2066).

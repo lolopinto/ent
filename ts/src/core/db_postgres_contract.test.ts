@@ -715,7 +715,7 @@ test("extension parsers follow result types through writes, aliases and transact
   const register = (tag: string) =>
     registerExtensionRuntime({
       name: "citext",
-      types: [{ name: "citext", parse: (v) => v == null ? v : tag + v }],
+      types: [{ name: "citext", parse: (v) => (v == null ? v : tag + v) }],
     });
   try {
     register("first:");
@@ -733,12 +733,25 @@ test("extension parsers follow result types through writes, aliases and transact
       const result = await client.queryAll(
         "SELECT ARRAY[[name, NULL], [name, name]] AS names, NULL::ent_feature.citext AS missing FROM public.names",
       );
-      expect(result.rows).toEqual([{
-        names: [["first:Ada", null], ["first:Ada", "first:Ada"]],
-        missing: null,
-      }]);
+      expect(result.rows).toEqual([
+        {
+          names: [
+            ["first:Ada", null],
+            ["first:Ada", "first:Ada"],
+          ],
+          missing: null,
+        },
+      ]);
+      expect(
+        (
+          await client.query(
+            "SELECT name AS duplicate, name::text AS duplicate FROM public.names",
+          )
+        ).rows,
+      ).toEqual([{ duplicate: "Ada" }]);
       const updated = await client.exec(
-        "UPDATE public.names SET name = $1 RETURNING name", ["Bea"],
+        "UPDATE public.names SET name = $1 RETURNING name",
+        ["Bea"],
       );
       expect(updated.rows).toEqual([{ name: "first:Bea" }]);
     } finally {
@@ -746,9 +759,13 @@ test("extension parsers follow result types through writes, aliases and transact
       await client.release();
     }
     register("second:");
+    expect((await pool.queryAll("SELECT name FROM public.names")).rows).toEqual(
+      [{ name: "first:Ada" }],
+    );
     const second = connect({ extensions }).getPool();
-    expect((await second.query("SELECT name FROM public.names")).rows).toEqual([{ name: "second:Ada" }]);
-    expect((await pool.queryAll("SELECT name FROM public.names")).rows).toEqual([{ name: "first:Ada" }]);
+    expect((await second.query("SELECT name FROM public.names")).rows).toEqual([
+      { name: "second:Ada" },
+    ]);
   } finally {
     clearExtensionRuntimes();
     await setup.query("DROP TABLE IF EXISTS public.names");

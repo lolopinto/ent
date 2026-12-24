@@ -298,8 +298,12 @@ later connection configuration replaces the defaults. A `devSchema` supplied
 by YAML takes precedence over generated state.
 
 On connection, Ent checks installed extensions against declared locations
-and version pins. Use the `pg` driver for extension type parsers. Bun SQL
-rejects configured extensions that need them.
+and version pins. Import packages such as `@snowtop/ent-postgis` and
+`@snowtop/ent-pgvector` before opening the first connection. Ent resolves
+the registered types and their arrays in each database. The `pg` driver
+uses pool-local parsers. Native SQL uses result column metadata available
+in Bun 1.4.4 or later. Custom `pg` pool options such as `types` still
+require `postgresDriver: pg`.
 
 ### pgvector outside the application schema
 

@@ -15,7 +15,7 @@ import {
   isDevSchemaEnabled,
   resolveDevSchema,
 } from "./dev_schema";
-import { initializeExtensions, resolveExtensions } from "./extensions";
+import { type ExtensionParsers, initializeExtensions, resolveExtensions } from "./extensions";
 
 export interface Database extends PoolConfig {
   database?: string;
@@ -60,6 +60,7 @@ interface BunSQLConfig {
 }
 
 interface BunSQLResult extends Array<QueryResultRow> {
+  readonly columns?: readonly { name: string; type: number }[];
   count?: number;
   affectedRows?: number;
 }
@@ -384,8 +385,34 @@ function createBunSQLConfig(
   return bunConfig;
 }
 
-function normalizeBunResult(result: BunSQLResult): QueryResult<QueryResultRow> {
+function normalizeBunResult(
+  result: BunSQLResult,
+  parsers?: ExtensionParsers | void,
+): QueryResult<QueryResultRow> {
   const rows = Array.isArray(result) ? [...result] : [];
+  if (parsers?.size && rows.length) {
+    if (!result.columns) {
+      throw new Error("Missing Bun SQL column metadata for extension parsers");
+    }
+    // Bun returns one property per name. Only the last duplicate is visible.
+    const seen = new Set<string>();
+    for (let i = result.columns.length - 1; i >= 0; i--) {
+      const { name, type } = result.columns[i];
+      if (seen.has(name)) {
+        continue;
+      }
+      seen.add(name);
+      const parse = parsers.get(type);
+      if (!parse) {
+        continue;
+      }
+      for (const row of rows) {
+        if (row[name] != null) {
+          row[name] = parse(row[name]);
+        }
+      }
+    }
+  }
   const rowCount =
     typeof result?.count === "number"
       ? result.count
@@ -439,15 +466,27 @@ function serializeBunValues(values?: any[]): any[] | undefined {
   return values?.map((value) => serializeBunValue(value));
 }
 
-function createBunQueryable(sql: BunSQLClientLike): PostgresQueryable {
+function createBunQueryable(sql: BunSQLClientLike) {
+  let hasColumns = false;
   return {
     async query<R extends QueryResultRow = any>(
       query: string,
       values?: any[],
     ): Promise<QueryResult<R>> {
-      return normalizeBunResult(
-        await sql.unsafe(query, serializeBunValues(values)),
-      ) as QueryResult<R>;
+      const result = await sql.unsafe(query, serializeBunValues(values));
+      if (result.columns?.length) {
+        hasColumns = true;
+      }
+      return normalizeBunResult(result) as QueryResult<R>;
+    },
+    async initialize(extensions: RuntimeDBExtension[]) {
+      const parsers = await initializeExtensions(this, extensions);
+      if (parsers.size && !hasColumns) {
+        throw new Error(
+          "Extension parsers require Bun SQL column metadata (Bun 1.4.4 or later) or postgresDriver pg",
+        );
+      }
+      return parsers;
     },
   };
 }
@@ -495,16 +534,11 @@ export default class DB {
             ),
           );
         }
-        readyTasks.push(
-          initializeExtensions(queryable, extensions, postgresDriver),
-        );
-        const ready =
-          readyTasks.length > 0
-            ? Promise.all(readyTasks).then(() => undefined)
-            : undefined;
-        if (ready) {
-          ready.catch(() => {});
-        }
+        const ready = Promise.all([
+          queryable.initialize(extensions),
+          ...readyTasks,
+        ]).then(([parsers]) => parsers);
+        ready.catch(() => {});
         this.q = new BunPostgres(sql, ready);
       } else {
         if (searchPath || db.config.options) {
@@ -527,7 +561,13 @@ export default class DB {
             ),
           );
         }
-        readyTasks.push(initializeExtensions(pool, extensions, postgresDriver, types));
+        readyTasks.push(
+          initializeExtensions(pool, extensions).then((parsers) => {
+            for (const [oid, parse] of parsers) {
+              types.setTypeParser(oid, parse);
+            }
+          }),
+        );
         const ready =
           readyTasks.length > 0
             ? Promise.all(readyTasks).then(() => undefined)
@@ -1017,55 +1057,40 @@ export class PostgresClient implements Client {
   }
 }
 
-export class BunPostgres implements Connection {
-  private closePromise?: Promise<void>;
-
+class BunQueryer<T extends BunSQLClientLike> {
   constructor(
-    private sql: BunSQLPool,
-    private ready?: Promise<void>,
+    protected sql: T,
+    protected ready?: Promise<ExtensionParsers | void>,
   ) {}
 
-  private async ensureReady() {
-    if (this.ready) {
-      await this.ready;
-    }
+  async query(query: string, values?: any[]) {
+    const parsers = await this.ready;
+    return normalizeBunResult(
+      await this.sql.unsafe(query, serializeBunValues(values)),
+      parsers,
+    );
   }
+
+  queryAll(query: string, values?: any[]) {
+    return this.query(query, values);
+  }
+
+  exec(query: string, values?: any[]): Promise<ExecResult> {
+    return this.query(query, values);
+  }
+}
+
+export class BunPostgres extends BunQueryer<BunSQLPool> implements Connection {
+  private closePromise?: Promise<void>;
 
   self() {
     return this;
   }
 
   async newClient() {
-    await this.ensureReady();
+    await this.ready;
     const client = await this.sql.reserve();
     return new BunPostgresClient(client, this.ready);
-  }
-
-  async query(
-    query: string,
-    values?: any[],
-  ): Promise<QueryResult<QueryResultRow>> {
-    await this.ensureReady();
-    return normalizeBunResult(
-      await this.sql.unsafe(query, serializeBunValues(values)),
-    );
-  }
-
-  async queryAll(
-    query: string,
-    values?: any[],
-  ): Promise<QueryResult<QueryResultRow>> {
-    await this.ensureReady();
-    return normalizeBunResult(
-      await this.sql.unsafe(query, serializeBunValues(values)),
-    );
-  }
-
-  async exec(query: string, values?: any[]): Promise<ExecResult> {
-    await this.ensureReady();
-    return normalizeBunResult(
-      await this.sql.unsafe(query, serializeBunValues(values)),
-    );
   }
 
   async close() {
@@ -1076,47 +1101,12 @@ export class BunPostgres implements Connection {
   }
 }
 
-export class BunPostgresClient implements Client {
-  constructor(
-    private client: BunSQLReservedClient,
-    private ready?: Promise<void>,
-  ) {}
-
-  private async ensureReady() {
-    if (this.ready) {
-      await this.ready;
-    }
-  }
-
-  async query(
-    query: string,
-    values?: any[],
-  ): Promise<QueryResult<QueryResultRow>> {
-    await this.ensureReady();
-    return normalizeBunResult(
-      await this.client.unsafe(query, serializeBunValues(values)),
-    );
-  }
-
-  async queryAll(
-    query: string,
-    values?: any[],
-  ): Promise<QueryResult<QueryResultRow>> {
-    await this.ensureReady();
-    return normalizeBunResult(
-      await this.client.unsafe(query, serializeBunValues(values)),
-    );
-  }
-
-  async exec(query: string, values?: any[]): Promise<ExecResult> {
-    await this.ensureReady();
-    return normalizeBunResult(
-      await this.client.unsafe(query, serializeBunValues(values)),
-    );
-  }
-
+export class BunPostgresClient
+  extends BunQueryer<BunSQLReservedClient>
+  implements Client
+{
   async release(err?: Error | boolean) {
-    await this.client.release();
+    await this.sql.release();
   }
 }
 
