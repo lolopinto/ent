@@ -128,10 +128,6 @@ func (p *PatternInfo) ForeignImport(imp string) bool {
 	return true
 }
 
-func (p *PatternInfo) HasFields() bool {
-	return len(p.FieldInfo.EntFields()) > 0
-}
-
 func (p *PatternInfo) GetImportsForMixin(s *Schema, cfg codegenapi.Config) []*tsimport.ImportPath {
 	var ret []*tsimport.ImportPath
 

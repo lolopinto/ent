@@ -23,10 +23,8 @@
 
   const {{$table}} = '{{.TableName}}';
   const {{$fields}} = [
-    {{range $field := .FieldInfo.EntFields -}}
-      {{if $field.FetchOnLoad -}}
-        '{{$field.GetDbColName}}',
-      {{end -}}
+    {{range $field := .FieldInfo.FieldsToLoad -}}
+      '{{$field.GetDbColName}}',
     {{end}}
   ];
 

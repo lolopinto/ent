@@ -26,15 +26,18 @@ func TestEntityOwnsOverriddenMixinReads(t *testing.T) {
 	}
 	yes := true
 	s, err := schema.ParseFromInputSchema(&codegenapi.DummyConfig{}, &input.Schema{
-		Patterns: map[string]*input.Pattern{"contact": {Name: "contact", Fields: []*input.Field{
-			stringField("nickname", ""), stringField("handle", ""), stringField("label", ""), deferred(""),
-		}}},
+		Patterns: map[string]*input.Pattern{
+			"contact": {Name: "contact", Fields: []*input.Field{
+				stringField("nickname", ""), stringField("handle", ""), stringField("label", ""),
+			}},
+			"details": {Name: "details", Fields: []*input.Field{deferred("")}},
+		},
 		Nodes: map[string]*input.Node{"Profile": {
 			Fields: []*input.Field{
 				{Name: "id", Type: &input.FieldType{DBType: input.UUID}, PrimaryKey: true},
-				stringField("nickname", "contact"), stringField("handle", "contact"), stringField("label", "contact"), deferred("contact"),
+				stringField("nickname", "contact"), stringField("handle", "contact"), stringField("label", "contact"), deferred("details"),
 			},
-			Patterns:       []string{"contact"},
+			Patterns:       []string{"contact", "details"},
 			FieldOverrides: map[string]*input.FieldOverride{"nickname": {Nullable: &yes}, "handle": {StorageKey: "public_handle"}},
 		}},
 	}, base.TypeScript)
@@ -44,6 +47,9 @@ func TestEntityOwnsOverriddenMixinReads(t *testing.T) {
 	require.NoError(t, processor.Run([]codegen.Step{new(Step)}, "", codegen.DisablePrompts(), codegen.DisableFormat(), codegen.FromTest()))
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "src/schema"), 0755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "src/schema/profile.ts"), []byte("export default {};"), 0644))
+	t.Run("all fields deferred", func(t *testing.T) {
+		checkGeneratedTypes(t, filepath.Join(root, "src/ent/generated/mixins/details_base.ts"), true)
+	})
 	cmd := exec.Command("node", "-r", "ts-node/register/transpile-only", "-e", `
 		const assert = require("node:assert/strict");
 		const {test} = require("node:test");

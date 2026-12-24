@@ -194,6 +194,18 @@ func (fieldInfo *FieldInfo) EntFields() []*Field {
 	return fields
 }
 
+// FieldsToLoad is the projection shared by row loaders and constructors.
+// Deferred fields belong to the generated accessor.
+func (fieldInfo *FieldInfo) FieldsToLoad() []*Field {
+	var fields []*Field
+	for _, f := range fieldInfo.EntFields() {
+		if f.FetchOnLoad() {
+			fields = append(fields, f)
+		}
+	}
+	return fields
+}
+
 // need a difference btw builder fields, create-only fields etc
 // basically need to special case create and add it in creation and then overrideFoo(val)
 // etc...

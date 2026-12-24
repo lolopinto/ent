@@ -56,7 +56,7 @@ export enum {{.Name}} {
       const input = val;
     {{ end -}}
     // Only present values participate in the unknown enum fallback.
-    return input.map(v => v == null ? v : {{$conv.Name}}(v));
+    return input.map({{$conv.NullableName}});
   }
 
   export function {{$conv.NullableListName}}(val: {{$conv.ConvertFuncTSType}}[] | null): {{$enumName}}[] | null;
