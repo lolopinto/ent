@@ -1,3 +1,4 @@
+import { NoteChunk } from "src/ent/note_chunk";
 import { DB, IDViewer } from "@snowtop/ent";
 import type { NoteChunkCreateInput } from "src/ent/note_chunk/actions/create_note_chunk_action";
 import CreateNoteAction from "src/ent/note/actions/create_note_action";
@@ -25,6 +26,9 @@ describe("semantic notes search integration", () => {
       }
       expect(rows[0].search_path).toBe(expected.join(","));
     }
+    expect(DB.getInstance().db.postgresDriver).toBe(
+      process.env.ENT_POSTGRES_DRIVER ?? "pg",
+    );
     const suffix = uniqueSuffix();
     const queryEmbedding = [1, 0, 0, 0, 0, 0];
 
@@ -96,6 +100,10 @@ describe("semantic notes search integration", () => {
       content: `Filtered chunk ${suffix}`,
       embedding: queryEmbedding as never,
     }).saveX();
+
+    const reloaded = await NoteChunk.loadX(authorViewer, exactChunk.id);
+    expect(exactChunk.embedding).toEqual(queryEmbedding);
+    expect(reloaded.embedding).toEqual(queryEmbedding);
 
     const rows = await semanticChunkSearch({
       workspaceID: String(workspace.id),

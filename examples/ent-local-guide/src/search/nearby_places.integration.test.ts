@@ -1,4 +1,5 @@
-import { IDViewer } from "@snowtop/ent";
+import { Place } from "src/ent/place";
+import { DB, IDViewer } from "@snowtop/ent";
 import { geoPoint } from "@snowtop/ent-postgis";
 import CreatePlaceAction from "src/ent/place/actions/create_place_action";
 import CreatePlaceReviewAction, {
@@ -29,6 +30,9 @@ function seededCenter(seed: string) {
 
 describe("local guide nearby search integration", () => {
   dbTest("creates places with reviews and favorites, then loads nearby places", async () => {
+    expect(DB.getInstance().db.postgresDriver).toBe(
+      process.env.ENT_POSTGRES_DRIVER ?? "pg",
+    );
     const suffix = uniqueSuffix();
     const center = seededCenter(suffix);
     const nearbyCenter = geoPoint(
@@ -91,6 +95,10 @@ describe("local guide nearby search integration", () => {
     await FavoritePlace.create(fanViewer, fan)
       .addFavoritePlace(exactPlace.id)
       .builder.saveX();
+
+    const reloaded = await Place.loadX(creatorViewer, exactPlace.id);
+    expect(reloaded.location).toEqual(exactPlace.location);
+    expect(reloaded.location.srid).toBe(4326);
 
     const rows = await nearbyPlaces({
       center,
