@@ -1,5 +1,9 @@
+import { randomBytes } from "node:crypto";
 import { CreateGuestActionBase } from "src/ent/generated/guest/actions/create_guest_action_base";
-import type { GuestCreateInput, CreateGuestActionTriggers } from "src/ent/generated/guest/actions/create_guest_action_base";
+import type {
+  GuestCreateInput,
+  CreateGuestActionTriggers,
+} from "src/ent/generated/guest/actions/create_guest_action_base";
 import { AllowIfEventCreatorPrivacyPolicy } from "src/ent/event/privacy/event_creator";
 import CreateAuthCodeAction from "src/ent/auth_code/actions/create_auth_code_action";
 
@@ -20,7 +24,7 @@ export default class CreateGuestAction extends CreateGuestActionBase {
             return;
           }
           return CreateAuthCodeAction.create(builder.viewer, {
-            code: createNewCode(),
+            code: randomBytes(32).toString("base64url"),
             guestId: builder,
             emailAddress: input.emailAddress,
           }).changeset();
@@ -28,12 +32,4 @@ export default class CreateGuestAction extends CreateGuestActionBase {
       },
     ];
   }
-}
-
-function createNewCode() {
-  let code = "";
-  for (let i = 0; i < 6; i++) {
-    code += Math.floor(Math.random() * 10);
-  }
-  return code;
 }

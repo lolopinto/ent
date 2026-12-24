@@ -6,6 +6,16 @@ Called as follows: `auto_schema -s={pathToSchema} -e={engineURL}`.
 
 Supports PostgreSQL and SQLite. Database extensions are PostgreSQL-only.
 
+## Shared PostgreSQL revisions
+
+Declare whole migrations that run once per database in `sharedRevisions` in the
+application's `ent.config.ts`. Run `tsent codegen` and ship the generated
+`schema.py` with its `versions/` directory. Standalone commands read
+`metadata.info["shared_revisions"]` from that Python file. They need no
+TypeScript runtime. When `--db_schema` selects a branch, the owner must already
+have applied every listed revision. Branch upgrade and downgrade update the
+branch history while skipping the shared migration bodies.
+
 ## Concurrent indexes
 
 auto_schema renders `CREATE INDEX CONCURRENTLY` when the SQLAlchemy index uses `postgresql_concurrently=True`. This is surfaced in ent via `indices: [{ ..., concurrently: true }]` or field-level `indexConcurrently: true` for `index: true`.

@@ -15,7 +15,7 @@ import (
 	"github.com/lolopinto/ent/internal/devschema"
 	"github.com/lolopinto/ent/internal/schema/change"
 	"github.com/lolopinto/ent/internal/tsimport"
-	"github.com/lolopinto/ent/internal/util"
+	"github.com/lolopinto/ent/ts"
 	"gopkg.in/yaml.v3"
 )
 
@@ -386,27 +386,31 @@ func (cfg *Config) UsePrettierFormatter() bool {
 	return cfg.forcePrettier || cfg.HasPrettierConfig()
 }
 
-func (cfg *Config) GetBiomeConfigPath() (string, error) {
+// Biome requires a file path. Only materialize the embedded default for the
+// duration of the formatter invocation, outside the consumer's source tree.
+func (cfg *Config) biomeConfigPath() (string, func(), error) {
 	for _, name := range []string{"biome.json", "biome.jsonc"} {
 		p := filepath.Join(cfg.GetAbsPathToRoot(), name)
 		fi, err := os.Stat(p)
 		if err == nil && !fi.IsDir() {
-			return p, nil
+			return p, func() {}, nil
 		}
 		if err != nil && !os.IsNotExist(err) {
-			return "", err
+			return "", nil, err
 		}
 	}
 
-	p := util.GetAbsolutePath("../../ts/biome.json")
-	fi, err := os.Stat(p)
+	dir, err := os.MkdirTemp("", "tsent-biome-*")
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
-	if fi.IsDir() {
-		return "", fmt.Errorf("default biome config path %s is a directory", p)
+	cleanup := func() { os.RemoveAll(dir) }
+	p := filepath.Join(dir, "biome.json")
+	if err := os.WriteFile(p, []byte(ts.DefaultBiomeConfig()), 0600); err != nil {
+		cleanup()
+		return "", nil, err
 	}
-	return p, nil
+	return p, cleanup, nil
 }
 
 func (cfg *Config) SetDummyWrite(val bool) {

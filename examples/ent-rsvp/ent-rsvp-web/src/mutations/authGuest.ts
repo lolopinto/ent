@@ -3,7 +3,7 @@ import commit from "./base";
 
 import {
   AuthGuestInput,
-  authGuestMutationResponse,
+  authGuestMutation$data,
 } from "../__generated__/authGuestMutation.graphql";
 
 const mutation = graphql`
@@ -23,4 +23,4 @@ const mutation = graphql`
   }
 `;
 
-export default commit<AuthGuestInput, authGuestMutationResponse>(mutation);
+export default commit<AuthGuestInput, authGuestMutation$data>(mutation);

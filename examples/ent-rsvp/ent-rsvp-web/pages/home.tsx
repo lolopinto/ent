@@ -5,16 +5,16 @@ import createEnvironment from "../src/initRelayEnvironment";
 import homeQuery from "../src/queries/home";
 import {
   homeQuery as homeQueryOperation,
-  homeQueryResponse,
+  homeQuery$data,
 } from "../src/__generated__/homeQuery.graphql";
 import eventCreate from "../src/mutations/eventCreate";
-import { eventCreateMutationResponse } from "../src/__generated__/eventCreateMutation.graphql";
+import { eventCreateMutation$data } from "../src/__generated__/eventCreateMutation.graphql";
 import Button from "react-bootstrap/Button";
 import Form from "react-bootstrap/Form";
 import Link from "next/link";
 import { Environment, fetchQuery } from "relay-runtime";
 import eventSlugAvailableQuery from "../src/queries/eventSlugAvailable";
-import { eventSlugAvailableQueryResponse } from "../src/__generated__/eventSlugAvailableQuery.graphql";
+import { eventSlugAvailableQuery$data } from "../src/__generated__/eventSlugAvailableQuery.graphql";
 import { useRouter } from "next/router";
 const environment = createEnvironment();
 import Card from "react-bootstrap/Card";
@@ -33,7 +33,7 @@ export default function Home() {
 }
 interface homeArgs {
   error: Error | null;
-  props: homeQueryResponse;
+  props: homeQuery$data;
 }
 
 function renderHome(args: homeArgs) {
@@ -46,14 +46,16 @@ function renderHome(args: homeArgs) {
   return <Events props={props} environment={environment} />;
 }
 
-function Events(arg: { props: homeQueryResponse; environment: Environment }) {
+function Events(arg: { props: homeQuery$data; environment: Environment }) {
   const { props, environment } = arg;
   const [showCreateEvent, setShowCreateEvent] = useState(false);
-  //  console.log(props);
   if (!props) {
     return <>{"Logged in! Loading..."}</>;
   }
 
+  if (!props.viewer?.user) {
+    return <Link href="/login">Sign in to see your events</Link>;
+  }
   const eventsConnection = props.viewer.user.events;
   const edges = eventsConnection.edges;
   if (eventsConnection.rawCount === 0) {
@@ -91,7 +93,7 @@ function CreateEvent({ environment, visible }) {
     fetchQuery(environment, eventSlugAvailableQuery, {
       slug: val,
     }).subscribe({
-      next: (r: eventSlugAvailableQueryResponse) => {
+      next: (r: eventSlugAvailableQuery$data) => {
         setSlugAvailable(r.eventSlugAvailable);
       },
     });
@@ -124,7 +126,7 @@ function CreateEvent({ environment, visible }) {
           };
         }),
       },
-      async function (r: eventCreateMutationResponse, errs) {
+      async function (r: eventCreateMutation$data, errs) {
         if (errs && errs.length) {
           console.error(`error creating event`);
           return;
@@ -191,8 +193,8 @@ function CreateEvent({ environment, visible }) {
           <EditActivity activity={activity} setValue={setValue} i={i} />
         </Fragment>
       ))}
-      <Link href="#">
-        <a onClick={addActivity}>Add activity</a>
+      <Link href="#" onClick={addActivity}>
+        Add activity
       </Link>
       <div>
         <Button size="sm" type="submit">
@@ -208,9 +210,7 @@ function Event({ event }) {
   return (
     <Card>
       <Link href={`/events/${event.slug ?? event.id}`}>
-        <a>
-          <Card.Title>{event.name}</Card.Title>
-        </a>
+        <Card.Title>{event.name}</Card.Title>
       </Link>
       <Card.Subtitle>{event.eventActivities.rawCount} activities</Card.Subtitle>
     </Card>

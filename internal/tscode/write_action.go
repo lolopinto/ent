@@ -10,7 +10,6 @@ import (
 	"github.com/lolopinto/ent/internal/file"
 	"github.com/lolopinto/ent/internal/schema"
 	"github.com/lolopinto/ent/internal/tsimport"
-	"github.com/lolopinto/ent/internal/util"
 )
 
 type actionTemplate struct {
@@ -41,15 +40,15 @@ func writeBaseActionFile(nodeData *schema.NodeData, processor *codegen.Processor
 			PrivacyConfig: cfg.GetDefaultActionPolicy(),
 			Schema:        processor.Schema,
 		},
-		AbsPathToTemplate: util.GetAbsolutePath("action_base.tmpl"),
+		TemplateFS:   templates,
+		TemplatePath: "action_base.tmpl",
 		OtherTemplateFiles: []string{
-			util.GetAbsolutePath("../schema/enum/enum.tmpl"),
-			util.GetAbsolutePath("interface.tmpl"),
+			"enum.tmpl",
+			"interface.tmpl",
 		},
-		TemplateName: "action_base.tmpl",
-		PathToFile:   filePath,
-		TsImports:    imps,
-		FuncMap:      getFuncMapForActionBase(imps),
+		PathToFile: filePath,
+		TsImports:  imps,
+		FuncMap:    getFuncMapForActionBase(imps),
 	})
 }
 
@@ -68,12 +67,12 @@ func writeActionFile(nodeData *schema.NodeData, processor *codegen.Processor, ac
 			BasePath: getImportPathForActionBaseFile(nodeData, action),
 			Package:  cfg.GetImportPackage(),
 		},
-		AbsPathToTemplate: util.GetAbsolutePath("action.tmpl"),
-		TemplateName:      "action.tmpl",
-		PathToFile:        filePath,
-		TsImports:         imps,
-		FuncMap:           getCustomFuncMap(imps),
-		EditableCode:      true,
+		TemplateFS:   templates,
+		TemplatePath: "action.tmpl",
+		PathToFile:   filePath,
+		TsImports:    imps,
+		FuncMap:      getCustomFuncMap(imps),
+		EditableCode: true,
 	}, file.WriteOnce())
 }
 

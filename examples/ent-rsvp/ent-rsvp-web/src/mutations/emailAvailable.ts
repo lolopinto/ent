@@ -1,7 +1,7 @@
 import { graphql } from "react-relay";
 import {
-  emailAvailableMutationVariables,
-  emailAvailableMutationResponse,
+  emailAvailableMutation$variables,
+  emailAvailableMutation$data,
 } from "../__generated__/emailAvailableMutation.graphql";
 import commit from "./base";
 
@@ -12,6 +12,6 @@ const mutation = graphql`
 `;
 
 export default commit<
-  emailAvailableMutationVariables,
-  emailAvailableMutationResponse
+  emailAvailableMutation$variables,
+  emailAvailableMutation$data
 >(mutation, true);

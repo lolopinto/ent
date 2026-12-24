@@ -137,6 +137,30 @@ describe("dev schema resolution", () => {
     process.chdir(originalCwd);
   });
 
+  test("nested state belongs to the application, Git identifies the branch", () => {
+    const repo = makeWorktreeRepo("feature");
+    const app = path.join(repo, "backend");
+    const subdir = path.join(app, "dist", "jobs");
+    fs.mkdirSync(subdir, { recursive: true });
+    fs.writeFileSync(path.join(app, "package.json"), "{}");
+    writeState(repo, { schemaName: "another_app" });
+    process.env.NODE_ENV = "development";
+    delete process.env.ENT_DEV_SCHEMA_ENABLED;
+    try {
+      process.chdir(subdir);
+      expect(resolveDevSchema()).toEqual({ enabled: false });
+      writeState(app, { schemaName: "feature", branchName: "feature" });
+      expect(resolveDevSchema().schemaName).toBe("feature");
+      process.chdir(app);
+      expect(resolveDevSchema().schemaName).toBe("feature");
+      writeState(app, { schemaName: "stale", branchName: "other" });
+      expect(() => resolveDevSchema()).toThrow(/current branch is "feature"/);
+    } finally {
+      process.chdir(originalCwd);
+      fs.rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
   test("sanitizes explicit schemaName", () => {
     const repo = makeRepo("main");
     process.chdir(repo);

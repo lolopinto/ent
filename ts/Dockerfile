@@ -41,6 +41,23 @@ RUN python3 -m pip install --no-cache-dir --upgrade pip==26.2.2 certifi==2026.10
   python3 -m pip install --no-cache-dir auto_schema==$AUTO_SCHEMA_VERSION
 #RUN python3 -m pip install --index-url https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple/ auto_schema_test==$AUTO_SCHEMA_VERSION
 
+# The tools image omits the Go module cache.
+# Fail before publishing if the pinned CLI still needs templates on disk.
+FROM golang-image AS tools-cli
+ARG GOLANG_VERSION
+RUN cd "/root/go/pkg/mod/github.com/lolopinto/ent@$GOLANG_VERSION" && \
+  go list -find -json=EmbedFiles ./internal/db ./internal/graphql ./internal/tscode ./tsent/cmd/generateschema ./ts > /tmp/embedded && \
+  for file in db_schema.tmpl generate_schema.tmpl base.tmpl schema.tmpl biome.json; do \
+    grep -Fq "\"$file\"" /tmp/embedded || { echo "tools requires a tsent release with embedded $file" >&2; exit 1; }; \
+  done
+
+# Copy these into a compatible Python 3.12 image with libpq. No runtime is included.
+FROM scratch AS tools
+LABEL org.opencontainers.image.description="Copy tsent and /opt/venv into a Python 3.12 Debian trixie image with libpq"
+LABEL org.opencontainers.image.source="https://github.com/lolopinto/ent"
+COPY --from=tools-cli /root/go/bin/tsent /root/go/bin/tsent
+COPY --from=python-image /opt/venv /opt/venv
+
 # final image needs to be python-based to have auto-schema work
 FROM python:3.12.15-trixie@sha256:0d0db5b17f11b1b7d1aafa74ceadaa64ba0944b267ff6fc22008a197acd6b9ad AS final-image
 ARG GOLANG_VERSION

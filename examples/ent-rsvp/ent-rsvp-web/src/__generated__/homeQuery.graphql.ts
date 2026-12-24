@@ -1,66 +1,42 @@
+/**
+ * @generated SignedSource<<56c08ce6736cb74d7cbf23f5521f7e89>>
+ * @lightSyntaxTransform
+ */
+
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
 
-import { ConcreteRequest } from "relay-runtime";
-export type homeQueryVariables = {};
-export type homeQueryResponse = {
-    readonly viewer: {
-        readonly user: {
-            readonly id: string;
-            readonly events: {
-                readonly edges: ReadonlyArray<{
-                    readonly node: {
-                        readonly id: string;
-                        readonly name: string;
-                        readonly slug: string | null;
-                        readonly eventActivities: {
-                            readonly rawCount: number;
-                        };
-                    };
-                    readonly cursor: string;
-                }>;
-                readonly pageInfo: {
-                    readonly hasNextPage: boolean;
-                };
-                readonly rawCount: number;
+import type { ConcreteRequest } from 'relay-runtime';
+export type homeQuery$variables = Record<PropertyKey, never>;
+export type homeQuery$data = {
+  readonly viewer: {
+    readonly user: {
+      readonly events: {
+        readonly edges: ReadonlyArray<{
+          readonly cursor: string;
+          readonly node: {
+            readonly eventActivities: {
+              readonly rawCount: number;
             };
-        } | null;
-    } | null;
+            readonly id: string;
+            readonly name: string;
+            readonly slug: string | null | undefined;
+          };
+        }>;
+        readonly pageInfo: {
+          readonly hasNextPage: boolean;
+        };
+        readonly rawCount: number;
+      };
+      readonly id: string;
+    } | null | undefined;
+  } | null | undefined;
 };
 export type homeQuery = {
-    readonly response: homeQueryResponse;
-    readonly variables: homeQueryVariables;
+  response: homeQuery$data;
+  variables: homeQuery$variables;
 };
-
-
-
-/*
-query homeQuery {
-  viewer {
-    user {
-      id
-      events(first: 10) {
-        edges {
-          node {
-            id
-            name
-            slug
-            eventActivities(first: 10) {
-              rawCount
-            }
-          }
-          cursor
-        }
-        pageInfo {
-          hasNextPage
-        }
-        rawCount
-      }
-    }
-  }
-}
-*/
 
 const node: ConcreteRequest = (function(){
 var v0 = {
@@ -101,10 +77,10 @@ v3 = [
         "name": "user",
         "plural": false,
         "selections": [
-          (v0/*: any*/),
+          (v0/*:: as any*/),
           {
             "alias": null,
-            "args": (v1/*: any*/),
+            "args": (v1/*:: as any*/),
             "concreteType": "UserToEventsConnection",
             "kind": "LinkedField",
             "name": "events",
@@ -126,7 +102,7 @@ v3 = [
                     "name": "node",
                     "plural": false,
                     "selections": [
-                      (v0/*: any*/),
+                      (v0/*:: as any*/),
                       {
                         "alias": null,
                         "args": null,
@@ -143,13 +119,13 @@ v3 = [
                       },
                       {
                         "alias": null,
-                        "args": (v1/*: any*/),
+                        "args": (v1/*:: as any*/),
                         "concreteType": "EventToEventActivitiesConnection",
                         "kind": "LinkedField",
                         "name": "eventActivities",
                         "plural": false,
                         "selections": [
-                          (v2/*: any*/)
+                          (v2/*:: as any*/)
                         ],
                         "storageKey": "eventActivities(first:10)"
                       }
@@ -184,7 +160,7 @@ v3 = [
                 ],
                 "storageKey": null
               },
-              (v2/*: any*/)
+              (v2/*:: as any*/)
             ],
             "storageKey": "events(first:10)"
           }
@@ -201,7 +177,7 @@ return {
     "kind": "Fragment",
     "metadata": null,
     "name": "homeQuery",
-    "selections": (v3/*: any*/),
+    "selections": (v3/*:: as any*/),
     "type": "Query",
     "abstractKey": null
   },
@@ -210,7 +186,7 @@ return {
     "argumentDefinitions": [],
     "kind": "Operation",
     "name": "homeQuery",
-    "selections": (v3/*: any*/)
+    "selections": (v3/*:: as any*/)
   },
   "params": {
     "cacheID": "39e49bdba581796036a8e432da8e69be",
@@ -222,5 +198,7 @@ return {
   }
 };
 })();
-(node as any).hash = 'd672ab2ac937e1d7981cb10ee1586e20';
+
+(node as any).hash = "d672ab2ac937e1d7981cb10ee1586e20";
+
 export default node;

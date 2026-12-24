@@ -352,6 +352,77 @@ func TestCustomInputRenamed(t *testing.T) {
 	})
 }
 
+func TestNestedCustomMutationInputAndPayloadImports(t *testing.T) {
+	dir, err := os.MkdirTemp(".", "project")
+	require.NoError(t, err)
+	defer os.RemoveAll(dir)
+	dir, err = filepath.Abs(dir)
+	require.NoError(t, err)
+
+	schema := testhelper.ParseSchemaForTest(t, map[string]string{
+		"guest.ts": testhelper.GetCodeWithSchema(`
+			import { EntSchema, StringType } from "{schema}";
+			export default new EntSchema({fields: {name: StringType()}});
+		`),
+	}, testhelper.TempDir(dir))
+
+	mutations := filepath.Join(dir, "src", "graphql", "mutations")
+	require.NoError(t, os.MkdirAll(mutations, 0755))
+	code := testhelper.GetCodeWithSchema(`
+		import {gqlMutation, gqlInputObjectType, gqlObjectType, gqlField} from "{graphql}";
+
+		@gqlInputObjectType()
+		export class InviteInput {
+			@gqlField({class: "InviteInput", type: String})
+			email: string;
+		}
+		@gqlObjectType()
+		export class InvitePayload {
+			@gqlField({class: "InvitePayload", type: Boolean})
+			sent: boolean;
+		}
+		@gqlInputObjectType()
+		export class RegisterInput {
+			@gqlField({class: "RegisterInput", type: InviteInput, nullable: true})
+			plusOne: InviteInput | null;
+		}
+		@gqlObjectType()
+		export class RegisterPayload {
+			@gqlField({class: "RegisterPayload", type: InvitePayload, nullable: true})
+			plusOne: InvitePayload | null;
+		}
+		export class GuestResolver {
+			@gqlMutation({class: "GuestResolver", type: InvitePayload, args: [{name: "input", type: InviteInput}]})
+			invite(input: InviteInput) { return new InvitePayload(); }
+
+			@gqlMutation({class: "GuestResolver", type: RegisterPayload, args: [{name: "input", type: RegisterInput}]})
+			register(input: RegisterInput) { return new RegisterPayload(); }
+		}
+	`)
+	require.NoError(t, os.WriteFile(filepath.Join(mutations, "guest.ts"), []byte(code), 0644))
+
+	s, err := buildSchema(&codegen.Processor{Schema: schema, Config: getConfig(t, dir)}, true)
+	require.NoError(t, err)
+	require.Len(t, s.customMutations, 2)
+	imports := map[string]string{}
+	for _, mutation := range s.customMutations {
+		if mutation.Field.GraphQLName != "register" {
+			continue
+		}
+		for _, obj := range mutation.ObjData.GQLNodes {
+			require.Len(t, obj.Fields, 1)
+			field := obj.Fields[0]
+			require.Len(t, field.FieldImports, 1)
+			imp := field.FieldImports[0]
+			imports[imp.Import] = imp.ImportPath
+		}
+	}
+	assert.Equal(t, map[string]string{
+		"InviteInputType":   "src/graphql/generated/mutations/invite_type",
+		"InvitePayloadType": "src/graphql/generated/mutations/invite_type",
+	}, imports)
+}
+
 func TestCustomQuery(t *testing.T) {
 	m := map[string]string{
 		"contact.ts": testhelper.GetCodeWithSchema(`

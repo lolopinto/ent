@@ -10,7 +10,7 @@ from alembic import context
 # env.py apparently cannot be relative because of how it's loaded.
 from auto_schema import config
 from auto_schema import runner
-from auto_schema.database_revisions import branch_migrations
+from auto_schema.shared_revisions import branch_migrations
 from auto_schema.schema_item import extension_ddl
 
 # these 4 needed for custom ops (edges, enums etc)

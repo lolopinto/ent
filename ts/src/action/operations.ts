@@ -26,7 +26,11 @@ import {
   parameterizedQueryOptions,
 } from "../core/ent";
 import { __getGlobalSchema } from "../core/global_schema";
-import { ObjectLoader } from "../core/loaders";
+import {
+  keyEq,
+  type ObjectLoader,
+  type ObjectLoaderOptions,
+} from "../core/loaders/object_loader";
 import { SQLParameter } from "../core/query_expression";
 import { buildQueryData } from "../core/query_impl";
 import {
@@ -77,18 +81,23 @@ export class DeleteNodeOperation<
   TViewer extends Viewer = Viewer,
 > implements DataOperation<TEnt, TViewer>
 {
+  private readonly whereClause: clause.Clause;
+
   constructor(
-    private id: ID,
+    id: ID,
     public readonly builder: Builder<TEnt, TViewer>,
     private options: DataOptions,
-  ) {}
+    loaderOptions?: Pick<ObjectLoaderOptions, "key" | "fieldExtensions">,
+  ) {
+    this.whereClause = keyEq(loaderOptions, loaderOptions?.key ?? "id", id);
+  }
 
   async performWrite(queryer: Queryer, context?: Context): Promise<void> {
     let options = {
       ...this.options,
       context,
     };
-    return deleteRows(queryer, options, clause.Eq("id", this.id));
+    return deleteRows(queryer, options, this.whereClause);
   }
 
   performWriteSync(queryer: SyncQueryer, context?: Context): void {
@@ -96,7 +105,7 @@ export class DeleteNodeOperation<
       ...this.options,
       context,
     };
-    return deleteRowsSync(queryer, options, clause.Eq("id", this.id));
+    return deleteRowsSync(queryer, options, this.whereClause);
   }
 }
 
@@ -228,7 +237,13 @@ export class EditNodeOperation<
     // assumes onConflict has been checked already...
     const clauses: clause.Clause[] = [];
     for (const col of this.options.onConflict!.onConflictCols) {
-      clauses.push(clause.Eq(col, SQLParameter.forColumn(options, col)));
+      clauses.push(
+        keyEq(
+          options.loadEntOptions.loaderFactory.options,
+          col,
+          SQLParameter.forColumn(options, col),
+        ),
+      );
     }
     return this.buildReloadQuery(options, clause.AndOptional(...clauses));
   }
@@ -316,7 +331,7 @@ export class EditNodeOperation<
   ) {
     const { query, values, logValues } = this.buildReloadQuery(
       options,
-      clause.Eq(options.key, id),
+      keyEq(options.loadEntOptions.loaderFactory.options, options.key, id),
     );
 
     // special case log here because we're not going through any of the normal

@@ -2,6 +2,7 @@ package graphql
 
 import (
 	"bytes"
+	"embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -37,6 +38,9 @@ import (
 	"github.com/lolopinto/ent/internal/tsimport"
 	"github.com/lolopinto/ent/internal/util"
 )
+
+//go:embed generate_schema.tmpl ts_templates/*.tmpl
+var templates embed.FS
 
 type TSStep struct {
 	s *gqlSchema
@@ -1773,14 +1777,14 @@ func writeFile(processor *codegen.Processor, node *gqlNode) error {
 			node.ObjData,
 			processor.Config,
 		},
-		AbsPathToTemplate: util.GetAbsolutePath("ts_templates/object.tmpl"),
-		TemplateName:      "object.tmpl",
+		TemplateFS:   templates,
+		TemplatePath: "ts_templates/object.tmpl",
 		OtherTemplateFiles: []string{
-			util.GetAbsolutePath("ts_templates/field_config.tmpl"),
-			util.GetAbsolutePath("ts_templates/render_args.tmpl"),
-			util.GetAbsolutePath("ts_templates/enum.tmpl"),
-			util.GetAbsolutePath("ts_templates/field.tmpl"),
-			util.GetAbsolutePath("ts_templates/interfaces.tmpl"),
+			"ts_templates/field_config.tmpl",
+			"ts_templates/render_args.tmpl",
+			"ts_templates/enum.tmpl",
+			"ts_templates/field.tmpl",
+			"ts_templates/interfaces.tmpl",
 		},
 		PathToFile: node.FilePath,
 		TsImports:  imps,
@@ -1791,13 +1795,13 @@ func writeFile(processor *codegen.Processor, node *gqlNode) error {
 func writeEnumFile(processor *codegen.Processor, enum *gqlEnum) error {
 	imps := tsimport.NewImports(processor.Config, enum.FilePath)
 	return file.Write((&file.TemplatedBasedFileWriter{
-		Config:            processor.Config,
-		Data:              enum,
-		AbsPathToTemplate: util.GetAbsolutePath("ts_templates/enum.tmpl"),
-		TemplateName:      "enum.tmpl",
-		PathToFile:        enum.FilePath,
-		TsImports:         imps,
-		FuncMap:           imps.FuncMap(),
+		Config:       processor.Config,
+		Data:         enum,
+		TemplateFS:   templates,
+		TemplatePath: "ts_templates/enum.tmpl",
+		PathToFile:   enum.FilePath,
+		TsImports:    imps,
+		FuncMap:      imps.FuncMap(),
 	}))
 }
 
@@ -1810,10 +1814,10 @@ func writeEnumsFile(processor *codegen.Processor, enums map[string]*gqlEnum, pat
 		}{
 			Enums: enums,
 		},
-		AbsPathToTemplate: util.GetAbsolutePath("ts_templates/enums.tmpl"),
-		TemplateName:      "enums.tmpl",
+		TemplateFS:   templates,
+		TemplatePath: "ts_templates/enums.tmpl",
 		OtherTemplateFiles: []string{
-			util.GetAbsolutePath("ts_templates/enum.tmpl"),
+			"ts_templates/enum.tmpl",
 		},
 		PathToFile: path,
 		TsImports:  imps,
@@ -2158,13 +2162,13 @@ func writeInternalGQLResolversFile(s *gqlSchema, processor *codegen.Processor) e
 	}
 
 	return file.Write(&file.TemplatedBasedFileWriter{
-		Config:            processor.Config,
-		Data:              lines,
-		AbsPathToTemplate: util.GetAbsolutePath("ts_templates/resolver_internal.tmpl"),
-		TemplateName:      "resolver_internal.tmpl",
-		PathToFile:        filePath,
-		TsImports:         imps,
-		FuncMap:           imps.FuncMap(),
+		Config:       processor.Config,
+		Data:         lines,
+		TemplateFS:   templates,
+		TemplatePath: "ts_templates/resolver_internal.tmpl",
+		PathToFile:   filePath,
+		TsImports:    imps,
+		FuncMap:      imps.FuncMap(),
 	})
 }
 
@@ -2173,12 +2177,12 @@ func writeGQLResolversIndexFile(processor *codegen.Processor) error {
 	imps := tsimport.NewImports(processor.Config, filePath)
 
 	return file.Write(&file.TemplatedBasedFileWriter{
-		Config:            processor.Config,
-		AbsPathToTemplate: util.GetAbsolutePath("ts_templates/resolver_index.tmpl"),
-		TemplateName:      "resolver_index.tmpl",
-		PathToFile:        filePath,
-		TsImports:         imps,
-		FuncMap:           imps.FuncMap(),
+		Config:       processor.Config,
+		TemplateFS:   templates,
+		TemplatePath: "ts_templates/resolver_index.tmpl",
+		PathToFile:   filePath,
+		TsImports:    imps,
+		FuncMap:      imps.FuncMap(),
 	}, file.WriteOnce())
 }
 
@@ -2206,11 +2210,11 @@ func writeConnectionFile(processor *codegen.Processor, s *gqlSchema, conn *gqlCo
 			processor.Config.GetImportPackage(),
 			processor.Config,
 		},
-		AbsPathToTemplate: util.GetAbsolutePath("ts_templates/connection.tmpl"),
-		TemplateName:      "connection.tmpl",
+		TemplateFS:   templates,
+		TemplatePath: "ts_templates/connection.tmpl",
 		OtherTemplateFiles: []string{
-			util.GetAbsolutePath("ts_templates/render_args.tmpl"),
-			util.GetAbsolutePath("ts_templates/field.tmpl"),
+			"ts_templates/render_args.tmpl",
+			"ts_templates/field.tmpl",
 		},
 		PathToFile: conn.FilePath,
 		TsImports:  imps,
@@ -4185,13 +4189,13 @@ func getMutationData(processor *codegen.Processor, s *gqlSchema) *gqlRootData {
 func writeRootDataFile(processor *codegen.Processor, rootData *gqlRootData) error {
 	imps := tsimport.NewImports(processor.Config, rootData.FilePath)
 	return file.Write((&file.TemplatedBasedFileWriter{
-		Config:            processor.Config,
-		Data:              rootData,
-		AbsPathToTemplate: util.GetAbsolutePath("ts_templates/root.tmpl"),
-		TemplateName:      "root.tmpl",
-		PathToFile:        rootData.FilePath,
-		TsImports:         imps,
-		FuncMap:           imps.FuncMap(),
+		Config:       processor.Config,
+		Data:         rootData,
+		TemplateFS:   templates,
+		TemplatePath: "ts_templates/root.tmpl",
+		PathToFile:   rootData.FilePath,
+		TsImports:    imps,
+		FuncMap:      imps.FuncMap(),
 	}))
 }
 
@@ -4348,13 +4352,13 @@ func writeRootQueryFile(processor *codegen.Processor, rq *rootQuery) error {
 			processor.Config.GetImportPackage(),
 			processor.Config,
 		},
-		AbsPathToTemplate: util.GetAbsolutePath("ts_templates/root_query.tmpl"),
-		TemplateName:      "root_query.tmpl",
+		TemplateFS:   templates,
+		TemplatePath: "ts_templates/root_query.tmpl",
 		OtherTemplateFiles: []string{
-			util.GetAbsolutePath("ts_templates/field_config.tmpl"),
-			util.GetAbsolutePath("ts_templates/render_args.tmpl"),
-			util.GetAbsolutePath("ts_templates/field.tmpl"),
-			util.GetAbsolutePath("ts_templates/interfaces.tmpl"),
+			"ts_templates/field_config.tmpl",
+			"ts_templates/render_args.tmpl",
+			"ts_templates/field.tmpl",
+			"ts_templates/interfaces.tmpl",
 		},
 		PathToFile:   rq.FilePath,
 		TsImports:    imps,
@@ -4388,11 +4392,11 @@ func writeTSSchemaFile(processor *codegen.Processor, s *gqlSchema) error {
 			getMutationImportPath(),
 			s.allTypes,
 		},
-		AbsPathToTemplate: util.GetAbsolutePath("ts_templates/schema.tmpl"),
-		TemplateName:      "schema.tmpl",
-		PathToFile:        filePath,
-		TsImports:         imps,
-		FuncMap:           imps.FuncMap(),
+		TemplateFS:   templates,
+		TemplatePath: "ts_templates/schema.tmpl",
+		PathToFile:   filePath,
+		TsImports:    imps,
+		FuncMap:      imps.FuncMap(),
 	}))
 }
 
@@ -4412,12 +4416,12 @@ func writeTSIndexFile(processor *codegen.Processor, s *gqlSchema) error {
 			codepath.Package,
 			codepath.AuthPackage,
 		},
-		AbsPathToTemplate: util.GetAbsolutePath("ts_templates/index.tmpl"),
-		TemplateName:      "index.tmpl",
-		PathToFile:        filePath,
-		TsImports:         imps,
-		FuncMap:           imps.FuncMap(),
-		EditableCode:      true,
+		TemplateFS:   templates,
+		TemplatePath: "ts_templates/index.tmpl",
+		PathToFile:   filePath,
+		TsImports:    imps,
+		FuncMap:      imps.FuncMap(),
+		EditableCode: true,
 	}), file.WriteOnce())
 }
 
@@ -4547,9 +4551,9 @@ func writeSchemaFile(cfg *codegen.Config, fileToWrite string, hasMutations bool)
 				HasMutations: hasMutations,
 				SchemaPath:   getSchemaFilePath(cfg),
 			},
-			AbsPathToTemplate: util.GetAbsolutePath("generate_schema.tmpl"),
-			TemplateName:      "generate_schema.tmpl",
-			PathToFile:        fileToWrite,
+			TemplateFS:   templates,
+			TemplatePath: "generate_schema.tmpl",
+			PathToFile:   fileToWrite,
 		},
 		file.DisableLog(),
 		file.TempFile(),

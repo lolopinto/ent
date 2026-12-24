@@ -13,16 +13,17 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 
 - Fetch applications can use `buildFetchContext` and `createGraphQLFetchHandler` for GraphQL JSON requests. Bun now opens SQLite databases with `bun:sqlite` and matches Node’s foreign key enforcement and read and write counts. The SQLite test helper exposes the shared driver interface (#2070).
 - Scalar lists can declare `nullableContents: true` independently of column nullability in TypeScript and GraphQL (#2068).
+- Use `query.ExtensionEq` and `query.ExtensionNotEq` for explicit comparisons on PostgreSQL extension columns outside the search path (#2066).
 - Share PostgreSQL extension declarations between codegen and the runtime with `ent.config.ts`. Pass the imported config to `loadConfig` before opening a database connection or building queries (#2066).
-- PostgreSQL projects can mark database-wide revisions in `database_revisions.json`. Branches verify the owner's history and optional shared tables and columns before skipping those revisions in both directions (#2066).
+- PostgreSQL projects can declare `sharedRevisions` in `ent.config.ts`. Codegen records them in `schema.py` for standalone migrations. Branches verify the owner’s history and optional shared tables and columns before skipping those revisions in both directions (#2066).
 
 ### Changed
 
 - Creation privacy exposes a partial preview. Regenerated entities hydrate nested timestamps as `Date` values and reject missing required fields and nulls in required list elements on load. Backfill historical JSON or declare optional keys before running `tsent codegen --write-all` (#2068).
 - Environment settings override YAML runtime targets for generation and startup. PostgreSQL field conversions work with either driver, pg parsers are pool-local and unsupported native parser and query timeout settings now fail explicitly. `getSQLState` reads driver errors and transaction cleanup preserves the original failure (#2068).
-- **Breaking for PostgreSQL extensions** — move `GlobalSchema.dbExtensions` to `extensions` in `ent.config.ts` and remove `runtimeSchemas`. Set `installSchema` for generated types and operator classes. PostGIS and pgvector query helpers now require a configured or explicit schema, including for `public`. Upgrade runtime, companion packages and migration tools together. Regenerate with `tsent codegen --write-all` and review the diff. See the [upgrade guide](docs/docs/advanced-topics/configuration.md#upgrading-existing-postgresql-projects) (#2066).
+- **Breaking for PostgreSQL extensions** — move `GlobalSchema.dbExtensions` to `extensions` in `ent.config.ts` and remove `runtimeSchemas`. Set `installSchema` for generated types and operator classes. Existing equality and membership filters can stay unchanged when the same operators remain visible on `search_path`, as with extensions in `public` on the default path. PostGIS and pgvector query helpers now require a configured or explicit schema, including for `public`. Upgrade runtime, companion packages and migration tools together. Regenerate with `tsent codegen --write-all` and review the diff. See the [upgrade guide](docs/docs/advanced-topics/configuration.md#upgrading-existing-postgresql-projects) (#2066).
 - **Breaking for dev schemas** — provision shared extensions at database scope. Branch migrations validate installations and ignore `includePublic`. Branch downgrades retain revision files. Reserve `public` for database setup and disable dev schemas for squash, revision editing and offline migration ranges (#2066).
-- The Passport test session initializer now rejects production use. Simple now uses `userAuthJWT` as its only login and requires `JWT_SECRET` in production. Run RSVP and Todo migrations as a separate release step (#2064).
+- The Passport test session initializer now rejects production use (#2064).
 - Release `tsent` v0.3.12 and `auto_schema` 0.0.44 for format 2 PostgreSQL snapshots. Existing snapshots can refresh without an application migration (#2063).
 - PostgreSQL `schema.sql` now preserves installed versions unless explicitly pinned and uses the replay server's defaults and dependencies for unpinned installs. Pin the version when generating seed changes from an Ent-managed extension's tables (#2062).
 - Release `@snowtop/ent` 0.2.17 with custom-query privacy fixes, safer JSON member handling, redacted diagnostics and patched file discovery dependencies (#2061).
@@ -38,16 +39,18 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 
 - Generated entities preserve omitted fields and explicit nulls during create privacy checks and nested JSON reads. Nullable nested structs and lists can be saved again (#2068).
 - PostgreSQL actions preserve JSON and struct values on Bun SQL, including JSONB upserts. Cached lookups distinguish JSON documents and generated unique struct lookups honor field formatting. Connections honor explicit URL targets, dev schema isolation and session timeouts (#2067).
+
+- Prevent GraphQL upload streams from returning empty or truncated files when a read overlaps the final write (#2073).
+- Resolve generated dev-schema state within the application so nested backends use the same branch for runtime writes and edge IDs during codegen (#2066).
+- Preserve PostgreSQL extension equality for primary key reads, edits, deletes, unique lookups and conflict reloads, including composite unique constraints and indexes. Ordered loads keep matches when the stored and requested IDs differ in case. Restore SQLAlchemy `CITEXT` and `HSTORE` columns in branch downgrades (#2066).
 - Preserve Ent-managed extension provisioning in squashed PostgreSQL history. Reject partial or unknown canonical revision IDs before branch replay (#2066).
 - Compare extension types using PostgreSQL's type identity and modifiers, including alternate spellings and vector dimensions. Validate extension declarations for derived and extra edge fields before generating SQL (#2066).
 - Keep PostgreSQL migration history and unqualified DDL in the branch schema. Exclude Ent's registry from comparisons. Resolve structured extension types and index operator classes during online branch replay, including after a schema move (#2066).
 - Check extension prerequisites in the correct application directory before generating a branch schema. Preserve SQL output files when a branch export is rejected (#2066).
 - Preserve tenant connection settings on Node and Bun. Qualify PostGIS functions and pgvector casts and operators without changing the application's search path (#2066).
-- Simple treats malformed JWT payloads as anonymous requests instead of returning HTTP 500 (#2064).
-- Simple signs and verifies tokens with the key of the app handling the request, even when multiple apps run in the same process (#2064).
-- Preserve Simple’s edge IDs across repeated `npm run codegen` runs starting from an empty PostgreSQL database (#2064).
 - Preserve GraphQL test selections whose field names overlap with JavaScript object properties (#2064).
 - Update file discovery to use patched versions of `glob` and `minimatch`, and refresh the RSVP frontend and documentation dependencies to address security advisories (#2060).
+- Prevent GraphQL test requests from reaching another local service on macOS. Pass the matching `server` or URL the first time you use a plain Supertest client. Reusing a client with a conflicting Express app, server or URL now fails before dispatch. For session cleanup, load `@snowtop/ent-graphql-tests/dist/setup` in Jest or call `cleanupGraphQLTestAgent` explicitly (#2065).
 - Preserve Ent-managed PostgreSQL extensions and external seed baselines in `schema.sql`. Reject unverifiable dependencies and incompatible preinstalled extensions, and support the snapshot-format transition during incremental codegen. Keep CLI snapshot stdout replayable and return a nonzero status on failure (#2057).
 - update example CSV parsers, the RSVP frontend, and documentation dependencies to patched releases; preserve CSV uploads with quoted fields and empty records (#2048).
 - enforce custom-query privacy for rows and counts (#2049).

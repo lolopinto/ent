@@ -2,6 +2,11 @@ import { graphql } from "react-relay";
 
 const query = graphql`
   query eventPageQuery($slug: String!) {
+    viewer {
+      user {
+        id
+      }
+    }
     event(slug: $slug) {
       id
       name

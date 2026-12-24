@@ -4,19 +4,12 @@ This is a [Next.js](https://nextjs.org/) project bootstrapped with [`create-next
 
 It's currently hosted in [production](https://ent-rsvp-static-site.onrender.com/).
 
-To update `schema.graphql` anytime backend graphql changes, run:
+Run `npm run relay` after changing web operations or regenerating the backend
+[GraphQL schema](../backend/src/graphql/generated/schema.gql). Relay reads that
+file directly, so the server can stay offline.
 
-```shell
-npm run update-graphql
-```
-
-This depends on [get-graphql-schema](https://github.com/prisma-labs/get-graphql-schema) which you need to have installed via
-
-```shell
-npm install -g get-graphql-schema
-```
-
-Run `npm run relay` to generate [Relay](https://relay.dev/) artifacts when things change.
+Run `npm test` with Node 24 to check that Relay artifacts are current, type-check
+the web forms against their generated inputs, and run the web tests.
 
 Run `npm run dev` to start the React app.
 

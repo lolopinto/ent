@@ -53,6 +53,7 @@ import { memoizeNoArgs } from "../core/memoize";
 import { log } from "../core/logger";
 import { Trigger } from "./action";
 import * as clause from "../core/clause";
+import { keyEq } from "../core/loaders/object_loader";
 import { isPromise } from "util/types";
 import { RawQueryOperation } from "./operations";
 
@@ -549,6 +550,7 @@ export class Orchestrator<
   private buildMainOp(
     conditionalBuilder?: Builder<TEnt, TViewer>,
   ): DataOperation<TEnt, TViewer> {
+    const loaderOptions = this.options.loaderOptions.loaderFactory.options;
     // this assumes we have validated fields
     switch (this.actualOperation) {
       case WriteOperation.Delete:
@@ -557,6 +559,10 @@ export class Orchestrator<
           this.options.builder,
           {
             tableName: this.options.tableName,
+          },
+          {
+            key: this.options.key,
+            fieldExtensions: loaderOptions?.fieldExtensions,
           },
         );
       default:
@@ -580,7 +586,11 @@ export class Orchestrator<
           fieldsToResolve: this.fieldsToResolve,
           key: this.options.key,
           loadEntOptions: this.options.loaderOptions,
-          whereClause: clause.Eq(this.options.key, this.existingEnt?.id),
+          whereClause: keyEq(
+            loaderOptions,
+            this.options.key,
+            this.existingEnt?.id,
+          ),
           expressions: this.options.expressions,
           onConflict: this.onConflict,
           builder: this.options.builder,

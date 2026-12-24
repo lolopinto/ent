@@ -225,10 +225,11 @@ func (p *Processor) formatWithBiome() error {
 		}
 	}
 
-	configPath, err := p.Config.GetBiomeConfigPath()
+	configPath, cleanup, err := p.Config.biomeConfigPath()
 	if err != nil {
 		return err
 	}
+	defer cleanup()
 	args := []string{"format", "--config-path", configPath, "--write"}
 	hasTargets := false
 

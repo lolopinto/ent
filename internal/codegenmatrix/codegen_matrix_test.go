@@ -566,7 +566,8 @@ func runCodegenFixture(t *testing.T, repo, appRoot string, fixture fixture) {
 	if fixtureHasSurface(fixture, "runtime_tests") {
 		cmd := exec.Command(filepath.Join(repo, "ts", "node_modules", ".bin", "jest"), "--runInBand")
 		cmd.Dir = appRoot
-		cmd.Env = append(os.Environ(), "ENT_CODEGEN_MATRIX_ENT_SRC="+filepath.Join(repo, "ts", "src"))
+		// Jest runs in Node even when the generated app was also run in Bun.
+		cmd.Env = append(os.Environ(), "ENT_CODEGEN_MATRIX_ENT_SRC="+filepath.Join(repo, "ts", "src"), "ENT_RUNTIME=node", "ENT_POSTGRES_DRIVER=pg")
 		out, err := cmd.CombinedOutput()
 		require.NoError(t, err, "generated builder runtime tests failed:\n%s", string(out))
 		t.Logf("generated builder runtime tests:\n%s", string(out))
