@@ -26,6 +26,15 @@ describe("semantic notes search integration", () => {
       }
       expect(rows[0].search_path).toBe(expected.join(","));
     }
+    // Verify the selected test database before issuing any writes.
+    const { config } = DB.getInstance().db;
+    expect(config.host).toBe("localhost");
+    expect(config.port).toBe(Number(process.env.POSTGRES_PORT || 54330));
+    expect(config.database).toBe(process.env.POSTGRES_TEST_DB);
+    const target = await DB.getInstance().getPool().query(
+      "SELECT current_database() AS name",
+    );
+    expect(target.rows[0].name).toBe(process.env.POSTGRES_TEST_DB);
     expect(DB.getInstance().db.postgresDriver).toBe(
       process.env.ENT_POSTGRES_DRIVER ?? "pg",
     );
