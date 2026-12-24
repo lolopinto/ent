@@ -14,6 +14,7 @@ import {
   PrivacyPolicy,
 } from "@snowtop/ent";
 import {
+  cleanupBunGraphQLTestAgent as cleanupGraphQLTestAgent,
   expectQueryFromRoot,
   expectMutation,
 } from "@snowtop/ent-graphql-tests";
@@ -436,18 +437,20 @@ describe("session based", () => {
       ["user.id", "1"],
     );
 
-    // resend with authed server
-    // user is still logged in
-    await expectQueryFromRoot(
-      {
-        root: "viewer",
-        schema,
-        args: {},
-        test: st,
-      },
-      ["user.id", "1"],
-      ["user.emailAddress", "dany@targaryen.com"],
-    );
+    try {
+      await expectQueryFromRoot(
+        {
+          root: "viewer",
+          schema,
+          args: {},
+          test: st,
+        },
+        ["user.id", "1"],
+        ["user.emailAddress", "dany@targaryen.com"],
+      );
+    } finally {
+      await cleanupGraphQLTestAgent(st);
+    }
 
     // user logged out if not attached to server
     await expectQueryFromRoot(

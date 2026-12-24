@@ -1,80 +1,58 @@
+/**
+ * @generated SignedSource<<27d2bf75888db326705f288c0f2c66b2>>
+ * @lightSyntaxTransform
+ */
+
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
 
-import { ConcreteRequest } from "relay-runtime";
+import type { ConcreteRequest } from 'relay-runtime';
 export type EventActivityCreateInput = {
-    addressId?: string | null;
-    name: string;
-    eventID: string;
-    startTime: unknown;
-    endTime?: unknown | null;
-    location: string;
-    description?: string | null;
-    inviteAllGuests?: boolean | null;
-    address?: AddressEventActivityCreateInput | null;
+  address?: AddressEventActivityCreateInput | null | undefined;
+  addressId?: string | null | undefined;
+  description?: string | null | undefined;
+  endTime?: any | null | undefined;
+  eventId: string;
+  inviteAllGuests?: boolean | null | undefined;
+  location: string;
+  name: string;
+  startTime: any;
 };
 export type AddressEventActivityCreateInput = {
-    street: string;
-    city: string;
-    state: string;
-    zipCode: string;
-    apartment?: string | null;
+  apartment?: string | null | undefined;
+  city: string;
+  state: string;
+  street: string;
+  zipCode: string;
 };
-export type eventActivityCreateMutationVariables = {
-    input: EventActivityCreateInput;
+export type eventActivityCreateMutation$variables = {
+  input: EventActivityCreateInput;
 };
-export type eventActivityCreateMutationResponse = {
-    readonly eventActivityCreate: {
-        readonly eventActivity: {
-            readonly id: string;
-            readonly name: string;
-            readonly startTime: unknown;
-            readonly endTime: unknown | null;
-            readonly location: string;
-            readonly inviteAllGuests: boolean;
-            readonly address: {
-                readonly id: string;
-                readonly street: string;
-                readonly city: string;
-                readonly state: string;
-                readonly zipCode: string;
-                readonly apartment: string | null;
-            } | null;
-        };
+export type eventActivityCreateMutation$data = {
+  readonly eventActivityCreate: {
+    readonly eventActivity: {
+      readonly address: {
+        readonly apartment: string | null | undefined;
+        readonly city: string;
+        readonly id: string;
+        readonly state: string;
+        readonly street: string;
+        readonly zipCode: string;
+      } | null | undefined;
+      readonly endTime: any | null | undefined;
+      readonly id: string;
+      readonly inviteAllGuests: boolean;
+      readonly location: string;
+      readonly name: string;
+      readonly startTime: any;
     };
+  };
 };
 export type eventActivityCreateMutation = {
-    readonly response: eventActivityCreateMutationResponse;
-    readonly variables: eventActivityCreateMutationVariables;
+  response: eventActivityCreateMutation$data;
+  variables: eventActivityCreateMutation$variables;
 };
-
-
-
-/*
-mutation eventActivityCreateMutation(
-  $input: EventActivityCreateInput!
-) {
-  eventActivityCreate(input: $input) {
-    eventActivity {
-      id
-      name
-      startTime
-      endTime
-      location
-      inviteAllGuests
-      address {
-        id
-        street
-        city
-        state
-        zipCode
-        apartment
-      }
-    }
-  }
-}
-*/
 
 const node: ConcreteRequest = (function(){
 var v0 = [
@@ -114,7 +92,7 @@ v2 = [
         "name": "eventActivity",
         "plural": false,
         "selections": [
-          (v1/*: any*/),
+          (v1/*:: as any*/),
           {
             "alias": null,
             "args": null,
@@ -158,7 +136,7 @@ v2 = [
             "name": "address",
             "plural": false,
             "selections": [
-              (v1/*: any*/),
+              (v1/*:: as any*/),
               {
                 "alias": null,
                 "args": null,
@@ -206,20 +184,20 @@ v2 = [
 ];
 return {
   "fragment": {
-    "argumentDefinitions": (v0/*: any*/),
+    "argumentDefinitions": (v0/*:: as any*/),
     "kind": "Fragment",
     "metadata": null,
     "name": "eventActivityCreateMutation",
-    "selections": (v2/*: any*/),
+    "selections": (v2/*:: as any*/),
     "type": "Mutation",
     "abstractKey": null
   },
   "kind": "Request",
   "operation": {
-    "argumentDefinitions": (v0/*: any*/),
+    "argumentDefinitions": (v0/*:: as any*/),
     "kind": "Operation",
     "name": "eventActivityCreateMutation",
-    "selections": (v2/*: any*/)
+    "selections": (v2/*:: as any*/)
   },
   "params": {
     "cacheID": "7202c2e69fc109a244e8aa10b3bb9b0c",
@@ -231,5 +209,7 @@ return {
   }
 };
 })();
-(node as any).hash = 'b5e597c6f2ed3464426ddcbaefd8e233';
+
+(node as any).hash = "b5e597c6f2ed3464426ddcbaefd8e233";
+
 export default node;

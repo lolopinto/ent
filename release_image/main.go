@@ -16,6 +16,7 @@ import (
 	"github.com/lolopinto/ent/internal/file"
 	"github.com/lolopinto/ent/internal/syncerr"
 	"github.com/lolopinto/ent/internal/util"
+	"golang.org/x/mod/semver"
 )
 
 // current node gets latest tag...
@@ -86,27 +87,39 @@ func loadReleaseVersions() (releaseVersions, error) {
 	}, nil
 }
 
-func do(version int, versions releaseVersions, push, refreshRuntimes bool) error {
-	var wg sync.WaitGroup
-	wg.Add(len(SUFFIXES))
-	var serr syncerr.Error
-
-	for j := range SUFFIXES {
-		go func(j int) {
-			suffix := SUFFIXES[j]
-			err := run(dockerfileData{
-				NodeVersion:       version,
-				DockerTag:         versions.DockerTag,
-				Suffix:            suffix,
-				TsentVersion:      versions.TsentVersion,
-				AutoSchemaVersion: versions.AutoSchemaVersion,
-			}, push, refreshRuntimes, &wg)
-			serr.Append(err)
-		}(j)
+func release(versions releaseVersions, build func(dockerfileData) error) error {
+	image := func(node int, suffix string) dockerfileData {
+		return dockerfileData{
+			NodeVersion:       node,
+			DockerTag:         versions.DockerTag,
+			Suffix:            suffix,
+			TsentVersion:      versions.TsentVersion,
+			AutoSchemaVersion: versions.AutoSchemaVersion,
+		}
 	}
-	wg.Wait()
-
-	return serr.Err()
+	// Older CLI pins still need the source tree in the Node images. Keep
+	// runtime-only releases possible until the first embedded CLI is pinned.
+	if semver.Compare(versions.TsentVersion, "v0.3.12") > 0 {
+		// BuildKit stops at tools, before Node. Check the CLI's embedded
+		// files once before pushing any runtime tags.
+		if err := build(image(CURRENT_NODE_VERSION, "tools")); err != nil {
+			return fmt.Errorf("building tools: %w", err)
+		}
+	}
+	for _, version := range NODE_VERSIONS {
+		var wg sync.WaitGroup
+		var serr syncerr.Error
+		for _, suffix := range SUFFIXES {
+			wg.Go(func() {
+				serr.Append(build(image(version, suffix)))
+			})
+		}
+		wg.Wait()
+		if err := serr.Err(); err != nil {
+			return fmt.Errorf("building Node %d images: %w", version, err)
+		}
+	}
+	return nil
 }
 
 func main() {
@@ -119,12 +132,10 @@ func main() {
 		log.Fatal(err)
 	}
 
-	// do node versions sequentially
-	for i := range NODE_VERSIONS {
-		v := NODE_VERSIONS[i]
-		if err := do(v, versions, *push, *refreshRuntimes); err != nil {
-			log.Fatal(fmt.Sprintf(`error creating version %d`, v), err)
-		}
+	if err := release(versions, func(d dockerfileData) error {
+		return run(d, *push, *refreshRuntimes)
+	}); err != nil {
+		log.Fatal(err)
 	}
 }
 
@@ -149,11 +160,11 @@ func createDockerfile(path string, d dockerfileData) error {
 		return err
 	}
 	return file.Write((&file.TemplatedBasedFileWriter{
-		Config:            cfg,
-		Data:              &d,
-		AbsPathToTemplate: util.GetAbsolutePath("../ts/Dockerfile.tmpl"),
-		TemplateName:      "Dockerfile.tmpl",
-		PathToFile:        path,
+		Config:       cfg,
+		Data:         &d,
+		TemplateFS:   os.DirFS(util.GetAbsolutePath("../ts")),
+		TemplatePath: "Dockerfile.tmpl",
+		PathToFile:   path,
 	}))
 }
 
@@ -182,6 +193,9 @@ func prepareBuildContext(dir string, d dockerfileData) error {
 }
 
 func getTags(d dockerfileData) []string {
+	if d.Suffix == "tools" {
+		return []string{fmt.Sprintf("%s:%s-tools", REPO, d.DockerTag)}
+	}
 	ret := []string{
 		fmt.Sprintf("%s:%s-nodejs-%d-%s", REPO, d.DockerTag, d.NodeVersion, d.Suffix),
 	}
@@ -194,6 +208,9 @@ func getTags(d dockerfileData) []string {
 
 func getCommandArgs(d dockerfileData, builder string, refreshRuntimes bool) []string {
 	cacheTag := fmt.Sprintf("%s:cache-nodejs%d", REPO, d.NodeVersion)
+	if d.Suffix == "tools" {
+		cacheTag = REPO + ":cache-tools"
+	}
 	tags := getTags(d)
 	ret := []string{
 		"buildx",
@@ -210,7 +227,9 @@ func getCommandArgs(d dockerfileData, builder string, refreshRuntimes bool) []st
 		"--push",
 	}
 
-	if refreshRuntimes {
+	if d.Suffix == "tools" {
+		ret = append(ret, "--target", "tools")
+	} else if refreshRuntimes {
 		ret = append(ret, "--no-cache-filter", "final-image")
 	}
 
@@ -223,24 +242,11 @@ func getCommandArgs(d dockerfileData, builder string, refreshRuntimes bool) []st
 	return ret
 }
 
-func run(d dockerfileData, push, refreshRuntimes bool, wg *sync.WaitGroup) error {
-	defer wg.Done()
-	dir := fmt.Sprintf("node_%d_%s", d.NodeVersion, d.Suffix)
-	info, err := os.Stat(dir)
-	if err == nil {
-		if !info.IsDir() {
-			return fmt.Errorf("path %s exists and is not a directory: %w", dir, err)
-		}
-	} else if os.IsNotExist(err) {
-		// only create if directory doesn't exist
-		err := os.Mkdir(dir, os.ModePerm)
-		if err != nil {
-			return fmt.Errorf("error creating directory: %w", err)
-		}
-	} else {
-		return fmt.Errorf("unexpected error: %w", err)
+func run(d dockerfileData, push, refreshRuntimes bool) error {
+	dir, err := os.MkdirTemp("", "ent-"+d.Suffix+"-*")
+	if err != nil {
+		return err
 	}
-
 	defer os.RemoveAll(dir)
 	dockerfile := path.Join(dir, "Dockerfile")
 
@@ -287,7 +293,7 @@ func run(d dockerfileData, push, refreshRuntimes bool, wg *sync.WaitGroup) error
 	cmd.Stderr = os.Stderr
 	err = cmd.Run()
 	if err != nil {
-		return fmt.Errorf("error building docker image %d-%s: %w", d.NodeVersion, d.Suffix, err)
+		return fmt.Errorf("error building %s: %w", getTags(d)[0], err)
 	}
 
 	return nil

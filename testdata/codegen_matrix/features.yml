@@ -235,6 +235,7 @@ fixtures:
       points at Postgres and skips locally when no Postgres DSN is configured.
     surfaces:
       - parse_ts_schema
+      - runtime_tests
       - postgres_db_codegen
       - postgres_runtime
       - bun_runtime
@@ -257,6 +258,8 @@ fixtures:
       - schema.nodes
       - node.table_name
       - node.actions
+      - field.db_extension_type
+      - field.postgres_type
       - field.uuid
       - field.string
       - field.int
@@ -308,6 +311,13 @@ features:
     owns: [input.Schema.GlobalSchema]
     mode: explicit
     rationale: Global schema changes generated edge tables and global fields.
+  - id: schema.shared_revisions
+    owns: [input.Schema.SharedRevisions, input.SharedRevisions.IDs, input.SharedRevisions.OwnerSchema, input.SharedRevisions.Requires]
+    mode: existing_test
+    rationale: Standalone replay needs historical shared revisions and an independently upgraded database owner.
+    test_refs:
+      - internal/db/db_schema_test.go:TestSharedRevisionsTemplateData
+      - python/auto_schema/tests/dev_schema_test.py:test_standalone_shared_revisions
   - id: runtime.bun
     owns: []
     mode: explicit
@@ -512,13 +522,15 @@ features:
     mode: representative
     rationale: Text-backed binary storage has distinct type mapping.
   - id: field.postgres_type
+    dialect_coverage: [postgres]
     owns: [input.FieldType.PostgresType]
-    mode: skipped
-    skip_reason: Postgres custom column types need a focused TS schema helper or JSON-schema fixture; the current Postgres smoke covers index rendering first.
+    mode: representative
+    rationale: A unique citext field exercises loader generation with a custom PostgreSQL type.
   - id: field.db_extension_type
+    dialect_coverage: [postgres]
     owns: [input.FieldType.DBExtension]
-    mode: skipped
-    skip_reason: Extension-backed concrete fields need postgis/pgvector package fixtures.
+    mode: representative
+    rationale: The generated loader carries the declared extension for the column's storage key.
   - id: field.import_type
     owns: [input.FieldType.ImportType]
     mode: skipped

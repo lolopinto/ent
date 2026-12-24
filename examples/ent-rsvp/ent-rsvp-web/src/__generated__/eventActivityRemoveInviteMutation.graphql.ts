@@ -1,40 +1,31 @@
+/**
+ * @generated SignedSource<<5c3606a812cc6d14ee1ac71dbcdfbdef>>
+ * @lightSyntaxTransform
+ */
+
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
 
-import { ConcreteRequest } from "relay-runtime";
+import type { ConcreteRequest } from 'relay-runtime';
 export type EventActivityRemoveInviteInput = {
-    id: string;
-    inviteID: string;
+  id: string;
+  inviteId: string;
 };
-export type eventActivityRemoveInviteMutationVariables = {
-    input: EventActivityRemoveInviteInput;
+export type eventActivityRemoveInviteMutation$variables = {
+  input: EventActivityRemoveInviteInput;
 };
-export type eventActivityRemoveInviteMutationResponse = {
-    readonly eventActivityRemoveInvite: {
-        readonly eventActivity: {
-            readonly id: string;
-        };
+export type eventActivityRemoveInviteMutation$data = {
+  readonly eventActivityRemoveInvite: {
+    readonly eventActivity: {
+      readonly id: string;
     };
+  };
 };
 export type eventActivityRemoveInviteMutation = {
-    readonly response: eventActivityRemoveInviteMutationResponse;
-    readonly variables: eventActivityRemoveInviteMutationVariables;
+  response: eventActivityRemoveInviteMutation$data;
+  variables: eventActivityRemoveInviteMutation$variables;
 };
-
-
-
-/*
-mutation eventActivityRemoveInviteMutation(
-  $input: EventActivityRemoveInviteInput!
-) {
-  eventActivityRemoveInvite(input: $input) {
-    eventActivity {
-      id
-    }
-  }
-}
-*/
 
 const node: ConcreteRequest = (function(){
 var v0 = [
@@ -83,20 +74,20 @@ v1 = [
 ];
 return {
   "fragment": {
-    "argumentDefinitions": (v0/*: any*/),
+    "argumentDefinitions": (v0/*:: as any*/),
     "kind": "Fragment",
     "metadata": null,
     "name": "eventActivityRemoveInviteMutation",
-    "selections": (v1/*: any*/),
+    "selections": (v1/*:: as any*/),
     "type": "Mutation",
     "abstractKey": null
   },
   "kind": "Request",
   "operation": {
-    "argumentDefinitions": (v0/*: any*/),
+    "argumentDefinitions": (v0/*:: as any*/),
     "kind": "Operation",
     "name": "eventActivityRemoveInviteMutation",
-    "selections": (v1/*: any*/)
+    "selections": (v1/*:: as any*/)
   },
   "params": {
     "cacheID": "22a1cf81ab501d7c1586be855983b000",
@@ -108,5 +99,7 @@ return {
   }
 };
 })();
-(node as any).hash = 'c739ee6c74b4c6dc62ca861e038060d6';
+
+(node as any).hash = "c739ee6c74b4c6dc62ca861e038060d6";
+
 export default node;

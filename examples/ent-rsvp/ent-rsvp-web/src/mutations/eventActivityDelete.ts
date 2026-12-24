@@ -7,23 +7,23 @@ import {
 } from "relay-runtime";
 import {
   EventActivityDeleteInput,
-  eventActivityDeleteMutationResponse,
+  eventActivityDeleteMutation$data,
 } from "../__generated__/eventActivityDeleteMutation.graphql";
 
 const mutation = graphql`
   mutation eventActivityDeleteMutation($input: EventActivityDeleteInput!) {
     eventActivityDelete(input: $input) {
-      deletedEventActivityID
+      deletedEventActivityId
     }
   }
 `;
 
 export default function commit(
   environment: Environment,
-  eventID: string,
+  eventId: string,
   input: EventActivityDeleteInput,
   callback?: (
-    r: eventActivityDeleteMutationResponse,
+    r: eventActivityDeleteMutation$data,
     errs: ReadonlyArray<PayloadError> | null | undefined,
   ) => void,
 ) {
@@ -34,14 +34,14 @@ export default function commit(
       // and https://github.com/relayjs/relay-examples/blob/master/todo/js/mutations/RemoveTodoMutation.js#L64
 
       const payload = store.getRootField("eventActivityDelete");
-      const deletedID = payload.getValue("deletedEventActivityID");
+      const deletedID = payload.getValue("deletedEventActivityId");
       if (typeof deletedID !== "string") {
         throw new Error(
-          `Expected eventActivityDelete.deletedEventActivityID to be string, but got: ${typeof deletedID}`,
+          `Expected eventActivityDelete.deletedEventActivityId to be string, but got: ${typeof deletedID}`,
         );
       }
 
-      const objProxy = store.get(eventID);
+      const objProxy = store.get(eventId);
       const conn = ConnectionHandler.getConnection(
         objProxy,
         "Event_eventActivities",
@@ -53,7 +53,7 @@ export default function commit(
     },
 
     variables: { input },
-    onCompleted: (response: eventActivityDeleteMutationResponse, errors) => {
+    onCompleted: (response: eventActivityDeleteMutation$data, errors) => {
       if (callback) {
         Promise.resolve(callback(response, errors));
       }

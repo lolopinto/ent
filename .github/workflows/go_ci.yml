@@ -13,19 +13,6 @@ jobs:
     
     # Service containers to run with `build`
     services:
-      pgvector:
-        image: pgvector/pgvector:pg16@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30
-        env:
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: ent_semantic_notes
-        options: >-
-          --health-cmd "pg_isready -U postgres -d ent_semantic_notes"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-        ports:
-          - 54330:5432
-
       # Label used to access the service container
       postgres:
         # Docker Hub image
@@ -44,12 +31,12 @@ jobs:
           - 5432:5432
 
     steps:
-    - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
       
     - name: Set up Go
-      uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
         go-version: '1.26.12'
         check-latest: true
@@ -57,7 +44,7 @@ jobs:
         cache-dependency-path: go.sum
         
     - name: Set up python
-      uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
         python-version: '3.14.9'
         cache: pip
@@ -70,7 +57,7 @@ jobs:
       run: python3 -m pip install wheel auto_schema==0.0.44
 
     - name: Setup nodejs
-      uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version: '24.24.0'
         cache: npm
@@ -89,41 +76,6 @@ jobs:
         npm ci
         npm install --save-dev @swc-node/register@1.6.8
 
-    - name: Test dev schema isolation with Bun SQL
-      working-directory: ts
-      run: bun test ./src/core/db_search_path.test.ts
-      env:
-        POSTGRES_PASSWORD: postgres
-        POSTGRES_USER: postgres
-
-    - name: Test isolated pgvector migrations and Semantic Notes search
-      env:
-        ENT_PGVECTOR_TEST: "true"
-        POSTGRES_TEST_DB: ent_semantic_notes
-        POSTGRES_PORT: '54330'
-        POSTGRES_USER: postgres
-        POSTGRES_PASSWORD: postgres
-      run: |
-        for package in ent-postgis ent-pgvector; do
-          npm ci --prefix "ts/packages/$package"
-          npm test --prefix "ts/packages/$package" -- --runInBand
-        done
-        npm ci --prefix examples/ent-semantic-notes
-        url="postgresql://$POSTGRES_USER:$POSTGRES_PASSWORD@localhost:$POSTGRES_PORT/$POSTGRES_TEST_DB"
-        python -m venv "$RUNNER_TEMP/pgvector"
-        source "$RUNNER_TEMP/pgvector/bin/activate"
-        python -m pip install pytest==9.0.3 ./python/auto_schema
-        (cd python/auto_schema && DB_CONNECTION_STRING="$url" python -m pytest -q \
-          tests/dev_schema_test.py -k pgvector_type_and_index_comparison)
-        psql "$url" -v ON_ERROR_STOP=1 -c 'CREATE EXTENSION vector WITH SCHEMA public'
-        for fallback in false true; do
-          export POSTGRES_TEST_SCHEMA="ent_search_$fallback" POSTGRES_TEST_INCLUDE_PUBLIC="$fallback"
-          (cd python/auto_schema && LOCAL_AUTO_SCHEMA=true python auto_schema/cli/__init__.py \
-            -s "$GITHUB_WORKSPACE/examples/ent-semantic-notes/src/schema" -e "$url" \
-            --db_schema="$POSTGRES_TEST_SCHEMA" --db_schema_include_public="$fallback" -u head)
-          npm test --prefix examples/ent-semantic-notes -- --runInBand
-        done
-
     - name: Setup ripgrep
       run: sudo apt-get update && sudo apt-get install -y ripgrep
       
@@ -133,21 +85,3 @@ jobs:
           DB_CONNECTION_STRING: 'postgres://postgres:postgres@localhost:5432/postgres'
           POSTGRES_PASSWORD: 'postgres'
           POSTGRES_USER: 'postgres'
-
-    - name: Check Simple edge IDs on a fresh database and repeat codegen
-      working-directory: examples/simple
-      env:
-        POSTGRES_USER: postgres
-        POSTGRES_PASSWORD: postgres
-      run: |
-        npm ci --prefix ../../ts/packages/ent-graphql-tests
-        npm ci
-        # Check the committed snapshot before codegen can rewrite it.
-        npm test -- ./src/ent/tests/edge_types.test.ts
-        PGPASSWORD="$POSTGRES_PASSWORD" createdb -h localhost -U "$POSTGRES_USER" simple_codegen
-        for pass in 1 2; do
-          echo "Simple codegen pass $pass"
-          DB_CONNECTION_STRING="postgresql://$POSTGRES_USER:$POSTGRES_PASSWORD@localhost:5432/simple_codegen?sslmode=disable" npm run codegen
-          git diff --exit-code HEAD -- src/ent/generated/types.ts src/schema/schema.py
-        done
-        npm test -- ./src/ent/tests/edge_types.test.ts

@@ -10,7 +10,7 @@ from alembic.util.langhelpers import Dispatcher
 from uuid import UUID
 from functools import wraps
 
-from .database_revisions import squash_extensions
+from .shared_revisions import squash_extensions
 from .diff import Diff
 from .clause_text import get_clause_text
 from .clearable_string_io import ClearableStringIO
@@ -88,7 +88,9 @@ class Runner(object):
             connection=self.connection,
             opts=Runner.get_opts(),
         )
-        self.cmd = command.Command(self.connection, self.schema_path)
+        self.cmd = command.Command(
+            self.connection, self.schema_path, has_shared_revisions="shared_revisions" in metadata.info,
+        )
         
     @classmethod   
     def get_opts(cls, *, snapshot=False):
@@ -574,8 +576,8 @@ class Runner(object):
     def _check_squash(self):
         if self.cmd.branch:
             raise ValueError("squash requires database scope. Disable dev schemas first")
-        if self.cmd.database_revisions_path.exists():
-            raise ValueError("squash requires a reviewed replacement for database_revisions.json")
+        if self.cmd.has_shared_revisions:
+            raise ValueError("squash requires a reviewed replacement history for sharedRevisions")
 
     def squash(self, squash, message=None, database=''):
         if squash == 'all':

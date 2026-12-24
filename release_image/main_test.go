@@ -1,13 +1,115 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 )
+
+func plannedImages(t *testing.T, versions releaseVersions) []dockerfileData {
+	t.Helper()
+	var mu sync.Mutex
+	var images []dockerfileData
+	if err := release(versions, func(d dockerfileData) error {
+		mu.Lock()
+		defer mu.Unlock()
+		images = append(images, d)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return images
+}
+
+func TestReleaseBuildsOneToolsImageOutsideNodeMatrix(t *testing.T) {
+	versions := releaseVersions{DockerTag: "v1.2.3", TsentVersion: "v0.4.0", AutoSchemaVersion: "0.0.44"}
+	images := plannedImages(t, versions)
+	if len(images) != 1+len(NODE_VERSIONS)*len(SUFFIXES) || images[0].Suffix != "tools" {
+		t.Fatalf("expected tools first and the full Node matrix, got %+v", images)
+	}
+	tools := images[0]
+	if got := getTags(tools); !slices.Equal(got, []string{REPO + ":v1.2.3-tools"}) {
+		t.Fatalf("unexpected tools tags: %v", got)
+	}
+	args := getCommandArgs(tools, "builder", true)
+	command := strings.Join(args, " ")
+	for _, want := range []string{"--target tools", "--platform linux/amd64,linux/arm64", "--sbom=true",
+		"--tag " + REPO + ":v1.2.3-tools", "--push", "ref=" + REPO + ":cache-tools"} {
+		if !strings.Contains(command, want) {
+			t.Errorf("missing %q in %v", want, args)
+		}
+	}
+	if slices.Contains(args, "--no-cache-filter") || strings.Contains(command, "nodejs") {
+		t.Fatalf("tools should not use Node cache options: %v", args)
+	}
+	for _, image := range images[1:] {
+		if image.Suffix == "tools" || slices.Contains(getCommandArgs(image, "builder", false), "--target") {
+			t.Errorf("expected default runtime target: %+v", image)
+		}
+	}
+}
+
+func TestToolsStage(t *testing.T) {
+	versions := releaseVersions{DockerTag: "v1.2.3", TsentVersion: "v0.4.0", AutoSchemaVersion: "0.0.44"}
+	tools := plannedImages(t, versions)[0]
+	dir := t.TempDir()
+	if err := prepareBuildContext(dir, tools); err != nil {
+		t.Fatal(err)
+	}
+	rendered := readTestFile(t, filepath.Join(dir, "Dockerfile"))
+	if !strings.Contains(rendered, "ARG GOLANG_VERSION="+versions.TsentVersion) ||
+		!strings.Contains(rendered, "ARG AUTO_SCHEMA_VERSION="+versions.AutoSchemaVersion) {
+		t.Fatal("tools must use the same pinned CLI and Python package as the runtime images")
+	}
+	stage := func(dockerfile string) string {
+		_, rest, ok := strings.Cut(dockerfile, "FROM scratch AS tools\n")
+		if !ok {
+			t.Fatal("missing scratch tools stage")
+		}
+		body, _, ok := strings.Cut(rest, "\nFROM ")
+		if !ok {
+			t.Fatal("tools must not replace the default runtime stage")
+		}
+		return body
+	}
+	body := stage(rendered)
+	if body != stage(readTestFile(t, "../ts/Dockerfile")) ||
+		strings.Count(body, "COPY ") != 2 ||
+		!strings.Contains(body, "COPY --from=tools-cli /root/go/bin/tsent /root/go/bin/tsent") ||
+		!strings.Contains(body, "COPY --from=python-image /opt/venv /opt/venv") {
+		t.Fatalf("unexpected tools stage:\n%s", body)
+	}
+}
+
+func TestLegacyCLIPinsCanStillReleaseNodeImages(t *testing.T) {
+	images := plannedImages(t, releaseVersions{TsentVersion: "v0.3.12"})
+	if len(images) != len(NODE_VERSIONS)*len(SUFFIXES) {
+		t.Fatalf("got %d images for the legacy CLI", len(images))
+	}
+	for _, d := range images {
+		if d.Suffix == "tools" {
+			t.Fatal("legacy CLI requires on-disk templates")
+		}
+	}
+}
+
+func TestToolsFailureStopsReleaseBeforeRuntimeTags(t *testing.T) {
+	want := errors.New("CLI requires the module cache")
+	err := release(releaseVersions{TsentVersion: "v0.4.0"}, func(d dockerfileData) error {
+		if d.Suffix != "tools" {
+			t.Errorf("unexpected runtime build after tools failed: %s", d.Suffix)
+		}
+		return want
+	})
+	if !errors.Is(err, want) {
+		t.Fatalf("expected tools failure, got %v", err)
+	}
+}
 
 func TestDockerfileEnablesSQLiteForBothArchitectures(t *testing.T) {
 	for _, suffix := range SUFFIXES {

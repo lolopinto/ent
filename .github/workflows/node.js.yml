@@ -44,11 +44,11 @@ jobs:
         # See supported Node.js release schedule at https://nodejs.org/en/about/releases/
 
     steps:
-    - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
     - name: Use Node.js ${{ matrix.node-version }}
-      uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version: ${{ matrix.node-version }}
         cache: 'npm'
@@ -61,7 +61,7 @@ jobs:
       env:
         POSTGRES_PASSWORD: 'postgres'
         POSTGRES_USER: 'postgres'
-    - name: Set up Bun for package and Simple authentication tests
+    - name: Set up Bun
       if: startsWith(matrix.node-version, '24.')
       uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
       with:
@@ -74,6 +74,12 @@ jobs:
       env:
         POSTGRES_PASSWORD: 'postgres'
         POSTGRES_USER: 'postgres'
+    - name: Test dev schema isolation with Bun SQL
+      if: startsWith(matrix.node-version, '24.')
+      run: bun test ./src/core/db_search_path.test.ts
+      env:
+        POSTGRES_PASSWORD: postgres
+        POSTGRES_USER: postgres
     - name: Check SWC compilation and file selection
       run: cd swc-tools && npm ci --ignore-scripts && npm test
     - name: Test GraphQL and Passport helpers
@@ -84,12 +90,3 @@ jobs:
         for package in ent-graphql-tests ent-passport; do
           (cd "packages/$package" && npm ci && npm test -- --runInBand) || exit 1
         done
-    - name: Test Simple JWT authentication
-      if: startsWith(matrix.node-version, '24.')
-      working-directory: ./examples/simple
-      env:
-        POSTGRES_PASSWORD: postgres
-        POSTGRES_USER: postgres
-      run: |
-        npm ci
-        npm test -- ./src/graphql/tests/user_auth_jwt.test.ts

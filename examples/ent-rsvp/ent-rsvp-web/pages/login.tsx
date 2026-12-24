@@ -19,7 +19,7 @@ export default function LoginPage() {
     }
   }, [session]);
 
-  if (loading || session) {
+  if (loading || session?.viewer?.user) {
     // still loading and figuring things out
     return (
       <Layout allowLoggedout={true}>

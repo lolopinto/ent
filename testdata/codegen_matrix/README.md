@@ -83,6 +83,11 @@ The matrix catalog lives in `features.yml`.
   and a GraphQL mutation with structured JSON. The native variant sets a
   conflicting Node/pg target in YAML to exercise environment precedence.
   Select one variant with ENT_CODEGEN_MATRIX_RUNTIME=node_pg, bun_pg or bun_bun.
+  The fixture includes the same
+  shared core DB schema fixture as `db_schema_smoke`. With `public` outside the
+  branch search path, Jest checks generated primary and unique `citext` lookups,
+  on-demand fields and conflict reloads for a composite unique constraint and
+  a unique index.
 - `TestFeatureCatalogClassifiesCodegenInputs` reflects exported fields,
   selected enum constants from `internal/schema/input/input.go`, and action
   operation mappings from `getTSStringOperation`; it verifies every active

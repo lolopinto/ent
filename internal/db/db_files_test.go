@@ -61,3 +61,23 @@ func TestIncrementalSnapshotFormatTransition(t *testing.T) {
 		})
 	}
 }
+
+func TestSharedRevisionDrift(t *testing.T) {
+	const plain = "metadata = sa.MetaData()\n\nsa.Table(...)\n"
+	const first = "metadata = sa.MetaData()\n" + sharedRevisionPrefix + `{"ids":["first"]}` + "\n\nsa.Table(...)\n"
+	const second = "metadata = sa.MetaData()\n" + sharedRevisionPrefix + `{"ids":["second"]}` + "\n\nsa.Table(...)\n"
+	info := func(schema, sql string) *dbFileInfo {
+		return &dbFileInfo{
+			schemaPy:      &fileInfo{exists: true, contents: []byte(schema)},
+			schemaSql:     &fileInfo{exists: true, contents: []byte(sql)},
+			versionsCount: 1, useVersionsInfo: true,
+		}
+	}
+	processor := &codegen.Processor{Config: &codegen.Config{}}
+	for _, pair := range [][2]string{{plain, first}, {first, second}, {second, plain}} {
+		before := info(pair[0], "")
+		require.NoError(t, compareDbFilesInfo(processor, before, info(pair[1], "")))
+		require.ErrorContains(t, compareDbFilesInfo(processor, before, info(pair[1]+"sa.Table(...)\n", "")), "schema.py changed")
+		require.ErrorContains(t, compareDbFilesInfo(processor, before, info(pair[1], "ALTER TABLE ...")), "schema.sql changed")
+	}
+}

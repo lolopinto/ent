@@ -1,91 +1,52 @@
+/**
+ * @generated SignedSource<<b038bbad96722e02d58bf35b4d5e2c85>>
+ * @lightSyntaxTransform
+ */
+
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
 
-import { ConcreteRequest } from "relay-runtime";
-import { FragmentRefs } from "relay-runtime";
+import type { ConcreteRequest } from 'relay-runtime';
+import type { FragmentRefs } from "relay-runtime";
 export type EventCreateInput = {
-    name: string;
-    slug?: string | null;
-    activities?: Array<ActivityEventCreateInput> | null;
+  activities?: ReadonlyArray<ActivityEventCreateInput> | null | undefined;
+  name: string;
+  slug?: string | null | undefined;
 };
 export type ActivityEventCreateInput = {
-    addressId?: string | null;
-    name: string;
-    startTime: unknown;
-    endTime?: unknown | null;
-    location: string;
-    description?: string | null;
-    inviteAllGuests: boolean;
-    address?: AddressEventActivityCreateInput | null;
+  address?: AddressEventActivityCreateInput | null | undefined;
+  addressId?: string | null | undefined;
+  description?: string | null | undefined;
+  endTime?: any | null | undefined;
+  inviteAllGuests: boolean;
+  location: string;
+  name: string;
+  startTime: any;
 };
 export type AddressEventActivityCreateInput = {
-    street: string;
-    city: string;
-    state: string;
-    zipCode: string;
-    apartment?: string | null;
+  apartment?: string | null | undefined;
+  city: string;
+  state: string;
+  street: string;
+  zipCode: string;
 };
-export type eventCreateMutationVariables = {
-    input: EventCreateInput;
+export type eventCreateMutation$variables = {
+  input: EventCreateInput;
 };
-export type eventCreateMutationResponse = {
-    readonly eventCreate: {
-        readonly event: {
-            readonly id: string;
-            readonly slug: string | null;
-            readonly " $fragmentRefs": FragmentRefs<"eventFragment">;
-        };
+export type eventCreateMutation$data = {
+  readonly eventCreate: {
+    readonly event: {
+      readonly id: string;
+      readonly slug: string | null | undefined;
+      readonly " $fragmentSpreads": FragmentRefs<"eventFragment">;
     };
+  };
 };
 export type eventCreateMutation = {
-    readonly response: eventCreateMutationResponse;
-    readonly variables: eventCreateMutationVariables;
+  response: eventCreateMutation$data;
+  variables: eventCreateMutation$variables;
 };
-
-
-
-/*
-mutation eventCreateMutation(
-  $input: EventCreateInput!
-) {
-  eventCreate(input: $input) {
-    event {
-      id
-      slug
-      ...eventFragment
-    }
-  }
-}
-
-fragment eventFragment on Event {
-  id
-  creator {
-    id
-    firstName
-  }
-  name
-  eventActivities(first: 10) {
-    edges {
-      node {
-        id
-        name
-        startTime
-        endTime
-        location
-        address {
-          id
-          street
-          city
-          state
-          zipCode
-          apartment
-        }
-      }
-    }
-  }
-}
-*/
 
 const node: ConcreteRequest = (function(){
 var v0 = [
@@ -125,14 +86,14 @@ v4 = {
 };
 return {
   "fragment": {
-    "argumentDefinitions": (v0/*: any*/),
+    "argumentDefinitions": (v0/*:: as any*/),
     "kind": "Fragment",
     "metadata": null,
     "name": "eventCreateMutation",
     "selections": [
       {
         "alias": null,
-        "args": (v1/*: any*/),
+        "args": (v1/*:: as any*/),
         "concreteType": "EventCreatePayload",
         "kind": "LinkedField",
         "name": "eventCreate",
@@ -146,8 +107,8 @@ return {
             "name": "event",
             "plural": false,
             "selections": [
-              (v2/*: any*/),
-              (v3/*: any*/),
+              (v2/*:: as any*/),
+              (v3/*:: as any*/),
               {
                 "args": null,
                 "kind": "FragmentSpread",
@@ -165,13 +126,13 @@ return {
   },
   "kind": "Request",
   "operation": {
-    "argumentDefinitions": (v0/*: any*/),
+    "argumentDefinitions": (v0/*:: as any*/),
     "kind": "Operation",
     "name": "eventCreateMutation",
     "selections": [
       {
         "alias": null,
-        "args": (v1/*: any*/),
+        "args": (v1/*:: as any*/),
         "concreteType": "EventCreatePayload",
         "kind": "LinkedField",
         "name": "eventCreate",
@@ -185,8 +146,8 @@ return {
             "name": "event",
             "plural": false,
             "selections": [
-              (v2/*: any*/),
-              (v3/*: any*/),
+              (v2/*:: as any*/),
+              (v3/*:: as any*/),
               {
                 "alias": null,
                 "args": null,
@@ -195,7 +156,7 @@ return {
                 "name": "creator",
                 "plural": false,
                 "selections": [
-                  (v2/*: any*/),
+                  (v2/*:: as any*/),
                   {
                     "alias": null,
                     "args": null,
@@ -206,7 +167,7 @@ return {
                 ],
                 "storageKey": null
               },
-              (v4/*: any*/),
+              (v4/*:: as any*/),
               {
                 "alias": null,
                 "args": [
@@ -237,8 +198,8 @@ return {
                         "name": "node",
                         "plural": false,
                         "selections": [
-                          (v2/*: any*/),
-                          (v4/*: any*/),
+                          (v2/*:: as any*/),
+                          (v4/*:: as any*/),
                           {
                             "alias": null,
                             "args": null,
@@ -268,7 +229,7 @@ return {
                             "name": "address",
                             "plural": false,
                             "selections": [
-                              (v2/*: any*/),
+                              (v2/*:: as any*/),
                               {
                                 "alias": null,
                                 "args": null,
@@ -334,5 +295,7 @@ return {
   }
 };
 })();
-(node as any).hash = 'de3f5568396d6a4cc4fe27f952235b1e';
+
+(node as any).hash = "de3f5568396d6a4cc4fe27f952235b1e";
+
 export default node;

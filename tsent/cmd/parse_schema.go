@@ -6,37 +6,41 @@ import (
 	"time"
 
 	"github.com/lolopinto/ent/internal/codegen"
+	"github.com/lolopinto/ent/internal/db"
 	"github.com/lolopinto/ent/internal/schema"
 	"github.com/lolopinto/ent/internal/schema/base"
 	"github.com/lolopinto/ent/internal/schema/input"
 )
 
-func parseSchemaImpl(cfg *codegen.Config) (*schema.Schema, error) {
-	// assume we're running from base of directory
+func parseSchemaFromConfig(cfg *codegen.Config) (*schema.Schema, error) {
+	return parseSchema(cfg, false)
+}
+
+func parseSchema(cfg *codegen.Config, upgrade bool) (*schema.Schema, error) {
+	start := time.Now()
 	path, err := os.Getwd()
 	if err != nil {
 		return nil, err
 	}
-
-	inputSchema, err := input.ParseSchemaFromTSDir(path, false)
+	raw, err := input.ParseSchemaFromTSDir(path, false)
 	if err != nil {
 		return nil, err
 	}
-	// need a codepath here...
-	// instead of lang, we want Options
-	// lang, pathToRoot, allowUserInput
-	return schema.ParseFromInputSchema(cfg, inputSchema, base.TypeScript)
-}
-
-func parseSchemaFromConfig(cfg *codegen.Config) (*schema.Schema, error) {
-	if !rootInfo.debug {
-		return parseSchemaImpl(cfg)
+	// Read the current shared revisions before replaying pending migrations.
+	// Resolve edges only after the upgrade has restored their stored IDs.
+	if upgrade {
+		t := time.Now()
+		if err := db.UpgradeDB(cfg, "head", false, raw); err != nil {
+			return nil, err
+		}
+		if rootInfo.debug {
+			fmt.Println("maybe upgrade took", time.Since(t))
+		}
 	}
-	t1 := time.Now()
-	s, err := parseSchemaImpl(cfg)
-	t2 := time.Now()
-	diff := t2.Sub(t1)
-	fmt.Println("parse schema took", diff)
+	s, err := schema.ParseFromInputSchema(cfg, raw, base.TypeScript)
+	if rootInfo.debug {
+		fmt.Println("parse schema took", time.Since(start))
+	}
 	return s, err
 }
 
