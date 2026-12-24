@@ -21,5 +21,8 @@ export async function checkReadTypes(viewer: IDViewer, doc: SearchDocument) {
   // @ts-expect-error the list and its elements are independently nullable
   doc.reviewDates?.map((day) => day.slice(0, 4));
   doc.reviewDates?.map((day) => day?.slice(0, 4));
+  // @ts-expect-error a nullable enum element also requires a guard
+  doc.tags?.map((tag) => tag.toLowerCase());
+  doc.tags?.map((tag) => tag?.toLowerCase());
   doc.ranks.map((rank) => rank.toFixed());
 }

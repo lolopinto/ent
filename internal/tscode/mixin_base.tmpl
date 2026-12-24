@@ -94,11 +94,13 @@ export function {{$p.GetMixinBaseName}}<T extends Constructor>(BaseClass: T) {
       {{ end -}}
 
       {{ range $field := $p.FieldInfo.EntFields -}}
-        {{$val := printf "data.%s" $field.GetDbColName -}}
-        {{/* The concrete entity reads overridden fields with its own column and type. */}}
-        if (!overridden?.includes({{printf "%q" $field.FieldName}})) {
-          this.{{$field.TsFieldName $cfg}} = {{callAndConvertFunc $field $cfg $val "mode" }};
-        }
+        {{if $field.FetchOnLoad -}}
+          {{$val := printf "data.%s" $field.GetDbColName -}}
+          {{/* The concrete entity reads overridden fields with its own column and type. */}}
+          if (!overridden?.includes({{printf "%q" $field.FieldName}})) {
+            this.{{$field.TsFieldName $cfg}} = {{callAndConvertFunc $field $cfg $val "mode" }};
+          }
+        {{end -}}
       {{end -}}
     }
   };
