@@ -2260,9 +2260,10 @@ func (s *Schema) PatternFieldWithMixin(f *field.Field) bool {
 		return false
 	}
 
-	// if nullability in pattern is different, return false so we override nullable factor
+	// The mixin can hydrate a field only when it reads the same column
+	// and enforces the same nullability as the concrete entity.
 	patternField := p.FieldInfo.GetFieldByName(f.FieldName)
-	return patternField.Nullable() == f.Nullable()
+	return patternField.Nullable() == f.Nullable() && patternField.GetDbColName() == f.GetDbColName()
 }
 
 func (s *Schema) GetCustomTypeByTSName(name string) field.CustomTypeWithHasConvertFunction {
