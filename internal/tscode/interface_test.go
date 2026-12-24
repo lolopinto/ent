@@ -13,7 +13,6 @@ import (
 	"github.com/lolopinto/ent/internal/schema/customtype"
 	"github.com/lolopinto/ent/internal/schema/input"
 	"github.com/lolopinto/ent/internal/tsimport"
-	"github.com/lolopinto/ent/internal/util"
 )
 
 type fakeImportConfig struct{}
@@ -53,9 +52,7 @@ func TestActionCustomInterfaceUsesBuilderFieldName(t *testing.T) {
 	}
 
 	imps := tsimport.NewImports(fakeImportConfig{}, "src/ent/generated/contact/actions/create_contact_action_base.ts")
-	tmpl, err := template.New("interface.tmpl").Funcs(imps.FuncMap()).ParseFiles(
-		util.GetAbsolutePath("interface.tmpl"),
-	)
+	tmpl, err := template.New("interface.tmpl").Funcs(imps.FuncMap()).ParseFS(templates, "interface.tmpl")
 	require.NoError(t, err)
 
 	var buf bytes.Buffer
