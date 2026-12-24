@@ -385,32 +385,47 @@ function createBunSQLConfig(
   return bunConfig;
 }
 
+function decodeBunResult(result: BunSQLResult, parsers: ExtensionParsers) {
+  if (!result.length) {
+    return;
+  }
+  if (!result.columns) {
+    throw new Error("Missing Bun SQL column metadata for extension parsers");
+  }
+  // Bun returns one property per name. Only the last duplicate is visible.
+  const seen = new Set<string>();
+  for (let i = result.columns.length - 1; i >= 0; i--) {
+    const { name, type } = result.columns[i];
+    if (seen.has(name)) {
+      continue;
+    }
+    seen.add(name);
+    const parse = parsers.get(type);
+    if (!parse) {
+      continue;
+    }
+    for (const row of result) {
+      if (row[name] != null) {
+        row[name] = parse(row[name]);
+      }
+    }
+  }
+}
+
 function normalizeBunResult(
   result: BunSQLResult,
   parsers?: ExtensionParsers | void,
 ): QueryResult<QueryResultRow> {
   const rows = Array.isArray(result) ? [...result] : [];
   if (parsers?.size && rows.length) {
-    if (!result.columns) {
-      throw new Error("Missing Bun SQL column metadata for extension parsers");
-    }
-    // Bun returns one property per name. Only the last duplicate is visible.
-    const seen = new Set<string>();
-    for (let i = result.columns.length - 1; i >= 0; i--) {
-      const { name, type } = result.columns[i];
-      if (seen.has(name)) {
-        continue;
+    // Bun batches keep the column metadata on each result set. Preserve the
+    // nested results and their counts, including empty command results.
+    if (rows.every(Array.isArray)) {
+      for (const set of rows) {
+        decodeBunResult(set, parsers);
       }
-      seen.add(name);
-      const parse = parsers.get(type);
-      if (!parse) {
-        continue;
-      }
-      for (const row of rows) {
-        if (row[name] != null) {
-          row[name] = parse(row[name]);
-        }
-      }
+    } else {
+      decodeBunResult(result, parsers);
     }
   }
   const rowCount =

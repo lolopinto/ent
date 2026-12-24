@@ -525,6 +525,20 @@ describe("bun postgres wrapper", () => {
     expect(sql.close).toHaveBeenCalledTimes(1);
   });
 
+  test("requires metadata on populated results, including each batch member", async () => {
+    const sql = {
+      unsafe: jest.fn()
+        .mockResolvedValueOnce([{ label: "raw" }])
+        .mockResolvedValueOnce([[], [{ label: "raw" }]]),
+    };
+    const parsers = new Map([[101, (value: string | null) => value]]);
+    const db = new BunPostgres(sql as any, Promise.resolve(parsers));
+    await expect(db.query("SELECT label")).rejects.toThrow(/column metadata/);
+    await expect(db.query("SELECT 1 WHERE false; SELECT label")).rejects.toThrow(
+      /column metadata/,
+    );
+  });
+
   test("preserves string columns that look like JSON or arrays", async () => {
     const sql = {
       unsafe: jest.fn().mockResolvedValue(
