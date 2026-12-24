@@ -22,6 +22,18 @@ jobs:
         ports:
           - 54330:5432
 
+      postgis:
+        image: postgis/postgis:16-3.5@sha256:94146ac37bc61e2322f88016056c5920729cb8c64c8542ed590af8fc2abdac07
+        env:
+          POSTGRES_PASSWORD: postgres
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+        ports:
+          - 54329:5432
+
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -42,17 +54,32 @@ jobs:
           cache: pip
           cache-dependency-path: python/auto_schema/pyproject.toml
 
-      - name: Test PostGIS and pgvector packages
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.4
+
+      - name: Test extension packages on Node/pg, Bun/pg and Bun SQL
+        working-directory: ts
         env:
           ENT_PGVECTOR_TEST: "true"
+          ENT_POSTGIS_TEST: "true"
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
-          POSTGRES_PORT: 54330
         run: |
-          npm ci --prefix ts
+          npm ci
           for package in ent-postgis ent-pgvector; do
-            npm ci --prefix "ts/packages/$package"
-            npm test --prefix "ts/packages/$package" -- --runInBand
+            if [[ "$package" == ent-postgis ]]; then
+              export POSTGRES_PORT=54329
+            else
+              export POSTGRES_PORT=54330
+            fi
+            npm ci --prefix "packages/$package"
+            npm test --prefix "packages/$package" -- --runInBand
+            for driver in pg bun; do
+              ENT_POSTGRES_DRIVER="$driver" bun test \
+                --tsconfig-override ./packages/tsconfig.bun-test.json \
+                ./packages/"$package"/src/*_postgres.test.ts
+            done
           done
 
       - name: Test pgvector type and index comparisons

@@ -14,7 +14,8 @@ const postgres =
 
 postgres("PostGIS outside the dev search path", () => {
   const port = Number(process.env.POSTGRES_PORT || 5432);
-  const tdb = new TempDB({ dialect: Dialect.Postgres, postgresPort: port });
+  const options = { dialect: Dialect.Postgres, postgresPort: port };
+  const tdb = new TempDB(options);
   const previous = process.env.DB_CONNECTION_STRING;
   beforeAll(async () => {
     await tdb.beforeAll(false);

@@ -101,7 +101,11 @@ describe("semantic notes search integration", () => {
       embedding: queryEmbedding as never,
     }).saveX();
 
-    const reloaded = await NoteChunk.loadX(authorViewer, exactChunk.id);
+    // The generated policy allows a viewer with the entity's own ID.
+    const reloaded = await NoteChunk.loadX(
+      new IDViewer(exactChunk.id),
+      exactChunk.id,
+    );
     expect(exactChunk.embedding).toEqual(queryEmbedding);
     expect(reloaded.embedding).toEqual(queryEmbedding);
 

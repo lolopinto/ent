@@ -96,7 +96,11 @@ describe("local guide nearby search integration", () => {
       .addFavoritePlace(exactPlace.id)
       .builder.saveX();
 
-    const reloaded = await Place.loadX(creatorViewer, exactPlace.id);
+    // The generated policy allows a viewer with the entity's own ID.
+    const reloaded = await Place.loadX(
+      new IDViewer(exactPlace.id),
+      exactPlace.id,
+    );
     expect(reloaded.location).toEqual(exactPlace.location);
     expect(reloaded.location.srid).toBe(4326);
 
