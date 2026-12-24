@@ -24,31 +24,55 @@ func TestEntityOwnsOverriddenMixinReads(t *testing.T) {
 		f.FetchOnDemand = true
 		return f
 	}
+	private := func(pattern string) *input.Field {
+		f := stringField("code", pattern)
+		f.Private = &input.PrivateOptions{}
+		return f
+	}
 	yes := true
 	s, err := schema.ParseFromInputSchema(&codegenapi.DummyConfig{}, &input.Schema{
 		Patterns: map[string]*input.Pattern{
 			"contact": {Name: "contact", Fields: []*input.Field{
 				stringField("nickname", ""), stringField("handle", ""), stringField("label", ""),
 			}},
-			"details": {Name: "details", Fields: []*input.Field{deferred("")}},
+			"credentials": {Name: "credentials", Fields: []*input.Field{private("")}},
+			"details":     {Name: "details", Fields: []*input.Field{deferred("")}},
 		},
-		Nodes: map[string]*input.Node{"Profile": {
-			Fields: []*input.Field{
-				{Name: "id", Type: &input.FieldType{DBType: input.UUID}, PrimaryKey: true},
-				stringField("nickname", "contact"), stringField("handle", "contact"), stringField("label", "contact"), deferred("details"),
+		Nodes: map[string]*input.Node{
+			"Account": {
+				Fields: []*input.Field{
+					{Name: "id", Type: &input.FieldType{DBType: input.UUID}, PrimaryKey: true},
+					deferred("details"), private("credentials"),
+				},
+				Patterns: []string{"details", "credentials"},
+				FieldOverrides: map[string]*input.FieldOverride{
+					"description": {StorageKey: "bio"},
+					"code":        {StorageKey: "account_code"},
+				},
 			},
-			Patterns:       []string{"contact", "details"},
-			FieldOverrides: map[string]*input.FieldOverride{"nickname": {Nullable: &yes}, "handle": {StorageKey: "public_handle"}},
-		}},
+			"Profile": {
+				Fields: []*input.Field{
+					{Name: "id", Type: &input.FieldType{DBType: input.UUID}, PrimaryKey: true},
+					stringField("nickname", "contact"), stringField("handle", "contact"), stringField("label", "contact"), deferred("details"),
+				},
+				Patterns:       []string{"contact", "details"},
+				FieldOverrides: map[string]*input.FieldOverride{"nickname": {Nullable: &yes}, "handle": {StorageKey: "public_handle"}},
+			},
+		},
 	}, base.TypeScript)
 	require.NoError(t, err)
 	processor, err := codegen.NewTestCodegenProcessor(filepath.Join(root, "src/schema"), s, &codegen.CodegenConfig{})
 	require.NoError(t, err)
 	require.NoError(t, processor.Run([]codegen.Step{new(Step)}, "", codegen.DisablePrompts(), codegen.DisableFormat(), codegen.FromTest()))
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "src/schema"), 0755))
-	require.NoError(t, os.WriteFile(filepath.Join(root, "src/schema/profile.ts"), []byte("export default {};"), 0644))
+	for _, name := range []string{"profile.ts", "account.ts"} {
+		require.NoError(t, os.WriteFile(filepath.Join(root, "src/schema", name), []byte("export default {fields: {}};"), 0644))
+	}
+	t.Run("overridden storage keys", func(t *testing.T) {
+		checkGeneratedTypes(t, root, "account_base.ts", true)
+	})
 	t.Run("all fields deferred", func(t *testing.T) {
-		checkGeneratedTypes(t, filepath.Join(root, "src/ent/generated/mixins/details_base.ts"), true)
+		checkGeneratedTypes(t, root, "mixins/details_base.ts", true)
 	})
 	cmd := exec.Command("node", "-r", "ts-node/register/transpile-only", "-e", `
 		const assert = require("node:assert/strict");
@@ -59,7 +83,7 @@ func TestEntityOwnsOverriddenMixinReads(t *testing.T) {
 		const {DB, IDViewer} = require("@snowtop/ent");
 		delete process.env.DB_CONNECTION_STRING;
 		DB.initDB({connectionString: "sqlite:///"});
-		const {Profile} = require("src/ent/internal");
+		const {Profile, Account} = require("src/ent/internal");
 		test("deferred pattern field", async () => {
 			const db = DB.getInstance().getSQLiteClient();
 			try {
@@ -68,6 +92,12 @@ func TestEntityOwnsOverriddenMixinReads(t *testing.T) {
 				const profile = await Profile.loadX(new IDViewer("person"), "person");
 				db.execSync("UPDATE profiles SET description = 'after'");
 				assert.equal(await profile.description(), "after");
+				db.execSync("CREATE TABLE accounts (id TEXT, bio TEXT, account_code TEXT)");
+				db.execSync("INSERT INTO accounts VALUES ('person', 'before', 'abc')");
+				const account = await Account.loadX(new IDViewer("person"), "person");
+				assert.equal(account.code, "abc");
+				db.execSync("UPDATE accounts SET bio = 'after'");
+				assert.equal(await account.description(), "after");
 			} finally {
 				await DB.getInstance().endPool();
 			}
