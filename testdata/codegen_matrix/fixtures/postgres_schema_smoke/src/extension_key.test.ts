@@ -52,7 +52,7 @@ test("generated primary key lookups use citext outside the branch search path", 
   expect((await AccessRole.loadRawData("admin"))?.id).toBe("Admin");
   const role = await AccessRole.loadX(admin, "ADMIN");
   expect(role.id).toBe("Admin");
-  // The default policy permits the viewer's own row only.
+  // The role policy permits the viewer's own row only.
   const roles = await AccessRole.loadMany(admin, "guest", "absent", "admin");
   expect([...roles.keys()]).toEqual(["Admin"]);
 });

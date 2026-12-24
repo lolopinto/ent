@@ -16,6 +16,7 @@ async function run() {
     realpathSync(require.resolve("@snowtop/ent")),
     realpathSync(process.env.ENT_MATRIX_ENTRY),
   );
+  loadConfig(require("./src/ent.config").default);
   loadConfig();
   const db = DB.getInstance();
   assert.equal(db.db.runtime, typeof Bun === "undefined" ? "node" : "bun");
@@ -43,6 +44,7 @@ async function run() {
     assert.deepEqual(reminder.labels, ["trigger"]);
   }
 
+  const keys = (title) => ({ handle: title, slug: title, alias: title });
   const fields = {
     publishedAt: new Date("2026-01-01T00:00:00Z"),
     publishedOn: "2026-01-01",
@@ -51,6 +53,7 @@ async function run() {
   };
   // Privacy builds a partial entity first. Defaults arrive from RETURNING.
   const defaulted = await Create.create(viewer, {
+    ...keys("defaults"),
     title: "defaults",
     publishedAt: fields.publishedAt,
   }).saveX();
@@ -66,6 +69,7 @@ async function run() {
   ]) {
     const copy = await Create.create(viewer, {
       ...fields,
+      ...keys(title),
       title,
       prefs,
     }).saveX();
@@ -75,6 +79,7 @@ async function run() {
   const lookup = { externalId: "doc-1" };
   const keyed = await Create.create(viewer, {
     ...fields,
+    ...keys("keyed"),
     title: "keyed",
     lookup,
   }).saveX();
@@ -148,7 +153,7 @@ async function run() {
   );
   await assert.rejects(SearchDocument.loadX(viewer, defaulted.id), /full_name/);
 
-  const create = (title) => Create.create(viewer, { ...fields, title });
+  const create = (title) => Create.create(viewer, { ...fields, ...keys(title), title });
   const first = await create("one").saveX();
   const second = await create("two").saveX();
   assert.equal(
@@ -185,6 +190,7 @@ async function run() {
     variableValues: {
       input: {
         ...fields,
+        ...keys("three"),
         title: "three",
         publishedAt: fields.publishedAt.toISOString(),
       },
