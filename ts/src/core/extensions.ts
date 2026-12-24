@@ -246,11 +246,13 @@ function parseExtensionArray(
 async function discoverExtensionParsers(
   pool: Queryable,
   configuredExtensions: Map<string, RuntimeDBExtension>,
+  handlers: ExtensionRuntimeHandler[],
 ): Promise<ExtensionParsers> {
   const parsers: ExtensionParsers = new Map();
-  const registeredTypes = getRegisteredRuntimeHandlers().flatMap((handler) =>
+  const registeredTypes = handlers.flatMap((handler) =>
     (handler.types || []).map((type) => ({
-      ...type,
+      name: type.name,
+      parse: type.parse.bind(type),
       extensionName: handler.name,
     })),
   );
@@ -307,6 +309,8 @@ export async function initializeExtensions(
   pool: Queryable,
   extensions: RuntimeDBExtension[],
 ): Promise<ExtensionParsers> {
+  // Keep validation and decoding on the same registrations throughout setup.
+  const handlers = getRegisteredRuntimeHandlers();
   const normalizedExtensions = normalizeExtensions(extensions);
   const configuredExtensions = new Map(
     normalizedExtensions.map((extension) => [extension.name, extension]),
@@ -338,9 +342,9 @@ export async function initializeExtensions(
       );
     }
 
-    const handler = runtimeHandlers.get(extension.name);
+    const handler = handlers.find((entry) => entry.name === extension.name);
     await handler?.validate?.(installed, extension);
   }
 
-  return discoverExtensionParsers(pool, configuredExtensions);
+  return discoverExtensionParsers(pool, configuredExtensions, handlers);
 }

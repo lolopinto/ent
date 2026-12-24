@@ -351,7 +351,18 @@ describe("extension initialization", () => {
   });
 
   test("import-only parsers are optional and scoped to their owning extension", async () => {
-    for (const name of ["one", "two", "missing"]) {
+    class ColorParser {
+      readonly name = "color";
+      constructor(private prefix: string) {}
+      parse(value: string | null) {
+        return this.prefix + value;
+      }
+    }
+    registerExtensionRuntime({
+      name: "one",
+      types: [new ColorParser("one")],
+    });
+    for (const name of ["two", "missing"]) {
       registerExtensionRuntime({
         name,
         types: [{ name: "color", parse: (v) => name + v }],
@@ -365,9 +376,17 @@ describe("extension initialization", () => {
         ],
       }),
     } as unknown as Pool;
-    const parsers = await initializeExtensions(pool, []);
+    const initializing = initializeExtensions(pool, []);
+    // A later registration belongs to the next pool, even during catalog I/O.
+    registerExtensionRuntime({
+      name: "two",
+      types: [{ name: "color", parse: (v) => "next" + v }],
+    });
+    const parsers = await initializing;
     expect(parsers.size).toBe(2);
-    expect(parsers.get(10)!("red")).toBe("onered");
     expect(parsers.get(11)!("blue")).toBe("twoblue");
+    const next = await initializeExtensions(pool, []);
+    expect(next.get(11)!("blue")).toBe("nextblue");
+    expect(parsers.get(10)!("red")).toBe("onered");
   });
 });
