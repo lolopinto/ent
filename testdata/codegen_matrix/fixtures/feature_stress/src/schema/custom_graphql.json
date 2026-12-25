@@ -29,6 +29,14 @@
       ]
     }
   ],
+  "queries": [
+    {
+      "name": "currentMethod",
+      "fieldType": "ASYNC_FUNCTION",
+      "resultType": "String",
+      "functionContents": "return context.request.method || 'unknown';"
+    }
+  ],
   "mutations": [
     {
       "class": "RootResolver",

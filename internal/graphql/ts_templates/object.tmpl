@@ -3,7 +3,7 @@
 {{ $cfg := .Config -}}
 {{$baseObj := .Data -}}
 
-{{reserveTypeImport $baseObj.Package.PackagePath "ID" "RequestContext" }}
+{{reserveTypeImport $baseObj.Package.PackagePath "ID" "Context" "RequestContext" }}
 {{reserveImport $baseObj.Package.GraphQLPackagePath "GraphQLTime" "GraphQLNodeInterface" "GraphQLEdgeInterface" "GraphQLConnectionInterface" "nodeIDEncoder" "resolveID" "mustDecodeIDFromGQLID" "encodeGQLID" }}
 
 {{$viewerInfo := $cfg.GetTemplatizedViewer -}}
@@ -83,7 +83,9 @@
           {{ if $baseObj.ForeignImport $tsType -}}
             {{$tsType = useImport $tsType -}}
           {{ end -}}
-          fields: (): {{useTypeImport "GraphQLFieldConfigMap"}}<{{$tsType}}, {{useTypeImport "RequestContext"}}<{{useTypeImport $viewerType}}>> => ({
+{{$contextType := "Context" -}}
+{{if $gqlNode.NeedsRequestContext -}}{{$contextType = "RequestContext" -}}{{end -}}
+          fields: (): {{useTypeImport "GraphQLFieldConfigMap"}}<{{$tsType}}, {{useTypeImport $contextType}}<{{useTypeImport $viewerType}}>> => ({
         {{ else -}}
         {{/* for interfaces, we just ignore the type */ -}}
           fields: () => ({

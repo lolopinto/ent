@@ -2220,12 +2220,13 @@ func writeConnectionFile(processor *codegen.Processor, s *gqlSchema, conn *gqlCo
 }
 
 type fieldConfig struct {
-	Exported         bool
-	Name             string
-	Arg              string
-	Description      string
-	ResolveMethodArg string
-	TypeImports      []*tsimport.ImportPath
+	NeedsRequestContext bool
+	Exported            bool
+	Name                string
+	Arg                 string
+	Description         string
+	ResolveMethodArg    string
+	TypeImports         []*tsimport.ImportPath
 	//	ArgImports       []string // incase it's { [argName: string]: any }, we need to know difference
 	ReserveAndUseImports []*tsimport.ImportPath
 	ArgImports           []*tsimport.ImportPath
@@ -3763,6 +3764,17 @@ type objectType struct {
 	UnionTypes []string
 }
 
+// Preserve Node request types for custom context arguments. Generated
+// resolvers need only the transport-independent viewer and cache.
+func (obj *objectType) NeedsRequestContext() bool {
+	for _, field := range obj.Fields {
+		if field.NeedsRequestContext {
+			return true
+		}
+	}
+	return false
+}
+
 func newObjectType(obj *objectType) *objectType {
 	obj.fieldMap = make(map[string]bool)
 	return obj
@@ -3800,11 +3812,12 @@ func (obj *objectType) getRenderer(s *gqlSchema) renderer {
 }
 
 type fieldType struct {
-	Name               string
-	HasResolveFunction bool
-	HasAsyncModifier   bool
-	Description        string
-	FieldImports       []*tsimport.ImportPath
+	NeedsRequestContext bool
+	Name                string
+	HasResolveFunction  bool
+	HasAsyncModifier    bool
+	Description         string
+	FieldImports        []*tsimport.ImportPath
 	// imports that are ignored in the FieldType method but needed in the file e.g. used in FunctionContents
 	ExtraImports []*tsimport.ImportPath
 	Args         []*fieldConfigArg

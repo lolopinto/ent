@@ -41,6 +41,47 @@ connection options passed to `loadConfig({...})` win over the environment.
 See [configuration](docs/docs/advanced-topics/configuration.md#runtime) for
 existing `ent.yml` projects and database setup.
 
+### SQLite
+
+Ent opens `sqlite:///app.db` with `bun:sqlite` on Bun and `better-sqlite3` on
+Node. The empty path `sqlite:///` opens an in-memory database. The two
+adapters enforce foreign keys, share synchronous transactions and enable WAL
+for files.
+
+### Fetch GraphQL
+
+For a JSON POST endpoint on Bun, use the generated schema with the Fetch
+handler. Import the setup module above before the generated schema.
+
+```ts
+import "./src/setup";
+import { createGraphQLFetchHandler } from "@snowtop/ent/graphql";
+import schema from "./src/graphql/generated/schema";
+
+const graphql = createGraphQLFetchHandler({ schema });
+Bun.serve({
+  fetch(request) {
+    if (new URL(request.url).pathname === "/graphql") {
+      return graphql(request);
+    }
+    return new Response(null, { status: 404 });
+  },
+});
+```
+
+The handler accepts a standard Request and returns a Response on both runtimes.
+Requests start logged out. Supply `authenticate(context)` alongside `schema`
+to return a viewer or null. Read credentials from `context.request` and
+append cookies to `context.responseHeaders`. The context and cache are
+created per request. Use `buildFetchContext` from `@snowtop/ent/auth` to
+integrate with a different GraphQL transport.
+
+The generated Express server remains available for Node request middleware,
+Passport sessions and multipart uploads. A Fetch endpoint does not invoke
+registered Node authentication handlers. Inline custom resolvers retain the
+Node `RequestContext` type even without an explicit context argument. Use
+the Node transport for resolvers that depend on Node request or response APIs.
+
 ## Generated entity reads
 
 Run `tsent codegen --write-all` when upgrading. Creation privacy runs before

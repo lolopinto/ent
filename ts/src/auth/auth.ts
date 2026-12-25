@@ -1,7 +1,7 @@
 import { Viewer } from "../core/base";
 import { LoggedOutViewer } from "../core/viewer";
 import { RequestContext, ContextCache } from "../core/context";
-import { IncomingMessage, ServerResponse } from "http";
+import type { IncomingMessage, ServerResponse } from "http";
 import { log } from "../core/logger";
 
 export type AuthViewer = Viewer | null;
@@ -39,24 +39,21 @@ export async function buildContext(
   request: IncomingMessage,
   response: ServerResponse,
 ): Promise<RequestContext> {
-  const ctx = new contextImpl(request, response);
+  const ctx = new NodeContext(request, response);
   let viewer = await getLoggedInViewer(ctx);
   if (viewer) {
     // TODO since this is done, whatever other call to authViewer that was needed no longer needed
-    ctx.authViewer(viewer);
+    await ctx.authViewer(viewer);
   }
   return ctx;
 }
 
-class contextImpl implements RequestContext {
-  cache?: ContextCache;
+class ViewerContext {
+  readonly cache: ContextCache;
   private loggedOutViewer: LoggedOutViewer;
   private viewer: Viewer;
 
-  constructor(
-    public request: IncomingMessage,
-    public response: ServerResponse,
-  ) {
+  constructor() {
     this.cache = new ContextCache();
     // needs to be after this.cache above
     this.loggedOutViewer = new LoggedOutViewer(this);
@@ -74,4 +71,37 @@ class contextImpl implements RequestContext {
   async logout(): Promise<void> {
     this.viewer = this.loggedOutViewer;
   }
+}
+
+class NodeContext extends ViewerContext implements RequestContext {
+  constructor(
+    public request: IncomingMessage,
+    public response: ServerResponse,
+  ) {
+    super();
+  }
+}
+
+/** Per-request context for Fetch servers. Node middleware is registered separately. */
+export class FetchContext extends ViewerContext {
+  readonly responseHeaders: Headers = new Headers();
+  constructor(public readonly request: Request) {
+    super();
+  }
+}
+
+export type FetchAuthenticator = (
+  context: FetchContext,
+) => AuthViewer | Promise<AuthViewer>;
+
+export async function buildFetchContext(
+  request: Request,
+  authenticate?: FetchAuthenticator,
+): Promise<FetchContext> {
+  const context = new FetchContext(request);
+  const viewer = await authenticate?.(context);
+  if (viewer) {
+    await context.authViewer(viewer);
+  }
+  return context;
 }

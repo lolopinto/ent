@@ -292,5 +292,6 @@ func TestNestedActionInputImportsReferencedActionInput(t *testing.T) {
 	require.NoError(t, err)
 	assert.Regexp(t, `import\s*\{\s*AddressEventActivityCreateInput\s*\}\s*from\s*"src/graphql/generated/mutations/event_activity/event_activity_create_type"`, string(contents))
 	assert.Contains(t, string(contents), "export const ActivityEventCreateInput")
+	assert.Regexp(t, `context:\s*Context<`, string(contents))
 	assert.Contains(t, string(contents), "type: AddressEventActivityCreateInput")
 }

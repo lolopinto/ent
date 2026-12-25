@@ -80,7 +80,7 @@ The matrix catalog lives in `features.yml`.
   After typechecking, each run executes
   runtime.cjs against the built package and checks a generated action, viewer
   privacy, a batched load, date and list conversion, a transaction rollback
-  and a GraphQL mutation with structured JSON. The native variant sets a
+  and a Fetch GraphQL mutation with structured JSON. The native variant sets a
   conflicting Node/pg target in YAML to exercise environment precedence.
   Select one variant with ENT_CODEGEN_MATRIX_RUNTIME=node_pg, bun_pg or bun_bun.
   The fixture includes the same

@@ -66,6 +66,9 @@ jobs:
       uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
       with:
         bun-version: 1.4.4
+    - name: Check SQLite and Fetch under Bun
+      if: startsWith(matrix.node-version, '24.')
+      run: bun test ./src/core/sqlite_contract.test.ts ./src/graphql/fetch.test.ts
     - name: Check pg and native SQL under Bun
       if: startsWith(matrix.node-version, '24.')
       run: |
