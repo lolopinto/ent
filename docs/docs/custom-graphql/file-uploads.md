@@ -43,6 +43,21 @@ without a `Content-Length` header. Each limit must be a positive safe integer.
 Set limits appropriate for the available temporary disk space and the number
 of concurrent requests. Configure request timeouts on the server or proxy.
 
+### Custom Node HTTP/1.1 adapters
+
+If you wrap `createGraphQLFetchHandler` in a `node:http` server, check the
+incoming request after the handler returns and before sending response headers.
+An early rejection can leave unread upload bytes on the connection. Disable
+keep-alive for incomplete requests so a retry uses a fresh connection.
+
+```ts
+if (!req.complete) {
+  res.shouldKeepAlive = false;
+}
+```
+
+Express middleware and `Bun.serve` need no additional handling.
+
 ## Send a file
 
 Include `Apollo-Require-Preflight: true` on every multipart request. This forces
