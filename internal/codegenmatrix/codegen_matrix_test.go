@@ -293,7 +293,15 @@ func TestCodegenMatrixFixtures(t *testing.T) {
 				t.Run(variant.ID, func(t *testing.T) {
 					appRoot := copyFixture(t, repo, fixture)
 					writeGeneratedHarnessFiles(t, repo, appRoot, entDist)
-					applyRuntimeVariantConfig(t, appRoot, variant)
+					// Keep ambient overrides from silently changing a matrix target.
+					t.Setenv("ENT_RUNTIME", variant.Runtime)
+					t.Setenv("ENT_POSTGRES_DRIVER", variant.PostgresDriver)
+					fileTarget := variant
+					if fixtureHasSurface(fixture, "postgres_runtime") && variant.PostgresDriver == "bun" {
+						// Regression case: explicit environment target wins over YAML.
+						fileTarget = defaultRuntimeVariant()
+					}
+					applyRuntimeVariantConfig(t, appRoot, fileTarget)
 					runCodegenFixture(t, repo, appRoot, fixture)
 				})
 			}
@@ -543,19 +551,49 @@ func runCodegenFixture(t *testing.T, repo, appRoot string, fixture fixture) {
 	runFixtureGeneratedAssertions(t, appRoot)
 
 	cmd := exec.Command(filepath.Join(repo, "ts", "node_modules", ".bin", "tsc"), "--noEmit", "--project", filepath.Join(appRoot, "tsconfig.generated.json"))
+	if fixtureHasSurface(fixture, "postgres_runtime") {
+		// Omitted server defaults on create must not widen loaded entity types.
+		cmd.Args = append(cmd.Args, "--strictNullChecks")
+	}
 	cmd.Dir = appRoot
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("generated TypeScript did not compile:\n%s\n%v", string(out), err)
 	}
+	if fixtureHasSurface(fixture, "postgres_runtime") {
+		runPostgresConsumer(t, repo, appRoot)
+	}
 	if fixtureHasSurface(fixture, "runtime_tests") {
 		cmd := exec.Command(filepath.Join(repo, "ts", "node_modules", ".bin", "jest"), "--runInBand")
 		cmd.Dir = appRoot
-		cmd.Env = append(os.Environ(), "ENT_CODEGEN_MATRIX_ENT_SRC="+filepath.Join(repo, "ts", "src"))
+		// Jest runs in Node even when the generated app was also run in Bun.
+		cmd.Env = append(os.Environ(), "ENT_CODEGEN_MATRIX_ENT_SRC="+filepath.Join(repo, "ts", "src"), "ENT_RUNTIME=node", "ENT_POSTGRES_DRIVER=pg")
 		out, err := cmd.CombinedOutput()
 		require.NoError(t, err, "generated builder runtime tests failed:\n%s", string(out))
 		t.Logf("generated builder runtime tests:\n%s", string(out))
 	}
+}
+
+func runPostgresConsumer(t *testing.T, repo, appRoot string) {
+	t.Helper()
+	// Drop the source aliases used for schema parsing. A real package user
+	// resolves @snowtop/ent and its subpaths via node_modules.
+	require.NoError(t, os.WriteFile(filepath.Join(appRoot, "tsconfig.json"), []byte(`{
+      "compilerOptions":{"target":"es2020","module":"commonjs","moduleResolution":"node","esModuleInterop":true}
+    }`), fileMode))
+	args := []string{"runtime.cjs"}
+	target := os.Getenv("ENT_RUNTIME")
+	if target == "node" {
+		args = append([]string{"-r", "ts-node/register/transpile-only"}, args...)
+	}
+	cmd := exec.Command(target, args...)
+	cmd.Dir = appRoot
+	cmd.Env = append(os.Environ(), "TZ=America/Los_Angeles", "ENT_MATRIX_ENTRY="+filepath.Join(repo, "ts", "dist", "index.js"))
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err, "generated consumer on %s/%s failed:\n%s", target, os.Getenv("ENT_POSTGRES_DRIVER"), out)
+	completed := "Completed PostgreSQL consumer " + target + " " + os.Getenv("ENT_POSTGRES_DRIVER")
+	require.Contains(t, string(out), completed, "consumer exited without completing the contract")
+	t.Log(completed)
 }
 
 func runFixtureGeneratedAssertions(t *testing.T, appRoot string) {
@@ -1067,4 +1105,21 @@ func reflectedInputEnumOwner(typeName, constName string) string {
 		}
 	}
 	return ""
+}
+
+func TestPostgresRuntimeCoverage(t *testing.T) {
+	for _, f := range loadCatalog(t).Fixtures {
+		if f.ID != "postgres_schema_smoke" {
+			continue
+		}
+		var targets []string
+		for _, v := range runtimeVariantsForFixture(f) {
+			targets = append(targets, v.Runtime+"/"+v.PostgresDriver)
+		}
+		require.Subset(t, targets, []string{"node/pg", "bun/pg", "bun/bun"})
+		require.True(t, fixtureHasSurface(f, "postgres_runtime"), "the PostgreSQL fixture must execute the generated app")
+		require.FileExists(t, filepath.Join(repoRoot(t), "testdata/codegen_matrix", f.Path, "runtime.cjs"))
+		return
+	}
+	t.Fatal("missing PostgreSQL runtime fixture")
 }

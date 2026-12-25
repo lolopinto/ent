@@ -1,7 +1,13 @@
 import {
   ActionOperation,
   ConstraintType,
+  DateType,
+  DateListType,
+  IntegerListType,
+  StructType,
+  StructTypeAsList,
   EnumType,
+  EnumListType,
   EntSchema,
   StringType,
   TimestamptzType,
@@ -20,7 +26,48 @@ const SearchDocumentSchema = new EntSchema({
     handle: citext("document_handle", true),
     slug: citext("document_slug"),
     alias: citext("document_alias"),
-    title: StringType(),
+    title: StringType({ unique: true }),
+    publishedOn: DateType({ serverDefault: new Date("2024-01-02T12:00:00Z") }),
+    reviewDates: DateListType({ nullable: true, nullableContents: true }),
+    tags: EnumListType({
+      tsType: "Tag",
+      values: ["ONE", "TWO"],
+      nullable: true,
+      nullableContents: true,
+    }),
+    ranks: IntegerListType({ serverDefault: [] }),
+    lookup: StructType({
+      tsType: "DocumentLookup",
+      storageKey: "lookup_key",
+      nullable: true,
+      unique: true,
+      fields: { externalId: StringType() },
+    }),
+    prefs: StructType({
+      tsType: "DocumentPrefs",
+      serverDefault: { theme: "light" },
+      fields: {
+        theme: StringType(),
+        note: StringType({ nullable: true }),
+        detail: StructType({
+          tsType: "DocumentDetail",
+          nullable: true,
+          fields: { text: StringType() },
+        }),
+        history: StructTypeAsList({
+          tsType: "DocumentRevision",
+          nullable: true,
+          fields: {
+            title: StringType(),
+            author: StructType({
+              tsType: "RevisionAuthor",
+              nullable: true,
+              fields: { fullName: StringType() },
+            }),
+          },
+        }),
+      },
+    }),
     body: StringType({
       nullable: true,
     }),

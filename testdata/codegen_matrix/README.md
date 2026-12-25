@@ -73,7 +73,17 @@ The matrix catalog lives in `features.yml`.
   parameters. It creates a generated temporary database for isolation and runs when
   `ENT_CODEGEN_MATRIX_POSTGRES_URL` or a Postgres `DB_CONNECTION_STRING` is
   present; otherwise it skips locally. Go CI already provides Postgres. It runs
-  both the default Node/pg path and the Bun/Bun SQL path, and includes the same
+  Node/pg, Bun/pg and Bun/Bun SQL. The strict TypeScript consumer checks
+  preview and persisted types. The runtime checks generated JSONB unique
+  lookups and reads the same stored row through Ent and GraphQL, including
+  nullable dates, historical revisions and invalid required fields.
+  After typechecking, each run executes
+  runtime.cjs against the built package and checks a generated action, viewer
+  privacy, a batched load, date and list conversion, a transaction rollback
+  and a GraphQL mutation with structured JSON. The native variant sets a
+  conflicting Node/pg target in YAML to exercise environment precedence.
+  Select one variant with ENT_CODEGEN_MATRIX_RUNTIME=node_pg, bun_pg or bun_bun.
+  The fixture includes the same
   shared core DB schema fixture as `db_schema_smoke`. With `public` outside the
   branch search path, Jest checks generated primary and unique `citext` lookups,
   on-demand fields and conflict reloads for a composite unique constraint and

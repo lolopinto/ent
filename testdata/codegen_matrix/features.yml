@@ -237,6 +237,7 @@ fixtures:
       - parse_ts_schema
       - runtime_tests
       - postgres_db_codegen
+      - postgres_runtime
       - bun_runtime
       - ts_codegen
       - graphql_codegen
@@ -246,6 +247,9 @@ fixtures:
     runtime_variants:
       - id: node_pg
         runtime: node
+        postgresDriver: pg
+      - id: bun_pg
+        runtime: bun
         postgresDriver: pg
       - id: bun_bun
         runtime: bun

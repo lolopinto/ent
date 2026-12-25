@@ -2,3 +2,6 @@ codegen:
   relativeImports: true
   generatedHeader: "Codegen matrix Postgres fixture"
   fieldPrivacyEvaluated: on_demand
+  defaultEntPolicy:
+    path: "@snowtop/ent"
+    policyName: AllowIfViewerHasIdentityPrivacyPolicy
