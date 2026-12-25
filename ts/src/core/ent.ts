@@ -1071,6 +1071,14 @@ function mutateRowSync(
   }
 }
 
+/**
+ * Append one column's value to `values` in INSERT or UPDATE placeholder order.
+ * If `fieldsToLog` is supplied, append its possibly redacted value to `logValues`.
+ *
+ * The caller uses the returned parameter to render the PostgreSQL placeholder
+ * from the same column metadata that determined how to encode the value.
+ * For example, `$1::text::jsonb` keeps Bun SQL from encoding serialized JSON twice.
+ */
 function bindColumn(options: CreateRowOptions, key: string, values: any[], logValues: any[]) {
   const param = SQLParameter.forColumn(options, key);
   values.push(param.value);
