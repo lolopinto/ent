@@ -321,11 +321,11 @@ features:
   - id: runtime.bun
     owns: []
     mode: explicit
-    rationale: Bun runtime changes TS schema/custom GraphQL launchers and generated GraphQL resolver export shape, so the matrix runs a full codegen fixture under Bun.
+    rationale: The Bun target selects the schema and GraphQL launchers and generated resolver exports. TestGetCommandInfoFromEntConfig covers TypeScript target selection alongside the matrix.
   - id: postgres_driver.bun
     owns: []
     mode: explicit
-    rationale: Bun's native Postgres driver changes generated value/result conversion helpers for enum, list, and custom field types.
+    rationale: The matrix exercises generated conversions with native Bun SQL. The core db_search_path tests also select the driver through defineConfig.
   - id: codegen.prettier_formatter
     owns: [codegen.prettier]
     mode: explicit

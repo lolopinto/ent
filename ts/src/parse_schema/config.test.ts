@@ -1,6 +1,31 @@
 import { defineConfig } from "../config";
 import { parseSchema } from "./parse";
 
+test("runtime targets can accompany extensions and shared revisions", async () => {
+  const config = defineConfig({
+    runtime: "bun",
+    postgresDriver: "pg",
+    extensions: [{ name: "vector" }],
+    sharedRevisions: { ids: ["first"] },
+  });
+  const parsed = await parseSchema({}, undefined, config);
+  expect(parsed.sharedRevisions?.ids).toEqual(["first"]);
+  expect(parsed.globalSchema?.dbExtensions).toMatchObject([{ name: "vector" }]);
+});
+
+test.each([
+  ["runtime", "deno"],
+  ["postgresDriver", "jdbc"],
+])("ent.config.ts validates %s before environment overrides", (key, value) => {
+  const previous = process.env;
+  try {
+    process.env = { ...previous, ENT_RUNTIME: "node", ENT_POSTGRES_DRIVER: "pg" };
+    expect(() => defineConfig({ [key]: value })).toThrow("invalid " + key);
+  } finally {
+    process.env = previous;
+  }
+});
+
 test("shared revisions reach codegen with and without extensions", async () => {
   const sharedRevisions = {
     ids: ["first", "second"],

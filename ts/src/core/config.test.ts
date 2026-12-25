@@ -1,3 +1,4 @@
+import { defineConfig } from "../config";
 import { loadConfig } from "./config";
 import DB, { Dialect } from "./db";
 import { logEnabled, logIf } from "./logger";
@@ -12,6 +13,7 @@ afterEach(async () => {
     (DB as any).instance = undefined;
   }
   (DB as any).dialect = undefined;
+  DB.configureProject({});
 });
 
 describe("postgres", () => {
@@ -416,6 +418,54 @@ describe("sqlite", () => {
     expect(connStr).not.toEqual(process.env.DB_CONNECTION_STRING);
     expect(db.db.dialect).toBe(Dialect.SQLite);
   });
+});
+
+test("ent.config.ts selects the runtime and driver at startup", () => {
+  process.env.DB_CONNECTION_STRING = "postgres://localhost/test";
+  const config = defineConfig({ runtime: "bun", postgresDriver: "pg" });
+  expect(DB.instance).toBeUndefined();
+  loadConfig(config);
+  expect(DB.getInstance().db).toMatchObject({
+    runtime: "bun",
+    postgresDriver: "pg",
+  });
+});
+
+test("a later connection inherits shared runtime and extension settings", () => {
+  const config = defineConfig({
+    runtime: "bun",
+    postgresDriver: "pg",
+    extensions: [{ name: "vector", installSchema: "shared" }],
+  });
+  loadConfig(config);
+  expect(DB.instance).toBeUndefined();
+  expect(DB.getExtensionSchema("vector")).toBe("shared");
+  loadConfig({ dbConnectionString: "sqlite:///" });
+  expect(DB.getInstance().db.runtime).toBe("bun");
+  expect(DB.getInstance().db.postgresDriver).toBe("pg");
+});
+
+test("a legacy YAML target cannot replace a shared TypeScript target", () => {
+  loadConfig(defineConfig({ runtime: "bun", postgresDriver: "pg" }));
+  loadConfig(Buffer.from("runtime: node\npostgresDriver: bun\ndbConnectionString: postgres://localhost/test"));
+  expect(DB.getInstance().db).toMatchObject({
+    runtime: "bun",
+    postgresDriver: "pg",
+  });
+});
+
+test("environment overrides ent.config.ts while explicit app options win", () => {
+  const config = defineConfig({ runtime: "bun", postgresDriver: "bun" });
+  loadConfig(config);
+  process.env.ENT_RUNTIME = "node";
+  process.env.ENT_POSTGRES_DRIVER = "pg";
+  process.env.DB_CONNECTION_STRING = "postgres://localhost/test";
+  expect(DB.getInstance().db).toMatchObject({
+    runtime: "node",
+    postgresDriver: "pg",
+  });
+  loadConfig({ runtime: "bun" });
+  expect(DB.getInstance().db.runtime).toBe("bun");
 });
 
 test("environment overrides YAML while explicit objects take precedence", () => {

@@ -1103,3 +1103,24 @@ func testType(t *testing.T, exp expType, typ enttype.Type) {
 		require.Nil(t, exp.relativeMathInfo)
 	}
 }
+
+// A new field type can opt into JSON conversion without changing the generator.
+type customJSONField struct{ enttype.StringType }
+
+func (*customJSONField) JSONDecoder(list bool) string {
+	if list {
+		return "decodeValues"
+	}
+	return "decodeValue"
+}
+
+func TestJSONDecoder(t *testing.T) {
+	custom := &customJSONField{}
+	assert.Equal(t, "decodeValue", enttype.JSONConvertFunc(custom))
+	assert.Equal(t, "decodeValues", enttype.JSONConvertFunc(&enttype.NullableArrayListType{ElemType: custom}))
+	assert.Equal(t, "convertDate", enttype.JSONConvertFunc(&enttype.NullableTimestampType{}))
+	assert.Equal(t, "convertDateList", enttype.JSONConvertFunc(&enttype.ArrayListType{ElemType: &enttype.NullableTimestamptzType{}}))
+	for _, typ := range []enttype.Type{&enttype.DateType{}, &enttype.TimeType{}, &enttype.NullableTimetzType{}, &enttype.JSONBType{}} {
+		assert.Empty(t, enttype.JSONConvertFunc(typ))
+	}
+}

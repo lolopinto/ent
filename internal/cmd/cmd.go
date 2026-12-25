@@ -1,7 +1,10 @@
 package cmd
 
 import (
+	"encoding/json"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 
 	"github.com/lolopinto/ent/internal/codegen/codegenapi"
@@ -119,7 +122,6 @@ func (cmdInfo *CommandInfo) MaybeSetupSwcrc(dirPath string) func() {
 }
 
 func GetCommandInfo(dirPath string, fromTest bool) (*CommandInfo, error) {
-	env := os.Environ()
 	var cfg *runtimeConfig
 	if !fromTest {
 		var err error
@@ -135,6 +137,23 @@ func GetCommandInfo(dirPath string, fromTest bool) (*CommandInfo, error) {
 	if err != nil {
 		return nil, err
 	}
+	if !fromTest {
+		target, driver, err = ProjectRuntime(dirPath, target, driver)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return commandInfo(dirPath, fromTest, target, driver), nil
+}
+
+// CommandForConfig keeps the schema reader, GraphQL scripts and generated
+// exports on the same target already selected for this codegen invocation.
+func CommandForConfig(cfg codegenapi.Config, fromTest bool) *CommandInfo {
+	return commandInfo(cfg.GetAbsPathToRoot(), fromTest, cfg.Runtime(), cfg.PostgresDriver())
+}
+
+func commandInfo(dirPath string, fromTest bool, target codegenapi.Runtime, driver codegenapi.PostgresDriver) *CommandInfo {
+	env := os.Environ()
 	runtime, postgresDriver := string(target), string(driver)
 	cmdName := "ts-node"
 	var cmdArgs []string
@@ -192,5 +211,64 @@ func GetCommandInfo(dirPath string, fromTest bool) (*CommandInfo, error) {
 		Env:     env,
 		UseSwc:  useSwc,
 		Runtime: runtime,
-	}, nil
+	}
+}
+
+// ProjectRuntime reads only the launcher and driver. The schema reader owns
+// interpretation of ent.config.ts, including imports and choice of file.
+// Projects without a TypeScript config keep the existing YAML/env target.
+func ProjectRuntime(dir string, launcher codegenapi.Runtime, driver codegenapi.PostgresDriver) (codegenapi.Runtime, codegenapi.PostgresDriver, error) {
+	for _, name := range []string{"src/ent.config.ts", "ent.config.ts"} {
+		if _, err := os.Stat(filepath.Join(dir, name)); os.IsNotExist(err) {
+			continue
+		} else if err != nil {
+			return "", "", err
+		}
+		target, pg, err := readProjectRuntime(dir, launcher, launcher, driver)
+		if err == nil {
+			return target, pg, nil
+		}
+		// A TS project can require a different loader from the legacy YAML
+		// target (e.g. a Bun ESM project on a machine with ts-node). Accept
+		// the other loader only if the resolved config actually selects it.
+		other := codegenapi.RuntimeBun
+		if launcher == codegenapi.RuntimeBun {
+			other = codegenapi.RuntimeNode
+		}
+		if target, pg, retryErr := readProjectRuntime(dir, other, launcher, driver); retryErr == nil && target == other {
+			return target, pg, nil
+		}
+		return "", "", fmt.Errorf("reading %s: %w", name, err)
+	}
+	return launcher, driver, nil
+}
+
+func readProjectRuntime(dir string, launcher, defaultRuntime codegenapi.Runtime, driver codegenapi.PostgresDriver) (codegenapi.Runtime, codegenapi.PostgresDriver, error) {
+	info := commandInfo(dir, false, launcher, driver)
+	if info.UseSwc {
+		defer info.MaybeSetupSwcrc(dir)()
+	}
+	script := util.GetPathToScript("scripts/read_runtime.ts", dir, false, info.Runtime)
+	command := exec.Command(info.Name, append(info.Args, script)...)
+	command.Dir = dir
+	// Do not pass info.Env here. It contains synthesized defaults which
+	// would mask the TypeScript settings we are trying to discover.
+	if info.UseSwc {
+		command.Env = append(os.Environ(), "SWCRC=true")
+	}
+	out, err := command.Output()
+	if err != nil {
+		if exit, ok := err.(*exec.ExitError); ok {
+			return "", "", fmt.Errorf("%w: %s", err, exit.Stderr)
+		}
+		return "", "", err
+	}
+	var cfg runtimeConfig
+	if err := json.Unmarshal(out, &cfg); err != nil {
+		return "", "", err
+	}
+	if cfg.Runtime == "" && cfg.PostgresDriver == "" {
+		return defaultRuntime, driver, nil
+	}
+	return codegenapi.ResolveRuntime(cfg.Runtime, cfg.PostgresDriver)
 }

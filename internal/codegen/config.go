@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/lolopinto/ent/internal/cmd"
 	"github.com/lolopinto/ent/internal/codegen/codegenapi"
 	"github.com/lolopinto/ent/internal/codepath"
 	"github.com/lolopinto/ent/internal/devschema"
@@ -258,6 +259,17 @@ func (cfg *Config) getDatabaseMigrationConfig() *DatabaseMigrationConfig {
 	if cfg.config != nil && cfg.config.DatabaseMigration != nil {
 		return cfg.config.DatabaseMigration
 	}
+	return nil
+}
+
+// LoadProjectRuntime runs only for TypeScript commands. Database maintenance
+// commands can still use NewConfig without executing application code.
+func (cfg *Config) LoadProjectRuntime() error {
+	runtime, driver, err := cmd.ProjectRuntime(cfg.absPathToRoot, cfg.Runtime(), cfg.PostgresDriver())
+	if err != nil {
+		return err
+	}
+	cfg.runtime, cfg.postgresDriver = runtime, driver
 	return nil
 }
 

@@ -74,7 +74,40 @@ To preserve single quotes or other project formatting preferences, add a project
 
 ## runtime
 
-Because there could be so many possible entrypoints into the framework e.g. GraphQL endpoint, REST API endpoint, tests, migration script, etc, there's no way to automatically configure runtime behavior so it has to be done manually via calling `loadConfig`.
+Declare the runtime and PostgreSQL driver once for codegen and the application.
+
+```ts title="src/ent.config.ts"
+import { defineConfig } from "@snowtop/ent/config";
+
+export default defineConfig({
+  runtime: "bun",
+  postgresDriver: "pg",
+});
+```
+
+`tsent` reads the module before launching the schema and GraphQL scripts.
+Run `tsent codegen` after switching targets. Start each application process
+with Node or Bun and import the same module before opening a connection.
+
+```ts title="src/setup.ts"
+import { loadConfig } from "@snowtop/ent";
+import config from "./ent.config";
+
+loadConfig(config);
+```
+
+Pass the result of `defineConfig` directly to register project defaults.
+The connection stays lazy. Supply `DB_CONNECTION_STRING`, use
+`config/database.yml`, or call `loadConfig({ dbConnectionString })` later.
+For native SQL on Bun set `postgresDriver` to `"bun"`.
+
+- When you move either target setting to TypeScript, move both together.
+  Unspecified values default to `"node"` and `"pg"`. Existing projects with
+  neither setting in TypeScript can keep using `ent.yml` and `loadConfig()`.
+- `ENT_RUNTIME` and `ENT_POSTGRES_DRIVER` override the project defaults during
+  codegen and connection setup.
+- Runtime and driver values in a plain object passed to `loadConfig` are
+  explicit overrides. This also applies if you spread the config into an object.
 
 ### loadConfig
 
@@ -99,6 +132,8 @@ export type env = "production" | "test" | "development";
 export declare type DBDict = Partial<Record<env, Database>>;
 
 export interface Config {
+  runtime?: "node" | "bun";
+  postgresDriver?: "pg" | "bun";
   dbConnectionString?: string; // raw db connection string
   dbFile?: string; // config/database.yml is default
   db?: Database | DBDict;
@@ -244,8 +279,8 @@ database or connection. Keep application table lookup separate from extension SQ
 Declare PostgreSQL extensions once in `src/ent.config.ts`. The TypeScript
 schema reader accepts this file or `ent.config.ts` at the application root.
 Use only one. Keeping it under `src` works with projects that compile that
-directory to `dist`. Omit the file if you have neither extensions nor
-[shared revisions](#database-wide-revisions).
+directory to `dist`. You can combine extensions with the [runtime settings](#runtime)
+and [shared revisions](#database-wide-revisions) in the same module.
 
 ```ts title="src/ent.config.ts"
 import { defineConfig } from "@snowtop/ent/config";
@@ -260,11 +295,10 @@ export default defineConfig({
 });
 ```
 
-The file accepts `extensions`, `sharedRevisions` or both. Keep other
-settings in `ent.yml`. The schema reader imports the default export during
-codegen. Keep the module free of database connections, server startup and
-imports of generated entities. A plain default export with the same shape
-also works. See [extension options](/docs/ent-schema/global-schema#database-extensions).
+The launcher and the schema reader can each import this module during codegen.
+Keep it free of database connections, server startup and imports of generated
+entities. Use `defineConfig` for shared runtime defaults. See
+[extension options](/docs/ent-schema/global-schema#database-extensions).
 
 If you declare extensions, import the module in each application entry point,
 including workers and test setup. Call `loadConfig` before constructing extension expressions or
@@ -303,7 +337,7 @@ and version pins. Import packages such as `@snowtop/ent-postgis` and
 the registered types and their arrays in each database. The `pg` driver
 uses pool-local parsers. Native SQL uses result column metadata available
 in Bun 1.4.4 or later. Custom `pg` pool options such as `types` still
-require `postgresDriver: pg`.
+require `postgresDriver: "pg"`.
 
 ### pgvector outside the application schema
 
