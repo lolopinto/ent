@@ -11,7 +11,7 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 
 ### Added
 
-- Fetch applications can use `buildFetchContext` and `createGraphQLFetchHandler` for GraphQL JSON requests. Bun now opens SQLite databases with `bun:sqlite` and matches Node’s foreign key enforcement and read and write counts. The SQLite test helper exposes the shared driver interface (#2070).
+- Fetch applications can use `buildFetchContext` and `createGraphQLFetchHandler` for GraphQL JSON requests. Bun now opens SQLite databases with `bun:sqlite` and enforces foreign keys like Node (#2070).
 - Scalar lists can declare `nullableContents: true` independently of column nullability in TypeScript and GraphQL (#2068).
 - Use `query.ExtensionEq` and `query.ExtensionNotEq` for explicit comparisons on PostgreSQL extension columns outside the search path (#2066).
 - Share PostgreSQL extension declarations between codegen and the runtime with `ent.config.ts`. Pass the imported config to `loadConfig` before opening a database connection or building queries (#2066).
@@ -19,6 +19,9 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 
 ### Changed
 
+- **Breaking for SQLite test helpers and custom adapters** — `TempDB.getSqliteClient()` now exposes the shared `SqliteDatabase` interface. Replace `better-sqlite3`-specific calls with shared methods such as `exec` and `prepare`. Custom adapters must supply the database `name` and each statement’s `reader` flag (#2070).
+- **Breaking for raw SQLite queries** — `query()` and `querySync()` now return the first row for reads without parameters. Writes without `RETURNING` return `rows: []` and the affected `rowCount`. Use `RETURNING` to retrieve an inserted ID (#2070).
+- **Breaking for generated GraphQL field types** — Built-in resolvers now use `Context` for viewer and cache access. If custom code needs the Node request or response, declare a `RequestContext` argument on the custom resolver and keep using the Express transport (#2070).
 - **Breaking for nested timestamps** — After `tsent codegen --write-all`, nested `TimestampType()` and `TimestamptzType()` values are JavaScript `Date` objects on Node and Bun. The TypeScript type was already `Date`. Call `.toISOString()` where you relied on strings. JSON storage and GraphQL responses still use ISO strings (#2068).
 - **Breaking for historical JSON and partial rows** — Regenerated entities throw on load if a required field is missing or null, including keys in nested JSON. Backfill existing records or mark optional fields `nullable: true` before regenerating (#2068).
 - **Breaking for lists with null elements** — Writes and regenerated reads reject null elements by default. Remove them or set `nullableContents: true` on supported lists. `nullable: true` only allows the list itself to be null (#2068).
