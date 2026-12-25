@@ -1,0 +1,9 @@
+{
+  "compilerOptions": {
+    "baseUrl": "..",
+    "paths": {
+      "@snowtop/ent": ["src/index.ts"],
+      "@snowtop/ent/*": ["src/*"]
+    }
+  }
+}

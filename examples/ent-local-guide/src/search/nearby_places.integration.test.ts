@@ -1,4 +1,5 @@
-import { IDViewer } from "@snowtop/ent";
+import { Place } from "src/ent/place";
+import { DB, IDViewer } from "@snowtop/ent";
 import { geoPoint } from "@snowtop/ent-postgis";
 import CreatePlaceAction from "src/ent/place/actions/create_place_action";
 import CreatePlaceReviewAction, {
@@ -29,6 +30,18 @@ function seededCenter(seed: string) {
 
 describe("local guide nearby search integration", () => {
   dbTest("creates places with reviews and favorites, then loads nearby places", async () => {
+    // Verify the selected test database before issuing any writes.
+    const { config } = DB.getInstance().db;
+    expect(config.host).toBe("localhost");
+    expect(config.port).toBe(Number(process.env.POSTGRES_PORT || 54329));
+    expect(config.database).toBe(process.env.POSTGRES_TEST_DB);
+    const target = await DB.getInstance().getPool().query(
+      "SELECT current_database() AS name",
+    );
+    expect(target.rows[0].name).toBe(process.env.POSTGRES_TEST_DB);
+    expect(DB.getInstance().db.postgresDriver).toBe(
+      process.env.ENT_POSTGRES_DRIVER ?? "pg",
+    );
     const suffix = uniqueSuffix();
     const center = seededCenter(suffix);
     const nearbyCenter = geoPoint(
@@ -91,6 +104,14 @@ describe("local guide nearby search integration", () => {
     await FavoritePlace.create(fanViewer, fan)
       .addFavoritePlace(exactPlace.id)
       .builder.saveX();
+
+    // The generated policy allows a viewer with the entity's own ID.
+    const reloaded = await Place.loadX(
+      new IDViewer(exactPlace.id),
+      exactPlace.id,
+    );
+    expect(reloaded.location).toEqual(exactPlace.location);
+    expect(reloaded.location.srid).toBe(4326);
 
     const rows = await nearbyPlaces({
       center,

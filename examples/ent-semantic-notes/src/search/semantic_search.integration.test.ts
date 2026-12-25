@@ -1,3 +1,4 @@
+import { NoteChunk } from "src/ent/note_chunk";
 import { DB, IDViewer } from "@snowtop/ent";
 import type { NoteChunkCreateInput } from "src/ent/note_chunk/actions/create_note_chunk_action";
 import CreateNoteAction from "src/ent/note/actions/create_note_action";
@@ -25,6 +26,18 @@ describe("semantic notes search integration", () => {
       }
       expect(rows[0].search_path).toBe(expected.join(","));
     }
+    // Verify the selected test database before issuing any writes.
+    const { config } = DB.getInstance().db;
+    expect(config.host).toBe("localhost");
+    expect(config.port).toBe(Number(process.env.POSTGRES_PORT || 54330));
+    expect(config.database).toBe(process.env.POSTGRES_TEST_DB);
+    const target = await DB.getInstance().getPool().query(
+      "SELECT current_database() AS name",
+    );
+    expect(target.rows[0].name).toBe(process.env.POSTGRES_TEST_DB);
+    expect(DB.getInstance().db.postgresDriver).toBe(
+      process.env.ENT_POSTGRES_DRIVER ?? "pg",
+    );
     const suffix = uniqueSuffix();
     const queryEmbedding = [1, 0, 0, 0, 0, 0];
 
@@ -96,6 +109,14 @@ describe("semantic notes search integration", () => {
       content: `Filtered chunk ${suffix}`,
       embedding: queryEmbedding as never,
     }).saveX();
+
+    // The generated policy allows a viewer with the entity's own ID.
+    const reloaded = await NoteChunk.loadX(
+      new IDViewer(exactChunk.id),
+      exactChunk.id,
+    );
+    expect(exactChunk.embedding).toEqual(queryEmbedding);
+    expect(reloaded.embedding).toEqual(queryEmbedding);
 
     const rows = await semanticChunkSearch({
       workspaceID: String(workspace.id),

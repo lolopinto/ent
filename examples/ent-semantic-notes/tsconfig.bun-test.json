@@ -1,0 +1,11 @@
+{
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": {
+      "src/*": ["src/*"],
+      "@snowtop/ent": ["../../ts/src/index.ts"],
+      "@snowtop/ent/*": ["../../ts/src/*"],
+      "@snowtop/ent-pgvector": ["../../ts/packages/ent-pgvector/src/pgvector.ts"]
+    }
+  }
+}

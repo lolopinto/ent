@@ -2,7 +2,7 @@ import { buildQueryData, DB } from "@snowtop/ent";
 import { Expression } from "@snowtop/ent/core/clause";
 import { Dialect } from "@snowtop/ent/core/db";
 import { TempDB } from "@snowtop/ent/testutils/db/temp_db";
-import { nearestNeighbor } from "./pgvector";
+import { nearestNeighbor, VectorType } from "./pgvector";
 
 const postgres =
   process.env.ENT_PGVECTOR_TEST === "true" ? describe : describe.skip;
@@ -38,7 +38,9 @@ postgres("pgvector installed outside the dev search path", () => {
     "nearestNeighbor works with includePublic=%s",
     async (includePublic) => {
       DB.initDB({
-        postgresDriver: "pg",
+        runtime: "Bun" in globalThis ? "bun" : "node",
+        postgresDriver:
+          process.env.ENT_POSTGRES_DRIVER === "bun" ? "bun" : "pg",
         db: {
           host: "localhost",
           port: options.postgresPort,
@@ -51,16 +53,28 @@ postgres("pgvector installed outside the dev search path", () => {
       });
       tdb.trackRuntimeDB();
       const pool = DB.getInstance().getPool();
+      expect(DB.getInstance().db.postgresDriver).toBe(
+        process.env.ENT_POSTGRES_DRIVER ?? "pg",
+      );
+      const vector = VectorType({ dimensions: 2 });
+      const write = await pool.query(
+        `INSERT INTO items VALUES ($1, $2) RETURNING embedding AS value,
+          embedding::text AS plain, ARRAY[embedding, NULL] AS embeddings`,
+        [includePublic ? 4 : 3, vector.format([5, 6])],
+      );
+      expect(write.rows).toEqual([
+        { value: [5, 6], plain: "[5,6]", embeddings: [[5, 6], null] },
+      ]);
       const nearest = nearestNeighbor("embedding", [0, 0], { metric: "l2" });
       const { query, values } = buildQueryData({
         tableName: "items",
         clause: Expression("TRUE"),
-        fields: ["id", nearest.field],
+        fields: ["id", "embedding", nearest.field],
         orderby: [nearest.orderBy],
         limit: 1,
       });
       expect((await pool.query(query, values)).rows).toEqual([
-        { id: 1, distance: 0 },
+        { id: 1, embedding: [0, 0], distance: 0 },
       ]);
       const result = await pool.query(
         "SELECT to_regclass('only_in_extensions') IS NULL AS isolated",

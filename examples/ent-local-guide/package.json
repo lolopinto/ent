@@ -9,6 +9,7 @@
   },
   "scripts": {
     "test": "jest",
+    "test:bun": "DB_CONNECTION_STRING= ENT_RUNTIME=bun ENT_POSTGRES_DRIVER=${ENT_POSTGRES_DRIVER:-bun} POSTGRES_TEST_DB=${POSTGRES_TEST_DB:-ent-local-guide} bun test --tsconfig-override ./tsconfig.bun-test.json --preload ./src/testsetup/setup.ts ./src/search/nearby_places.integration.test.ts",
     "db:up": "docker compose -f docker-compose.dev.yml up -d db",
     "db:down": "docker compose -f docker-compose.dev.yml down",
     "codegen": "npm run db:up && LOCAL_SCRIPT_PATH=true LOCAL_AUTO_SCHEMA=true go run ../../tsent/main.go codegen",
