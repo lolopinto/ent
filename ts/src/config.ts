@@ -1,5 +1,6 @@
-import type { RuntimeDBExtension } from "./core/config";
+import type { PostgresDriver, RuntimeDBExtension, RuntimeMode } from "./core/config";
 import { resolveExtensions } from "./core/extensions";
+import { validateRuntime } from "./core/runtime";
 
 // Whole revisions applied once by the database owner. A branch verifies
 // these prerequisites before advancing its own Alembic history.
@@ -9,8 +10,11 @@ export interface SharedRevisions {
   requires?: Record<string, Record<string, string[]>>;
 }
 
-// Importing a config must not initialize the application's database.
-export interface EntConfig {
+// loadConfig distinguishes shared project defaults from an application's
+// explicit connection options. Importing the project must not open a pool.
+export class EntConfig {
+  runtime?: RuntimeMode;
+  postgresDriver?: PostgresDriver;
   extensions?: RuntimeDBExtension[];
   sharedRevisions?: SharedRevisions;
 }
@@ -68,20 +72,27 @@ function validateSharedRevisions(shared: SharedRevisions) {
 export function defineConfig(config: EntConfig): EntConfig {
   if (
     !config ||
-    (config.extensions === undefined && config.sharedRevisions === undefined) ||
+    (config.runtime === undefined &&
+      config.postgresDriver === undefined &&
+      config.extensions === undefined &&
+      config.sharedRevisions === undefined) ||
     (config.extensions !== undefined && !Array.isArray(config.extensions)) ||
     Object.keys(config).some(
-      (key) => key !== "extensions" && key !== "sharedRevisions",
+      (key) =>
+        !["runtime", "postgresDriver", "extensions", "sharedRevisions"].includes(key),
     )
   ) {
     throw new Error(
-      "ent.config.ts must default-export extensions or sharedRevisions. Keep other settings in ent.yml.",
+      "Expected runtime, postgresDriver, extensions or sharedRevisions in ent.config.ts.",
     );
   }
   if (config.sharedRevisions !== undefined) {
     validateSharedRevisions(config.sharedRevisions);
   }
-  return config.extensions
-    ? { ...config, extensions: resolveExtensions(config.extensions) }
-    : config;
+  validateRuntime(config);
+  const resolved = Object.assign(new EntConfig(), config);
+  if (config.extensions) {
+    resolved.extensions = resolveExtensions(config.extensions);
+  }
+  return resolved;
 }

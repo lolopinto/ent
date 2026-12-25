@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/lolopinto/ent/internal/cmd"
+	"github.com/lolopinto/ent/internal/codegen/codegenapi"
 	"github.com/lolopinto/ent/internal/util"
 )
 
@@ -23,7 +24,23 @@ func ParseSchemaFromTSDir(dirPath string, fromTest bool) (*Schema, error) {
 	return ParseSchema(b)
 }
 
+func ParseSchemaFromConfig(cfg codegenapi.Config) (*Schema, error) {
+	b, err := getRawSchema(cfg.GetAbsPathToRoot(), false, cmd.CommandForConfig(cfg, false))
+	if err != nil {
+		return nil, err
+	}
+	return ParseSchema(b)
+}
+
 func GetRawSchema(dirPath string, fromTest bool) ([]byte, error) {
+	info, err := cmd.GetCommandInfo(dirPath, fromTest)
+	if err != nil {
+		return nil, err
+	}
+	return getRawSchema(dirPath, fromTest, info)
+}
+
+func getRawSchema(dirPath string, fromTest bool, cmdInfo *cmd.CommandInfo) ([]byte, error) {
 	schemaPath := filepath.Join(dirPath, "src", "schema")
 	info, err := os.Stat(schemaPath)
 	if err != nil {
@@ -31,11 +48,6 @@ func GetRawSchema(dirPath string, fromTest bool) ([]byte, error) {
 	}
 	if !info.IsDir() {
 		return nil, fmt.Errorf("expected schema to be a directory")
-	}
-
-	cmdInfo, err := cmd.GetCommandInfo(dirPath, fromTest)
-	if err != nil {
-		return nil, err
 	}
 
 	cmdArgs := append(

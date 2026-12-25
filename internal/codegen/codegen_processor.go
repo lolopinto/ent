@@ -443,6 +443,9 @@ func NewCodegenProcessor(currentSchema *schema.Schema, configPath string, option
 		if err != nil {
 			return nil, err
 		}
+		if err := cfg.LoadProjectRuntime(); err != nil {
+			return nil, err
+		}
 	}
 	cfg.SetDebugMode(opt.debugMode)
 	cfg.SetDebugFilesMode(opt.debugFilesMode)

@@ -3,7 +3,7 @@ import { load } from "js-yaml";
 import { DateTime } from "luxon";
 import pg, { Pool, PoolClient, PoolConfig } from "pg";
 import { log } from "./logger";
-import { resolveRuntime } from "./runtime";
+import { resolveRuntime, type RuntimeOptions } from "./runtime";
 import type {
   PostgresDriver,
   RuntimeDBExtension,
@@ -122,7 +122,6 @@ interface DatabaseInfo {
 }
 
 interface clientConfigArgs {
-  runtimeSource?: "object" | "yaml";
   runtime?: RuntimeMode;
   postgresDriver?: PostgresDriver;
   connectionString?: string;
@@ -138,8 +137,11 @@ interface clientConfigArgs {
 // db in Config file (helpful for test vs development)
 // database file in yml file
 // database/config.yml
-function getClientConfig(args?: clientConfigArgs): DatabaseInfo | null {
-  const { runtime, postgresDriver } = resolveRuntime(args, args?.runtimeSource);
+function getClientConfig(
+  defaults: RuntimeOptions | undefined,
+  args?: clientConfigArgs,
+): DatabaseInfo | null {
+  const { runtime, postgresDriver } = resolveRuntime(args, defaults);
 
   // if there's a db connection string, use that first
   const str = process.env.DB_CONNECTION_STRING;
@@ -456,6 +458,7 @@ export default class DB {
   static instance: DB;
   static dialect: Dialect;
   private static configuredExtensions: RuntimeDBExtension[] = [];
+  private static configuredRuntime?: RuntimeOptions;
 
   private q: Connection;
   private constructor(public db: DatabaseInfo) {
@@ -584,7 +587,7 @@ export default class DB {
       return DB.instance;
     }
 
-    const clientConfig = getClientConfig();
+    const clientConfig = getClientConfig(DB.configuredRuntime);
     if (!clientConfig) {
       throw new Error("could not load client config");
     }
@@ -610,8 +613,24 @@ export default class DB {
     return Dialect.Postgres;
   }
 
-  // An extension-only loadConfig(config) can run before environment setup.
-  // A later explicit or lazy connection inherits these application defaults.
+  // Project declarations can precede both environment setup and a later
+  // loadConfig call with the application's connection details.
+  static configureProject({
+    runtime,
+    postgresDriver,
+    extensions,
+  }: RuntimeOptions & { extensions?: RuntimeDBExtension[] }) {
+    DB.configureExtensions(extensions ?? []);
+    DB.configuredRuntime =
+      runtime === undefined && postgresDriver === undefined
+        ? undefined
+        : { runtime, postgresDriver };
+  }
+
+  static resolveFileRuntime(legacy: RuntimeOptions) {
+    return resolveRuntime({}, DB.configuredRuntime ?? legacy);
+  }
+
   static configureExtensions(extensions: RuntimeDBExtension[]) {
     if (DB.instance) {
       throw new Error("Load ent.config.ts before opening the database");
@@ -620,7 +639,7 @@ export default class DB {
   }
 
   static initDB(args?: clientConfigArgs) {
-    const config = getClientConfig(args);
+    const config = getClientConfig(DB.configuredRuntime, args);
     if (config) {
       const existing = DB.instance;
       if (existing) {
