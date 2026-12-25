@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -72,12 +73,70 @@ export default { runtime, postgresDriver: "bun" };`), 0644))
 	require.Equal(t, "bun", info.Name)
 	require.Contains(t, info.Env, "ENT_POSTGRES_DRIVER=bun")
 
+	t.Run("Bun project with both launchers installed", func(t *testing.T) {
+		if _, err := exec.LookPath("bun"); err != nil {
+			t.Skip("Bun unavailable")
+		}
+		root := t.TempDir()
+		require.NoError(t, os.Symlink(filepath.Join(ts, "node_modules"), filepath.Join(root, "node_modules")))
+		require.NoError(t, os.WriteFile(filepath.Join(root, "ent.config.ts"), []byte(`export default { runtime: "bun" };`), 0644))
+		info, err := GetCommandInfo(root, false)
+		require.NoError(t, err)
+		require.Equal(t, "bun", info.Name)
+
+		require.NoError(t, os.WriteFile(filepath.Join(root, "package.json"), []byte(`{"type":"module"}`), 0644))
+		require.NoError(t, os.WriteFile(filepath.Join(root, "tsconfig.json"), []byte(`{"compilerOptions":{"module":"Preserve","moduleResolution":"bundler"}}`), 0644))
+		info, err = GetCommandInfo(root, false)
+		require.NoError(t, err)
+		require.Equal(t, "bun", info.Name)
+
+		// A failed Node import must not silently switch a Node project to Bun.
+		require.NoError(t, os.WriteFile(filepath.Join(root, "ent.config.ts"), []byte(`if (!process.versions.bun) throw Error("requires Bun"); export default { runtime: "bun" };`), 0644))
+		t.Setenv("ENT_RUNTIME", "node")
+		_, err = GetCommandInfo(root, false)
+		require.ErrorContains(t, err, "ent.config.ts")
+	})
+
+	t.Run("Bun without Node", func(t *testing.T) {
+		bun, err := exec.LookPath("bun")
+		if err != nil {
+			t.Skip("Bun unavailable")
+		}
+		bin := t.TempDir()
+		require.NoError(t, os.Symlink(bun, filepath.Join(bin, "bun")))
+		// npm still installs ts-node-script, whose shebang requires node.
+		t.Setenv("PATH", bin+string(os.PathListSeparator)+filepath.Join(dir, "node_modules/.bin"))
+		_, err = exec.LookPath("ts-node-script")
+		require.NoError(t, err)
+		info, err := GetCommandInfo(dir, false)
+		require.NoError(t, err)
+		require.Equal(t, "bun", info.Name)
+	})
+
 	t.Setenv("ENT_RUNTIME", "node")
 	t.Setenv("ENT_POSTGRES_DRIVER", "pg")
 	info, err = GetCommandInfo(dir, false)
 	require.NoError(t, err)
 	require.Equal(t, "node", info.Runtime)
 	require.Contains(t, info.Env, "ENT_POSTGRES_DRIVER=pg")
+
+	t.Run("Node without Bun overrides an old Bun target", func(t *testing.T) {
+		require.NoError(t, os.Unsetenv("ENT_RUNTIME"))
+		require.NoError(t, os.Unsetenv("ENT_POSTGRES_DRIVER"))
+		node, err := exec.LookPath("node")
+		require.NoError(t, err)
+		bin := t.TempDir()
+		require.NoError(t, os.Symlink(node, filepath.Join(bin, "node")))
+		t.Setenv("PATH", bin+string(os.PathListSeparator)+filepath.Join(dir, "node_modules/.bin"))
+		_, err = exec.LookPath("bun")
+		require.Error(t, err)
+		require.NoError(t, os.WriteFile(file, []byte(`export default { runtime: "node" };`), 0644))
+		runtime, driver, err := ProjectRuntime(dir, "bun", "bun")
+		require.NoError(t, err)
+		require.Equal(t, "node", string(runtime))
+		require.Equal(t, "pg", string(driver))
+	})
+
 	require.NoError(t, os.WriteFile(file, []byte(`export default { runtime: "invalid" };`), 0644))
 	_, err = GetCommandInfo(dir, false)
 	require.ErrorContains(t, err, "invalid runtime")
