@@ -3,6 +3,7 @@ import { load } from "js-yaml";
 import { DateTime } from "luxon";
 import pg, { Pool, PoolClient, PoolConfig } from "pg";
 import { log } from "./logger";
+import { resolveRuntime, type RuntimeOptions } from "./runtime";
 import type {
   PostgresDriver,
   RuntimeDBExtension,
@@ -83,36 +84,6 @@ export enum Dialect {
   SQLite = "sqlite",
 }
 
-function normalizeRuntimeMode(runtime?: RuntimeMode | string): RuntimeMode {
-  switch (runtime) {
-    case undefined:
-    case "":
-    case "node":
-      return "node";
-    case "bun":
-      return "bun";
-    default:
-      throw new Error(`invalid runtime "${runtime}". valid values: node, bun`);
-  }
-}
-
-function normalizePostgresDriver(
-  driver?: PostgresDriver | string,
-): PostgresDriver {
-  switch (driver) {
-    case undefined:
-    case "":
-    case "pg":
-      return "pg";
-    case "bun":
-      return "bun";
-    default:
-      throw new Error(
-        `invalid postgresDriver "${driver}". valid values: pg, bun`,
-      );
-  }
-}
-
 function parseConnectionString(
   str: string,
   args?: clientConfigArgs,
@@ -166,14 +137,11 @@ interface clientConfigArgs {
 // db in Config file (helpful for test vs development)
 // database file in yml file
 // database/config.yml
-function getClientConfig(args?: clientConfigArgs): DatabaseInfo | null {
-  const runtime = normalizeRuntimeMode(
-    args?.runtime ?? (process.env.ENT_RUNTIME as RuntimeMode | undefined),
-  );
-  const postgresDriver = normalizePostgresDriver(
-    args?.postgresDriver ??
-      (process.env.ENT_POSTGRES_DRIVER as PostgresDriver | undefined),
-  );
+function getClientConfig(
+  defaults: RuntimeOptions | undefined,
+  args?: clientConfigArgs,
+): DatabaseInfo | null {
+  const { runtime, postgresDriver } = resolveRuntime(args, defaults);
 
   // if there's a db connection string, use that first
   const str = process.env.DB_CONNECTION_STRING;
@@ -320,6 +288,14 @@ function createBunSQLConfig(
   config: PoolConfig,
   searchPath: string | undefined,
 ): BunSQLConfig {
+  if (config.query_timeout) {
+    throw new Error(
+      'postgresDriver "bun" cannot enforce pg query_timeout. Use statement_timeout or postgresDriver "pg".',
+    );
+  }
+  if (config.types) {
+    throw new Error('Custom pg type parsers require postgresDriver "pg".');
+  }
   const bunConfig: BunSQLConfig = {};
   const connection: Record<string, string | number> = {};
   if (searchPath || config.options) {
@@ -482,6 +458,7 @@ export default class DB {
   static instance: DB;
   static dialect: Dialect;
   private static configuredExtensions: RuntimeDBExtension[] = [];
+  private static configuredRuntime?: RuntimeOptions;
 
   private q: Connection;
   private constructor(public db: DatabaseInfo) {
@@ -499,9 +476,7 @@ export default class DB {
       );
       db.extensions = extensions;
       const searchPath = devSchemaSearchPath(resolvedDevSchema);
-      const postgresDriver = normalizePostgresDriver(db.postgresDriver);
-      db.runtime = normalizeRuntimeMode(db.runtime);
-      db.postgresDriver = postgresDriver;
+      const postgresDriver = db.postgresDriver ?? "pg";
 
       const schemaName = resolvedDevSchema.schemaName;
 
@@ -538,7 +513,11 @@ export default class DB {
         if (searchPath || db.config.options) {
           db.config = withPgStartupOptions(db.config, searchPath);
         }
-        const pool = new Pool(db.config);
+        const types = createPoolTypes();
+        const pool = new Pool({
+          ...db.config,
+          types: withCustomParsers(types, db.config.types),
+        });
         const readyTasks: Promise<void>[] = [];
         if (resolvedDevSchema.enabled && schemaName) {
           readyTasks.push(
@@ -551,7 +530,7 @@ export default class DB {
             ),
           );
         }
-        readyTasks.push(initializeExtensions(pool, extensions, postgresDriver));
+        readyTasks.push(initializeExtensions(pool, extensions, postgresDriver, types));
         const ready =
           readyTasks.length > 0
             ? Promise.all(readyTasks).then(() => undefined)
@@ -611,7 +590,7 @@ export default class DB {
       return DB.instance;
     }
 
-    const clientConfig = getClientConfig();
+    const clientConfig = getClientConfig(DB.configuredRuntime);
     if (!clientConfig) {
       throw new Error("could not load client config");
     }
@@ -637,8 +616,24 @@ export default class DB {
     return Dialect.Postgres;
   }
 
-  // An extension-only loadConfig(config) can run before environment setup.
-  // A later explicit or lazy connection inherits these application defaults.
+  // Project declarations can precede both environment setup and a later
+  // loadConfig call with the application's connection details.
+  static configureProject({
+    runtime,
+    postgresDriver,
+    extensions,
+  }: RuntimeOptions & { extensions?: RuntimeDBExtension[] }) {
+    DB.configureExtensions(extensions ?? []);
+    DB.configuredRuntime =
+      runtime === undefined && postgresDriver === undefined
+        ? undefined
+        : { runtime, postgresDriver };
+  }
+
+  static resolveFileRuntime(legacy: RuntimeOptions) {
+    return resolveRuntime({}, DB.configuredRuntime ?? legacy);
+  }
+
   static configureExtensions(extensions: RuntimeDBExtension[]) {
     if (DB.instance) {
       throw new Error("Load ent.config.ts before opening the database");
@@ -647,7 +642,7 @@ export default class DB {
   }
 
   static initDB(args?: clientConfigArgs) {
-    const config = getClientConfig(args);
+    const config = getClientConfig(DB.configuredRuntime, args);
     if (config) {
       const existing = DB.instance;
       if (existing) {
@@ -662,28 +657,73 @@ export default class DB {
 export const defaultTimestampParser: (value: string) => string =
   pg.types.getTypeParser(pg.types.builtins.TIMESTAMP);
 
-// this is stored in the db without timezone but we want to make sure
-// it's parsed as UTC time as opposed to the local time
-pg.types.setTypeParser(pg.types.builtins.TIMESTAMP, function (val: string) {
-  return DateTime.fromSQL(val + "Z").toJSDate();
-});
-pg.types.setTypeParser(pg.types.builtins.DATE, function (val: string) {
-  return val;
-});
-
-// pg-types only exposes scalar OIDs, so we have to hard-code the array
-// OIDs we care about (DATE[] and TEXT[]). If these ever change upstream,
-// update the constants below.
-const TEXT_ARRAY_OID = 1009;
-const DATE_ARRAY_OID = 1182;
-// TEXT[] already parses to string[], so reuse that parser for DATE[]
-const parseTextArray = pg.types.getTypeParser(TEXT_ARRAY_OID as any);
-pg.types.setTypeParser(DATE_ARRAY_OID as any, function (val: string | null) {
-  if (val === null) {
-    return null;
+function withCustomParsers(
+  defaults: pg.CustomTypesConfig,
+  custom: PoolConfig["types"],
+): pg.CustomTypesConfig {
+  if (!custom) {
+    return defaults;
   }
-  return parseTextArray(val);
-});
+  // A general parser provider owns parsing. pg.TypeOverrides is an overlay.
+  // Its public getTypeParser cannot distinguish an explicit default parser
+  // from an implicit fallback. Isolate pg's registration lookup here.
+  if (!(custom instanceof pg.TypeOverrides)) {
+    return custom;
+  }
+  const overlay = custom as pg.CustomTypesConfig & {
+    getOverrides?(format: string): Record<number, unknown>;
+    _types?: pg.CustomTypesConfig;
+  };
+  if (!overlay.getOverrides) {
+    return custom;
+  }
+  const overrides = overlay.getOverrides.bind(overlay);
+  const parent = overlay._types;
+  const fallback =
+    parent && parent !== pg.types
+      ? withCustomParsers(defaults, parent)
+      : defaults;
+  return {
+    getTypeParser(oid, format = "text") {
+      return overrides(format)[oid] ?? fallback.getTypeParser(oid, format);
+    },
+  };
+}
+
+function createPoolTypes() {
+  const types = new pg.TypeOverrides();
+  // Preserve pg defaults for the rest of the process. Ent treats timestamps
+  // without a timezone as UTC and calendar dates as strings.
+  types.setTypeParser(pg.types.builtins.TIMESTAMP, (val) =>
+    DateTime.fromSQL(val + "Z").toJSDate(),
+  );
+  types.setTypeParser(pg.types.builtins.DATE, (val) => val);
+  const TEXT_ARRAY_OID = 1009;
+  const DATE_ARRAY_OID = 1182;
+  const parsers: pg.CustomTypesConfig = types;
+  types.setTypeParser(DATE_ARRAY_OID, parsers.getTypeParser(TEXT_ARRAY_OID as any));
+  return types;
+}
+
+/** Read a PostgreSQL SQLSTATE without replacing the driver's error. */
+export function getSQLState(error: unknown): string | undefined {
+  if (error === null || typeof error !== "object") {
+    return undefined;
+  }
+  const { code, errno, syscall } = error as {
+    code?: unknown;
+    errno?: unknown;
+    syscall?: unknown;
+  };
+  // Network errors such as EPIPE can also have five-character codes.
+  if (typeof errno === "number" || syscall !== undefined) {
+    return undefined;
+  }
+  const value = code === "ERR_POSTGRES_SERVER_ERROR" ? errno : code;
+  return typeof value === "string" && /^[A-Z0-9]{5}$/.test(value)
+    ? value
+    : undefined;
+}
 
 export interface Queryer {
   query(query: string, values?: any[]): Promise<QueryResult<QueryResultRow>>;
@@ -728,7 +768,7 @@ interface ExecResult {
 }
 
 export interface Client extends Queryer {
-  release(err?: Error | boolean): void;
+  release(err?: Error | boolean): void | Promise<void>;
 }
 
 export interface SyncClient extends Client, SyncQueryer {

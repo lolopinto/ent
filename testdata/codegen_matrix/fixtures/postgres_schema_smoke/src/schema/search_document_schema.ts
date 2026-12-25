@@ -1,6 +1,7 @@
 import {
   ActionOperation,
   ConstraintType,
+  EnumType,
   EntSchema,
   StringType,
   TimestamptzType,
@@ -23,7 +24,10 @@ const SearchDocumentSchema = new EntSchema({
     body: StringType({
       nullable: true,
     }),
-    category: StringType({
+    category: EnumType({
+      // The generated convertList function must coexist with the runtime helper.
+      tsType: "List",
+      values: ["general", "featured"],
       serverDefault: "general",
     }),
     publishedAt: TimestamptzType(),

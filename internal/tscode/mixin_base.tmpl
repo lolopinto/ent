@@ -1,3 +1,5 @@
+{{ reserveImport .Package.PackagePath "readField" }}
+{{ reserveTypeImport .Package.PackagePath "EntReadMode" }}
 {{ reserveTypeImport .Package.PackagePath "Viewer" "Ent" "Data"}}
 
 {{$p := .Pattern}}
@@ -61,16 +63,19 @@ export interface {{$p.GetMixinInterfaceBaseName}}<TViewer extends {{useTypeImpor
 type Constructor<T extends {{$p.GetMixinInterfaceBaseName}} = {{$p.GetMixinInterfaceBaseName}}> = new (...args: any[]) => T;
 
 
-{{ if $p.HasFields -}}
+{{ $loaded := $p.FieldInfo.FieldsToLoad -}}
+{{ if $loaded -}}
   function extractFromArgs<TViewer extends {{useTypeImport "Viewer"}}, TData extends {{useTypeImport "Data"}}>(
     args: any[],
-  ): { viewer: TViewer; data: TData } {
-    if (args.length !== 2) {
-      throw new Error("args should be length 2");
+  ): { viewer: TViewer; data: TData; mode: {{useTypeImport "EntReadMode"}}; overridden?: readonly string[] } {
+    if (args.length < 2 || args.length > 4) {
+      throw new Error("expected viewer, data and optional read mode and field overrides");
     }
     return {
       viewer: args[0],
       data: args[1],
+      mode: args[2] ?? "load",
+      overridden: args[3],
     };
   }
 {{ end}}
@@ -80,19 +85,21 @@ export function {{$p.GetMixinBaseName}}<T extends Constructor>(BaseClass: T) {
   return class {{$p.GetMixinBaseName}} extends BaseClass {
 
     {{ range $field := $p.FieldInfo.EntFields -}}
-      readonly {{$field.TsFieldName $cfg}}: {{$field.TsFieldType $cfg}};
+      readonly {{$field.TsFieldName $cfg}}!: {{$field.TsFieldType $cfg}};
     {{end -}}
   
+    {{ if $loaded -}}
     constructor(...args: any[]) {
       super(...args);
-      {{ if $p.HasFields -}}
-        const { data } = extractFromArgs(args);
-      {{ end -}}
-
-      {{ range $field := $p.FieldInfo.EntFields -}}
+      const { data, mode, overridden } = extractFromArgs(args);
+      {{ range $field := $loaded -}}
         {{$val := printf "data.%s" $field.GetDbColName -}}
-        this.{{$field.TsFieldName $cfg}} = {{callAndConvertFunc $field $cfg  $val }}
+        {{/* The concrete entity reads overridden fields with its own column and type. */}}
+        if (!overridden?.includes({{printf "%q" $field.FieldName}})) {
+          this.{{$field.TsFieldName $cfg}} = {{callAndConvertFunc $field $cfg $val "mode" }};
+        }
       {{end -}}
     }
+    {{ end -}}
   };
 }

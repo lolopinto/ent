@@ -11,12 +11,25 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 
 ### Added
 
+- Scalar lists can declare `nullableContents: true` independently of column nullability in TypeScript and GraphQL (#2068).
+- Share `runtime` and `postgresDriver` between `tsent` and your application in `ent.config.ts`. Pass the result of `defineConfig` to `loadConfig` at startup (#2068).
 - Use `query.ExtensionEq` and `query.ExtensionNotEq` for explicit comparisons on PostgreSQL extension columns outside the search path (#2066).
 - Share PostgreSQL extension declarations between codegen and the runtime with `ent.config.ts`. Pass the imported config to `loadConfig` before opening a database connection or building queries (#2066).
 - PostgreSQL projects can declare `sharedRevisions` in `ent.config.ts`. Codegen records them in `schema.py` for standalone migrations. Branches verify the owner’s history and optional shared tables and columns before skipping those revisions in both directions (#2066).
 
 ### Changed
 
+- **Breaking for nested timestamps** — After `tsent codegen --write-all`, nested `TimestampType()` and `TimestamptzType()` values are JavaScript `Date` objects on Node and Bun. The TypeScript type was already `Date`. Call `.toISOString()` where you relied on strings. JSON storage and GraphQL responses still use ISO strings (#2068).
+- **Breaking for historical JSON and partial rows** — Regenerated entities throw on load if a required field is missing or null, including keys in nested JSON. Backfill existing records or mark optional fields `nullable: true` before regenerating (#2068).
+- **Breaking for lists with null elements** — Writes and regenerated reads reject null elements by default. Remove them or set `nullableContents: true` on supported lists. `nullable: true` only allows the list itself to be null (#2068).
+- **Breaking for creation privacy** — `getPossibleUnsafeEntForPrivacy()` now resolves to `PrivacyEnt<TEnt>`. Guard fields that triggers or database defaults supply later. Custom entity constructors must forward the optional `EntReadMode` argument to `super(viewer, data, mode)` (#2068).
+- **Breaking for generated struct converters used as callbacks** — The new optional second argument is an `EntReadMode`. TypeScript rejects `rows.map(convertFoo)` because `map` passes a numeric index. Use `rows.map(row => convertFoo(row))` (#2068).
+- **Breaking for date and enum lists** — Regenerated SQLite `DateListType()` fields return arrays of ISO date strings, so remove manual `JSON.parse` calls. `convertDBDateList`, `convertNullableDBDateList` and generated enum list converters for serialized input now preserve null elements. Handle `null` in their return types (#2068).
+- **Breaking for GraphQL calendar dates** — The `Date` scalar now uses UTC for JavaScript `Date` values. This can change the day in non-UTC time zones. Pass a `YYYY-MM-DD` string to preserve a specific calendar day (#2068).
+- **Breaking for YAML configuration** — `ENT_RUNTIME` and `ENT_POSTGRES_DRIVER` now override `ent.yml` at application startup, matching codegen. Unset conflicting variables to keep the YAML settings. Explicit options passed to `loadConfig({...})` still take precedence (#2068).
+- **Breaking for native Bun SQL configuration** — Nonzero `query_timeout` and custom `pg` type parsers in `PoolConfig.types` now cause startup to fail. Use `statement_timeout` in milliseconds for a server-side limit or select `postgresDriver: pg` for client timeouts and custom parsers (#2068).
+- **Breaking for applications sharing `pg`** — Ent now registers date, timestamp and extension parsers on its own pools. Configure any other pools that relied on Ent changing the global `pg.types` registry (#2068).
+- PostgreSQL field conversions work with either driver. `getSQLState` reads driver errors and transaction cleanup preserves the original failure. Await `client.release()` when managing clients directly because it can now return a promise (#2068).
 - **Breaking only for earlier native Bun SQL writes** — Node + `pg` and Bun + `pg` were unaffected. Switching from either to the fixed native driver requires no JSON or JSONB migration. `pg` is the default on both runtimes. This bug only affected applications that explicitly enabled native Bun SQL (`postgresDriver: bun` or `ENT_POSTGRES_DRIVER=bun`). Earlier native writes may have stored documents as JSON strings, so a JSONB upsert can insert a second row. Use `jsonb_typeof` or `json_typeof` to find unexpected strings, check for duplicates and backfill only confirmed double-encoded values (#2067).
 - **Breaking for Bun SQL timeouts** — Native pools now honor configured connection, idle and lifetime limits. PostgreSQL also enforces statement, lock and idle-in-transaction timeouts set in pool options. Review previously ignored limits before upgrading. Explicit URL session settings take precedence (#2067).
 - **Breaking for PostgreSQL dev schema connections** — Ent now rejects a connection when the configured dev schema exists but is not the current schema. Check `current_schema()` and the application role’s `USAGE` privilege on the schema (#2067).
@@ -36,6 +49,7 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 
 ### Fixed
 
+- Generated entities preserve omitted fields and explicit nulls during create privacy checks and nested JSON reads. Mixin fields honor each entity’s nullability and storage key overrides. Nullable nested structs and lists can be saved again (#2068).
 - PostgreSQL actions preserve JSON and struct values on Bun SQL, including JSONB upserts. Cached lookups distinguish JSON documents and generated unique struct lookups honor field formatting. Connections honor explicit URL targets, dev schema isolation and session timeouts (#2067).
 
 - Prevent GraphQL upload streams from returning empty or truncated files when a read overlaps the final write (#2073).

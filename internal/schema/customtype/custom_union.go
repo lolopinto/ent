@@ -62,20 +62,12 @@ type ConvertMethodInfo struct {
 	Default        string
 }
 
-func (cu *CustomUnion) HasConvertFunction(cfg codegenapi.Config) bool {
-	if cfg.PostgresDriver() == codegenapi.PostgresDriverBun {
-		// Same normalization boundary as custom interfaces: Bun Postgres can
-		// return serialized custom payloads, and unions need a converter to
-		// parse first and then narrow to the declared variant.
-		return true
-	}
-
-	for _, inter := range cu.Interfaces {
-		if inter.HasConvertFunction(cfg) {
-			return true
-		}
-	}
-	return false
+func (cu *CustomUnion) HasConvertFunction(codegenapi.Config) bool {
+	// The database returns one JSON value for the whole union. Parse it before
+	// narrowing by the variant's stored keys, then pass the read mode to that
+	// variant's converter. Returning the raw object would skip its nested field
+	// conversions and required-key checks even when no keys need renaming.
+	return true
 }
 
 func (cu *CustomUnion) GetConvertMethod() string {

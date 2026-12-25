@@ -130,28 +130,12 @@ func (ci *CustomInterface) IsCustomUnion() bool {
 	return false
 }
 
-func (ci *CustomInterface) HasConvertFunction(cfg codegenapi.Config) bool {
-	if cfg.PostgresDriver() == codegenapi.PostgresDriverBun {
-		// Bun's native Postgres driver can surface JSON-backed custom types as
-		// serialized strings, so Bun mode always emits converters to normalize
-		// string and object payloads into the declared TypeScript shape.
-		return true
-	}
-
-	for _, c := range ci.Children {
-		if c.HasConvertFunction(cfg) {
-			return true
-		}
-	}
-
-	for _, f := range ci.Fields {
-		if f.TsFieldName(cfg) != f.GetDbColName() {
-			return true
-		}
-	}
-
-	// this is (currently) only used in actions and should not apply. but to be safe, if exists, have a convert function
-	return len(ci.NonEntFields) > 0
+func (ci *CustomInterface) HasConvertFunction(codegenapi.Config) bool {
+	// A JSON object can have the right property names but still contain ISO
+	// strings for timestamps or omit a required key. Always emit the converter
+	// so readField restores typed values and checks loaded data, while creation
+	// privacy can inspect a partial object before triggers and defaults run.
+	return true
 }
 
 // note the logic for these 4 duplicated in Field.GetConvertMethod() in field_type.go

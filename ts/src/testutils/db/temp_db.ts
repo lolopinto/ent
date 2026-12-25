@@ -777,7 +777,7 @@ export function setupPostgres(tables: () => Table[], opts?: setupOptions) {
         hadErr = true;
         throw e;
       } finally {
-        client.release(
+        await client.release(
           hadErr ? (err instanceof Error ? err : true) : undefined,
         );
       }

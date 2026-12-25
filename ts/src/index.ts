@@ -48,6 +48,7 @@ export { registerExtensionRuntime } from "./core/extensions";
 import DB from "./core/db";
 export * from "./core/loaders";
 export { DB };
+export { getSQLState } from "./core/db";
 
 // TODO figure out if this should be its own import path e.g. @snowtop/ent/privacy
 export {

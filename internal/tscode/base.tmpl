@@ -1,3 +1,5 @@
+{{ reserveImport .Package.PackagePath "readField" }}
+{{ reserveTypeImport .Package.PackagePath "EntReadMode" }}
 {{ reserveImport .Package.PackagePath "loadEnt" "loadEntX" "loadEnts" "loadNodesByEdge" "loadRow" "loadRows" "loadRowX" "loadUniqueEdge" "loadUniqueNode" "AllowIfViewerPrivacyPolicy" "query" "getEdgeTypeInGroup" "ObjectLoaderFactory" "loadEntViaKey" "loadEntXViaKey" "loadCustomEnts" "loadCustomData" "loadCustomCount" "applyPrivacyPolicy"}}
 {{ reserveTypeImport .Package.PackagePath "ID" "Data" "LoadEntOptions" "PrivacyPolicy" "Ent" "Context" "CustomQuery"}}
 {{ reserveImport .Package.SchemaPackagePath "getFields" "getFieldsWithPrivacy" "getFieldsWithEditPrivacy"}}
@@ -126,7 +128,7 @@ implements {{useTypeImport "Ent"}}<{{$viewerType}}>
   {{ end -}}
   readonly nodeType = {{useImport "NodeType"}}.{{.Node}};
   {{range $field := .FieldInfo.EntFields -}}
-    {{ if not ($schema.PatternFieldWithMixin $field) -}}
+    {{ if not ($schema.MixinFieldDeclaration $field) -}}
       {{ range $field.GetTsTypeImports -}}
         {{ reserveTypeImportPath . false -}}
         {{$typ := useTypeImportMaybe .Import -}}
@@ -143,15 +145,15 @@ implements {{useTypeImport "Ent"}}<{{$viewerType}}>
     {{ end -}}
   {{end}}
 
-  constructor(public viewer: {{$viewerType}}, data: {{useTypeImport "Data"}}) {
+  constructor(public viewer: {{$viewerType}}, data: {{useTypeImport "Data"}}, mode: {{useTypeImport "EntReadMode"}} = "load") {
     {{ if $hasMixins -}}
       // @ts-ignore pass to mixin
-      super(viewer, data);
+      super(viewer, data, mode{{if $mixinInfo.OverriddenFields}}, [{{range $mixinInfo.OverriddenFields}}{{printf "%q" .}},{{end}}]{{end}});
     {{ end -}}
-    {{range $field := .FieldInfo.EntFields -}}
-      {{ if fieldLoadedInBaseClass $schema $field -}}
+    {{range $field := .FieldInfo.FieldsToLoad -}}
+      {{ if not ($schema.MixinLoadsField $field) -}}
         {{$val := printf "data.%s" $field.GetDbColName -}}
-        this.{{$field.TsFieldName $cfg}} = {{callAndConvertFunc $field $cfg $val }}
+        this.{{$field.TsFieldName $cfg}} = {{callAndConvertFunc $field $cfg $val "mode" }}
       {{ end -}}
     {{end -}}
     // @ts-expect-error
@@ -218,7 +220,7 @@ implements {{useTypeImport "Ent"}}<{{$viewerType}}>
               return null;
             }
             {{$val := printf "this.%s" $fieldName -}}
-            return v ? {{callAndConvertFunc $field $cfg $val }} : null;
+            return v ? {{callAndConvertFunc $field $cfg $val `"load"` }} : null;
           {{ else -}}
             return v ? this.{{$fieldName}} : null;
           {{ end -}}
@@ -227,7 +229,7 @@ implements {{useTypeImport "Ent"}}<{{$viewerType}}>
             return null;
           }
           {{$val := printf "this.%s" $fieldName -}}
-          return {{callAndConvertFunc $field $cfg $val }};
+          return {{callAndConvertFunc $field $cfg $val `"load"` }};
         {{ end -}}
       }
     {{ end }}

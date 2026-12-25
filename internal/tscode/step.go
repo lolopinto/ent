@@ -1037,7 +1037,7 @@ func writeTypesFile(processor *codegen.Processor, nodeData []*enum.Data, edgeDat
 		},
 		PathToFile: filePath,
 		TsImports:  imps,
-		FuncMap:    imps.FuncMap(),
+		FuncMap:    getBaseFuncs(processor.Schema, imps),
 	})
 }
 
@@ -1261,49 +1261,70 @@ func getBuilderFuncs(imps *tsimport.Imports) template.FuncMap {
 	return m
 }
 
+func fieldReadOptions(f *field.Field, cfg codegenapi.Config) string {
+	t := f.GetTSFieldType(cfg)
+	var options []string
+	if enttype.IsNullable(t) {
+		options = append(options, "nullable: true")
+	}
+	if elem := enttype.ListElementType(t); elem != nil {
+		options = append(options, fmt.Sprintf("nullableContents: %t", enttype.IsNullable(elem)))
+	}
+	return "{" + strings.Join(options, ", ") + "}"
+}
+
 func getBaseFuncs(s *schema.Schema, imps *tsimport.Imports) template.FuncMap {
 	m := imps.FuncMap()
-	m["callAndConvertFunc"] = func(f *field.Field, cfg codegenapi.Config, val string) (string, error) {
-		// so here...
-		// there's type convert
-		// user convert
-		// custom type convert...
-		convs := enttype.ConvertFuncs(f.GetTSFieldType(cfg), s)
-		convs = append(convs, enttype.BunPostgresConvertFuncs(f.GetTSFieldType(cfg), s, cfg)...)
-		convImp := f.GetConvertImport(cfg, s)
-		if convImp != nil {
-			convs = append(convs, convImp.Import)
+	m["fieldReadOptions"] = fieldReadOptions
+	// JSON fields are already decoded by the enclosing converter. Only restore
+	// values whose in-memory representation differs from JSON.
+	m["jsonDecoder"] = func(f *field.Field, cfg codegenapi.Config) string {
+		if f.HasConvertFunction(cfg, s) {
+			return fmt.Sprintf(", value => %s(value, mode)", f.GetConvertMethod(cfg))
 		}
-		userConv := f.GetUserConvert()
-		if userConv != nil {
-			convs = append(convs, userConv.Function)
+		if decoder := enttype.JSONConvertFunc(f.GetTSFieldType(cfg)); decoder != "" {
+			return ", entConvert." + decoder
 		}
-
-		if len(convs) == 0 {
-			return val, nil
+		return ""
+	}
+	m["callAndConvertFunc"] = func(f *field.Field, cfg codegenapi.Config, val, mode string) (string, error) {
+		if _, err := imps.Use("readField"); err != nil {
+			return "", err
 		}
-
-		ret := val
-
+		t := f.GetTSFieldType(cfg)
+		convs := append(enttype.ConvertFuncs(t, s), enttype.PostgresConvertFuncs(t)...)
+		converted := "value"
 		for _, conv := range convs {
 			if conv == "" {
 				continue
 			}
-
-			// could be BigInt which isn't reserved
-			_, err := imps.UseMaybe(conv)
-			if err != nil {
+			if _, err := imps.UseMaybe(conv); err != nil {
 				return "", err
 			}
-
-			ret = fmt.Sprintf("%s(%s)", conv, ret)
+			converted = fmt.Sprintf("%s(%s)", conv, converted)
 		}
-
-		return ret, nil
-	}
-
-	m["fieldLoadedInBaseClass"] = func(s *schema.Schema, f *field.Field) bool {
-		return !s.PatternFieldWithMixin(f) && f.FetchOnLoad()
+		if imp := f.GetConvertImport(cfg, s); imp != nil {
+			if _, err := imps.Use(imp.Import); err != nil {
+				return "", err
+			}
+			converted = fmt.Sprintf("%s(%s, %s)", imp.Import, converted, mode)
+		}
+		decoder := ""
+		if converted != "value" {
+			decoder = ", value => " + converted
+		}
+		// User converters run inside the read contract so missing required fields
+		// cannot bypass validation.
+		if user := f.GetUserConvert(); user != nil && user.Function != "" {
+			if _, err := imps.UseMaybe(user.Function); err != nil {
+				return "", err
+			}
+			if decoder == "" {
+				decoder = ", undefined"
+			}
+			decoder += ", " + user.Function
+		}
+		return fmt.Sprintf("readField(%s, %q, %s, %s%s)", val, f.GetDbColName(), mode, fieldReadOptions(f, cfg), decoder), nil
 	}
 
 	return m

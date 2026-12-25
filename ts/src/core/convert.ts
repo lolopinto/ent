@@ -1,5 +1,42 @@
 import pg from "pg";
 import { DateTime } from "luxon";
+import type { EntReadMode } from "./base";
+
+// The same contract applies at the root, in mixins and inside JSON documents.
+// Only the transient creation preview may be missing required values.
+export function readField(
+  raw: any,
+  key: string,
+  mode: EntReadMode,
+  shape: { nullable?: boolean; nullableContents?: boolean },
+  decode?: (value: any) => any,
+  transform?: (value: any) => any,
+): any {
+  const decoded = raw == null || !decode ? raw : decode(raw);
+  // User converters can handle explicit nulls. Never synthesize a missing key.
+  const value = transform && raw !== undefined ? transform(decoded) : decoded;
+  if (mode === "createPrivacy") {
+    return value;
+  }
+  if (decoded == null || value == null) {
+    if (!shape.nullable) {
+      throw new Error(`missing required field ${key}`);
+    }
+  } else if (shape.nullableContents !== undefined) {
+    if (!Array.isArray(value)) {
+      throw new Error(`expected list for field ${key}`);
+    }
+    if (
+      value.some(
+        (item) =>
+          item === undefined || (item === null && !shape.nullableContents),
+      )
+    ) {
+      throw new Error(`missing required element in field ${key}`);
+    }
+  }
+  return value;
+}
 
 const TEXT_ARRAY_OID = 1009;
 const parseTextArray = pg.types.getTypeParser(TEXT_ARRAY_OID as any);
@@ -40,12 +77,15 @@ export function convertNullableDBDate(val: any): string | null {
   return convertDBDate(val);
 }
 
-export function convertDBDateList(val: any): string[] {
-  return convertList(val, convertDBDate);
+export function convertDBDateList(val: any): (string | null)[] {
+  // PostgreSQL arrays can contain NULL even when the column is NOT NULL.
+  return convertList(val, (item) =>
+    item == null ? item : convertDBDate(item),
+  );
 }
 
-export function convertNullableDBDateList(val: any): string[] | null {
-  return convertNullableList(val, convertDBDate);
+export function convertNullableDBDateList(val: any): (string | null)[] | null {
+  return val == null ? null : convertDBDateList(val);
 }
 
 // these are needed to deal with SQLite having different types stored in the db vs the representation

@@ -1,6 +1,7 @@
 import { DB, IDViewer, loadConfig } from "@snowtop/ent";
 import { Client } from "pg";
 import config from "./ent.config";
+import { List } from "./ent/generated/types";
 import { AccessRole } from "./ent/access_role";
 import { SearchDocument } from "./ent/search_document";
 import CreateSearchDocumentAction from "./ent/search_document/actions/create_search_document_action";
@@ -82,7 +83,7 @@ test.each([
   async ({ column, slug, alias }) => {
     const action = CreateSearchDocumentAction.create(viewer, {
       handle: "another",
-      category: "general",
+      category: List.General,
       slug,
       alias,
       title: "New title",

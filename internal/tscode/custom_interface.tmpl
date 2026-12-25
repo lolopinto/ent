@@ -1,10 +1,10 @@
+{{ reserveAllImport "@snowtop/ent/core/convert" "entConvert" }}
+{{ reserveTypeImport .Package.PackagePath "EntReadMode" }}
 {{ $ci := .Interface}}
 {{ $pkg := .Package }}
 {{ $cfg := .Config }}
 {{ $schema := .Schema }}
-{{ $root := .Root }} 
-{{ $bunPostgres := eq $cfg.PostgresDriver "bun" }}
-
+{{ $root := .Root }}
 
 {{ range $ci.GetAllCustomTypes -}}
   {{ if .IsCustomInterface -}}
@@ -15,56 +15,58 @@
       {{ end -}}
     {{ if .HasConvertFunction $cfg }}
       {{ if .Exported -}}
-        export function {{.GetConvertMethod}}(input: any): {{.TSType}} {
+        export function {{.GetConvertMethod}}(input: any, mode: {{useTypeImport "EntReadMode"}} = "load"): {{.TSType}} {
       {{ else -}}
-        function {{.GetConvertMethod}}(input: any): {{.TSType}} {
+        function {{.GetConvertMethod}}(input: any, mode: {{useTypeImport "EntReadMode"}} = "load"): {{.TSType}} {
       {{ end -}}
-        {{ if $bunPostgres -}}
-          const data = typeof input === "string" ? JSON.parse(input) : input;
-        {{ end -}}
-        return {
-          {{range $field := .Fields -}}
-            {{ if $field.HasConvertFunction $cfg $schema -}}
-              {{$field.TsFieldName $cfg}}: {{$field.GetConvertMethod $cfg}}({{if $bunPostgres}}data{{else}}input{{end}}.{{$field.GetDbColName}}),
+        const data = typeof input === "string" ? JSON.parse(input) : input;
+
+        if (data == null) {
+          return data;
+        }
+        const result = {} as {{.TSType}};
+        {{range $field := .Fields -}}
+          {{$key := printf "%q" $field.GetDbColName -}}
+          {{$name := $field.TsFieldName $cfg -}}
+          {
+            const present = Object.prototype.hasOwnProperty.call(data, {{$key}});
+            const value = {{useImport "entConvert"}}.readField(present ? data[{{$key}}] : undefined, {{$key}}, mode, {{fieldReadOptions $field $cfg}}{{jsonDecoder $field $cfg}});
+            {{if and (ne $name $field.GetDbColName) (not ($field.HasConvertFunction $cfg $schema)) -}}
+              {{/* Keep the existing TypeScript alias even for an absent mapped scalar. */}}
+              result.{{$name}} = value;
             {{else -}}
-              {{$field.TsFieldName $cfg}}: {{if $bunPostgres}}data{{else}}input{{end}}.{{$field.GetDbColName}},
+              if (present) {
+                result.{{$name}} = value;
+              }
             {{end -}}
-          {{end -}}
-        };
+          }
+        {{end -}}
+        return result;
       }
 
       {{ if .Exported -}}
-        export function {{.GetConvertNullableMethod}}(input: any): {{.TSType}} | null {
+        export function {{.GetConvertNullableMethod}}(input: any, mode: {{useTypeImport "EntReadMode"}} = "load"): {{.TSType}} | null {
       {{ else -}}
-        function {{.GetConvertNullableMethod}}(input: any): {{.TSType}} | null {
+        function {{.GetConvertNullableMethod}}(input: any, mode: {{useTypeImport "EntReadMode"}} = "load"): {{.TSType}} | null {
       {{ end -}}
         if (input === undefined || input === null) {
           return null;
         }
-        return {{.GetConvertMethod}}(input);
+        return {{.GetConvertMethod}}(input, mode);
         }
-
 
       {{ if .GenerateListConvert}}
-        export function {{.GetConvertListMethod}}(input: any[]): {{.TSType}}[] {
-          {{ if $bunPostgres -}}
-            const list: any[] = Array.isArray(input) ? input : JSON.parse(input);
-            return list.map((v: any) => {{.GetConvertMethod}}(v));
-          {{ else -}}
-            return input.map(v => {{.GetConvertMethod}}(v));
-          {{ end -}}
+        export function {{.GetConvertListMethod}}(input: any[] | string, mode: {{useTypeImport "EntReadMode"}} = "load"): {{.TSType}}[] {
+          const list: any[] = Array.isArray(input) ? input : JSON.parse(input);
+          return list.map((v: any) => {{.GetConvertMethod}}(v, mode));
         }
 
-        export function {{.GetConvertNullableListMethod}}(input: any[] | null): {{.TSType}}[] | null {
+        export function {{.GetConvertNullableListMethod}}(input: any[] | string | null, mode: {{useTypeImport "EntReadMode"}} = "load"): {{.TSType}}[] | null {
           if (input === null || input === undefined) {
             return null;
           }
-          {{ if $bunPostgres -}}
-            const list: any[] = Array.isArray(input) ? input : JSON.parse(input);
-            return list.map((v: any) => {{.GetConvertMethod}}(v));
-          {{ else -}}
-            return input.map(v => {{.GetConvertMethod}}(v));
-          {{ end -}}
+          const list: any[] = Array.isArray(input) ? input : JSON.parse(input);
+          return list.map((v: any) => {{.GetConvertMethod}}(v, mode));
         }
       {{ end }}
     {{end -}}
@@ -72,29 +74,28 @@
   {{ if .IsCustomUnion -}}
     {{ .GetTypeDeclaration }}
     {{$info := .GetConvertMethodInfo $cfg }}
-    function {{$info.Method}}(input: any): {{.TSType}} {
-      {{ if $bunPostgres -}}
-        const data = typeof input === "string" ? JSON.parse(input) : input;
-      {{ end -}}
-      {{range $info.Infos -}} 
+    function {{$info.Method}}(input: any, mode: {{useTypeImport "EntReadMode"}} = "load"): {{.TSType}} {
+      const data = typeof input === "string" ? JSON.parse(input) : input;
+
+      {{range $info.Infos -}}
         {{if .HasConvertFunction -}}
-          if ({{if $bunPostgres}}data{{else}}input{{end}}.{{.Field}} !== undefined) {
-            return {{.ReturnFunction}}({{if $bunPostgres}}data{{else}}input{{end}});
+          if (data.{{.Field}} !== undefined) {
+            return {{.ReturnFunction}}(data, mode);
           }
         {{ end -}}
       {{ end -}}
       {{ if $info.Default -}}
-        return {{$info.Default}}({{if $bunPostgres}}data{{else}}input{{end}});
+        return {{$info.Default}}(data, mode);
       {{ else -}}
-        return {{if $bunPostgres}}data{{else}}input{{end}};
+        return data;
       {{ end -}}
     }
 
-    function {{$info.NullableMethod}}(input: any): {{.TSType}} | null {
+    function {{$info.NullableMethod}}(input: any, mode: {{useTypeImport "EntReadMode"}} = "load"): {{.TSType}} | null {
       if (input === null || input === undefined) {
         return null;
       }
-      return {{$info.Method}}(input);
+      return {{$info.Method}}(input, mode);
     }
   {{ end -}}
 {{ end -}}

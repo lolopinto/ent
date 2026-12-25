@@ -217,7 +217,6 @@ func (s *Schema) addEnumFromInputNode(nodeName string, node *input.Node, nodeDat
 
 func (s *Schema) addEnumFrom(input *enum.Input, nodeData *NodeData, inputNode *input.Node, exposeToGraphQL bool) error {
 	tsEnum, gqlEnum := enum.GetEnums(input)
-	s.applyRuntimeOptionsToEnum(tsEnum)
 
 	// first create EnumInfo...
 	info := &EnumInfo{
@@ -258,7 +257,6 @@ func (s *Schema) addEnumFromPattern(enumType enttype.EnumeratedType, pattern *in
 
 func (s *Schema) addEnumFromInput(input *enum.Input, pattern *input.Pattern, exposeToGraphQL bool) (*EnumInfo, error) {
 	tsEnum, gqlEnum := enum.GetEnums(input)
-	s.applyRuntimeOptionsToEnum(tsEnum)
 
 	// first create EnumInfo...
 	info := &EnumInfo{
@@ -276,13 +274,6 @@ func (s *Schema) addEnumFromInput(input *enum.Input, pattern *input.Pattern, exp
 		return nil, err
 	}
 	return info, nil
-}
-
-func (s *Schema) applyRuntimeOptionsToEnum(tsEnum *enum.Enum) {
-	if tsEnum == nil || s.cfg == nil {
-		return
-	}
-	tsEnum.ConvertListFromString = s.cfg.PostgresDriver() == codegenapi.PostgresDriverBun
 }
 
 func (s *Schema) addGlobalEnum(enumType enttype.EnumeratedType, exposeToGraphQL bool) (*EnumInfo, error) {
@@ -2245,24 +2236,25 @@ func (s *Schema) runDepgraph(c Container, d *depgraph.Depgraph) error {
 	})
 }
 
-func (s *Schema) PatternFieldWithMixin(f *field.Field) bool {
-	name := f.GetPatternName()
-	if name == "" {
-		return false
+// MixinFieldDeclaration returns the inherited property when its type matches.
+// A storage key override preserves the inherited TypeScript type.
+func (s *Schema) MixinFieldDeclaration(f *field.Field) *field.Field {
+	p := s.Patterns[f.GetPatternName()]
+	if p == nil || !p.HasMixin() {
+		return nil
 	}
-
-	p := s.Patterns[name]
-	if p == nil {
-		return false
+	decl := p.FieldInfo.GetFieldByName(f.FieldName)
+	if decl == nil || decl.Nullable() != f.Nullable() {
+		return nil
 	}
+	return decl
+}
 
-	if !p.HasMixin() {
-		return false
-	}
-
-	// if nullability in pattern is different, return false so we override nullable factor
-	patternField := p.FieldInfo.GetFieldByName(f.FieldName)
-	return patternField.Nullable() == f.Nullable()
+// MixinLoadsField is used for the fields in the loader projection. The entity
+// reads an overridden column itself, even when it inherits the declaration.
+func (s *Schema) MixinLoadsField(f *field.Field) bool {
+	decl := s.MixinFieldDeclaration(f)
+	return decl != nil && decl.GetDbColName() == f.GetDbColName()
 }
 
 func (s *Schema) GetCustomTypeByTSName(name string) field.CustomTypeWithHasConvertFunction {

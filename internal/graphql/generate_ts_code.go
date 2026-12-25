@@ -792,10 +792,7 @@ func ParseRawCustomData(processor *codegen.Processor, fromTest bool) ([]byte, er
 		buf.WriteString("\n")
 	}
 
-	cmdInfo, err := cmd.GetCommandInfo(processor.Config.GetAbsPathToRoot(), fromTest)
-	if err != nil {
-		return nil, err
-	}
+	cmdInfo := cmd.CommandForConfig(processor.Config, fromTest)
 	scriptPath := util.GetPathToScript("scripts/custom_graphql.ts", processor.Config.GetAbsPathToRoot(), fromTest, cmdInfo.Runtime)
 
 	if cmdInfo.UseSwc {
@@ -4495,10 +4492,7 @@ func generateSchemaFile(processor *codegen.Processor, hasMutations bool) error {
 		return fmt.Errorf("error writing temporary schema file: %w", err)
 	}
 
-	cmdInfo, err := cmd.GetCommandInfo(processor.Config.GetAbsPathToRoot(), false)
-	if err != nil {
-		return err
-	}
+	cmdInfo := cmd.CommandForConfig(processor.Config, false)
 	if cmdInfo.UseSwc {
 		cleanup := cmdInfo.MaybeSetupSwcrc(processor.Config.GetAbsPathToRoot())
 		defer cleanup()

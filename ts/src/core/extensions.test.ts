@@ -1,7 +1,7 @@
+import { TypeOverrides, Pool } from "pg";
 import { defineConfig } from "../config";
 import DB from "./db";
 import { loadConfig } from "./config";
-import { types as pgTypes, Pool } from "pg";
 import {
   clearExtensionRuntimes,
   initializeExtensions,
@@ -112,17 +112,9 @@ describe("extension initialization", () => {
 
   test("validates configured extensions and batches type parser lookup", async () => {
     const validate = jest.fn();
-    const setTypeParser = jest
-      .spyOn(pgTypes, "setTypeParser")
-      .mockImplementation(() => pgTypes);
-    const getTypeParser = jest
-      .spyOn(pgTypes, "getTypeParser")
-      .mockImplementation((oid: number) => {
-        if (oid === (1009 as any)) {
-          return ((value: string) => ["POINT(-122.4 37.78)"]) as any;
-        }
-        return ((value: string) => value) as any;
-      });
+    const types = new TypeOverrides();
+    const setTypeParser = jest.spyOn(types, "setTypeParser");
+    const getTypeParser = jest.spyOn(types, "getTypeParser");
 
     registerExtensionRuntime({
       name: "postgis",
@@ -183,7 +175,7 @@ describe("extension initialization", () => {
         name: "vector",
         provisionedBy: "external",
       },
-    ]);
+    ], "pg", types);
 
     expect(pool.query).toHaveBeenNthCalledWith(
       1,
@@ -304,4 +296,14 @@ describe("extension initialization", () => {
       'postgresDriver "bun" does not support extension runtime type parsers for: vector',
     );
   });
+});
+
+test("Bun rejects import-only parser handlers instead of skipping them", async () => {
+  registerExtensionRuntime({ name: "custom", types: [{ name: "color", parse: String }] });
+  try {
+    await expect(initializeExtensions({ query: async () => ({ rows: [] }) }, [], "bun"))
+      .rejects.toThrow(/custom/);
+  } finally {
+    clearExtensionRuntimes();
+  }
 });

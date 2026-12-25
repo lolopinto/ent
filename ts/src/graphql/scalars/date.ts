@@ -19,7 +19,7 @@ function normalizeDate(
     return dt.toISODate();
   }
   if (input instanceof Date) {
-    const result = DateTime.fromJSDate(input).toISODate();
+    const result = DateTime.fromJSDate(input, { zone: "utc" }).toISODate();
     if (!result) {
       throw throwErr(`Invalid Date value ${input}`);
     }

@@ -1,5 +1,8 @@
-import DB, { Dialect } from "./db";
+import { TypeOverrides } from "pg";
+import DB, { Dialect, defaultTimestampParser, getSQLState } from "./db";
+import { loadConfig } from "./config";
 import { Eq, sensitiveValue } from "./clause";
+import { convertDBDateList, convertNullableDBDateList } from "./convert";
 import { ContextCache } from "./context";
 import { setLogLevels, clearLogLevels } from "./logger";
 import { MockLogs } from "../testutils/mock_log";
@@ -182,6 +185,16 @@ test("forwards connection settings to PostgreSQL", async () => {
   ]);
 });
 
+test("PostgreSQL date lists preserve null elements and calendar dates", async () => {
+  const { rows } = await connect().getPool().query(
+    "SELECT ARRAY[DATE '2026-02-13', NULL, DATE '2026-02-15'] AS dates",
+  );
+  const expected = ["2026-02-13", null, "2026-02-15"];
+  expect(convertDBDateList(rows[0].dates)).toEqual(expected);
+  expect(convertNullableDBDateList(rows[0].dates)).toEqual(expected);
+  expect(convertNullableDBDateList(null)).toBeNull();
+});
+
 test("raw parameters distinguish JSON objects from JSON-looking text", async () => {
   const db = connect();
   const object = { enabled: true };
@@ -279,6 +292,25 @@ test("an explicit PostgreSQL storage type overrides a JSONB field's logical type
   const result = await reader.query("SELECT point::text AS value FROM tickets");
   expect(result.rows).toEqual([{ value: "(1,2)" }]);
 });
+
+test("reports the database SQLSTATE on the original driver error", async () => {
+  const db = connect();
+  const err = await db
+    .getPool()
+    .query("SELECT 1 / 0")
+    .catch((error) => error);
+  expect(err).toBeInstanceOf(Error);
+  expect(getSQLState(err)).toBe("22012");
+  expect(getSQLState(new Error("local"))).toBeUndefined();
+});
+
+if (driver === "bun") {
+  test("native sessions reject pg-only query timeouts", () => {
+    expect(() =>
+      connect({ db: { database: tdb.getDB(), query_timeout: 500 } }),
+    ).toThrow(/query_timeout.*statement_timeout/);
+  });
+}
 
 // A JSON string containing the document text is a different JSONB value.
 test.each([false, true])(
@@ -389,6 +421,45 @@ test("URL session values override pool settings even with a dev schema", async (
   await expect(db.getPool().query("SELECT pg_sleep(0.25)")).rejects.toThrow(
     /statement timeout/,
   );
+});
+
+if (driver === "pg") {
+  test("pool defaults respect caller parsers without borrowing unrelated overrides", async () => {
+    const parent = new TypeOverrides();
+    parent.setTypeParser(1082, (value) => "custom " + value);
+    const types = new TypeOverrides(parent);
+    types.setTypeParser(1009, () => ["custom text"]);
+    const db = connect({
+      db: {
+        host: "localhost",
+        database: tdb.getDB(),
+        user: process.env.POSTGRES_USER,
+        password: process.env.POSTGRES_PASSWORD,
+        types,
+      },
+    });
+    const { rows } = await db
+      .getPool()
+      .query(
+        "SELECT DATE '2024-01-02' AS day, ARRAY[DATE '2024-01-02'] AS days, ARRAY['a']::text[] AS labels",
+      );
+    expect(rows).toEqual([
+      {
+        day: "custom 2024-01-02",
+        days: ["2024-01-02"],
+        labels: ["custom text"],
+      },
+    ]);
+  });
+}
+
+test("a broken pipe is not a PostgreSQL SQLSTATE", () => {
+  const err = Object.assign(new Error("write EPIPE"), {
+    code: "EPIPE",
+    errno: -32,
+    syscall: "write",
+  });
+  expect(getSQLState(err)).toBeUndefined();
 });
 
 const documentKey = JSON.stringify({ tenant: 1 });
@@ -664,3 +735,51 @@ test("zero pool timeouts preserve limits from startup options", async () => {
     /statement timeout/,
   );
 });
+
+test("loading log settings leaves the active dev schema and pool intact", async () => {
+  const db = connect({
+    devSchema: { enabled: true, schemaName: "ent_feature" },
+  });
+  const url = new URL("postgres://localhost:5432/" + tdb.getDB());
+  url.username = process.env.POSTGRES_USER || "";
+  url.password = process.env.POSTGRES_PASSWORD || "";
+  const oldRuntime = process.env.ENT_RUNTIME;
+  try {
+    process.env.DB_CONNECTION_STRING = url.toString();
+    process.env.ENT_RUNTIME = bun ? "bun" : "node";
+    loadConfig(Buffer.from("log: info"));
+    tdb.trackRuntimeDB();
+    const current = DB.getInstance();
+    const { rows } = await current.getPool().query("SELECT source FROM marker");
+    expect(rows).toEqual([{ source: "feature" }]);
+    expect(current).toBe(db);
+  } finally {
+    delete process.env.DB_CONNECTION_STRING;
+    if (oldRuntime === undefined) {
+      delete process.env.ENT_RUNTIME;
+    } else {
+      process.env.ENT_RUNTIME = oldRuntime;
+    }
+  }
+});
+
+if (driver === "pg") {
+  test("an explicit pg timestamp parser wins even when identical to the driver default", async () => {
+    const types = new TypeOverrides();
+    types.setTypeParser(1114, defaultTimestampParser);
+    const db = connect({
+      db: {
+        host: "localhost",
+        database: tdb.getDB(),
+        user: process.env.POSTGRES_USER,
+        password: process.env.POSTGRES_PASSWORD,
+        types,
+      },
+    });
+    // pg supports infinite timestamps. Ent's default UTC parser does not.
+    const { rows } = await db
+      .getPool()
+      .query("SELECT 'infinity'::timestamp AS until");
+    expect(rows[0].until).toBe(defaultTimestampParser("infinity"));
+  });
+}

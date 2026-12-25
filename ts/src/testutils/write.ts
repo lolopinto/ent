@@ -46,7 +46,7 @@ export async function createRowForTest(
     hadErr = true;
     throw e;
   } finally {
-    client.release(hadErr ? releaseError(err) : undefined);
+    await client.release(hadErr ? releaseError(err) : undefined);
   }
 }
 
@@ -65,7 +65,7 @@ export async function editRowForTest(options: EditRowOptions, suffix?: string) {
     hadErr = true;
     throw e;
   } finally {
-    client.release(hadErr ? releaseError(err) : undefined);
+    await client.release(hadErr ? releaseError(err) : undefined);
   }
 }
 
@@ -87,6 +87,6 @@ export async function deleteRowsForTest(
     hadErr = true;
     throw e;
   } finally {
-    client.release(hadErr ? releaseError(err) : undefined);
+    await client.release(hadErr ? releaseError(err) : undefined);
   }
 }

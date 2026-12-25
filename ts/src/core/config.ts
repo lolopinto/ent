@@ -2,6 +2,8 @@ import * as fs from "fs";
 import { load } from "js-yaml";
 import DB, { Database, DBDict } from "./db";
 import * as path from "path";
+import { EntConfig } from "../config";
+import { validateRuntime } from "./runtime";
 import { setLogLevels } from "./logger";
 import {
   ___setLogQueryErrorWithError,
@@ -278,6 +280,12 @@ export function loadConfig(
   file?: string | Buffer | Config | ConfigWithCodegen,
 ) {
   let data: string;
+  if (file instanceof EntConfig) {
+    if (file.runtime || file.postgresDriver || file.extensions) {
+      DB.configureProject(file);
+    }
+    return;
+  }
   if (typeof file === "object") {
     if (!isBuffer(file)) {
       return setConfig(file);
@@ -300,11 +308,16 @@ export function loadConfig(
   }
 
   try {
-    let yaml = load(data);
-    if (typeof yaml !== "object") {
+    const yaml = load(data);
+    if (!yaml || typeof yaml !== "object") {
       throw new Error(`invalid yaml passed`);
     }
-    setConfig(yaml as Config);
+    const config = yaml as Config;
+    if (config.runtime !== undefined || config.postgresDriver !== undefined) {
+      validateRuntime(config);
+      Object.assign(config, DB.resolveFileRuntime(config));
+    }
+    setConfig(config);
   } catch (e) {
     console.error(`error parsing yaml file`, e);
     throw e;

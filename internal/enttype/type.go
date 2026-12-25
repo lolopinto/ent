@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/lolopinto/ent/ent/config"
-	"github.com/lolopinto/ent/internal/codegen/codegenapi"
+
 	"github.com/lolopinto/ent/internal/names"
 	"github.com/lolopinto/ent/internal/tsimport"
 )
@@ -594,6 +594,13 @@ func (t *TimestampType) GetTSType() string {
 	return "Date"
 }
 
+func (t *TimestampType) JSONDecoder(list bool) string {
+	if list {
+		return "convertDateList"
+	}
+	return "convertDate"
+}
+
 func (t *TimestampType) GetNullableType() TSType {
 	return &NullableTimestampType{}
 }
@@ -625,9 +632,9 @@ func (t *TimestamptzType) GetImportType() Import {
 	return &TimestamptzImport{}
 }
 
-type DateType struct {
-	TimestampType
-}
+// Calendar dates are ISO strings. They use the ordinary list decoder and
+// don't inherit the timestamp conversions to JavaScript Date objects.
+type DateType struct{}
 
 func (t *DateType) GetDBType() string {
 	return "sa.Date()"
@@ -654,18 +661,6 @@ func (t *DateType) GetTSGraphQLImports(input bool) []*tsimport.ImportPath {
 
 func (t *DateType) GetTSType() string {
 	return "string"
-}
-
-func (t *DateType) Convert(s SchemaType) ConvertDataTypeRet {
-	return nil
-}
-
-func (t *DateType) convertListWithItem(s SchemaType) ConvertDataTypeRet {
-	return nil
-}
-
-func (t *DateType) convertNullableListWithItem(s SchemaType) ConvertDataTypeRet {
-	return nil
 }
 
 type NullableTimestampType struct {
@@ -710,9 +705,7 @@ func (t *NullableTimestamptzType) GetImportType() Import {
 	return &TimestamptzImport{}
 }
 
-type NullableDateType struct {
-	NullableTimestampType
-}
+type NullableDateType struct{}
 
 func (t *NullableDateType) GetDBType() string {
 	return "sa.Date()"
@@ -738,10 +731,6 @@ func (t *NullableDateType) GetTSGraphQLImports(input bool) []*tsimport.ImportPat
 
 func (t *NullableDateType) GetTSType() string {
 	return "string | null"
-}
-
-func (t *NullableDateType) Convert(s SchemaType) ConvertDataTypeRet {
-	return nil
 }
 
 type TimeType struct {
@@ -1150,7 +1139,7 @@ func getNullableEnumConvertMap(typ string, disable bool, globalType string, s Sc
 
 func getListEnumConvertMap(typ string, disable bool, globalType string, s SchemaType) ConvertDataTypeRet {
 	if disable || s.IsGlobalEnumWithDisableUnknownType(globalType) {
-		return nil
+		return getAllDialectsImportMap(runtimeConverter("convertList"))
 	}
 	return getAllDialectsImportMap(&tsimport.ImportPath{
 		ImportPath: "src/ent/generated/types",
@@ -1160,7 +1149,7 @@ func getListEnumConvertMap(typ string, disable bool, globalType string, s Schema
 
 func getNullableListEnumConvertMap(typ string, disable bool, globalType string, s SchemaType) ConvertDataTypeRet {
 	if disable || s.IsGlobalEnumWithDisableUnknownType(globalType) {
-		return nil
+		return getAllDialectsImportMap(runtimeConverter("convertNullableList"))
 	}
 	return getAllDialectsImportMap(&tsimport.ImportPath{
 		ImportPath: "src/ent/generated/types",
@@ -1422,7 +1411,14 @@ func (t *ArrayListType) GetGraphQLType() string {
 }
 
 func (t *ArrayListType) GetTSType() string {
-	return fmt.Sprintf("%s[]", t.ElemType.GetTSType())
+	return listTSType(t.ElemType)
+}
+
+func listTSType(elem TSType) string {
+	if IsNullable(elem) {
+		return fmt.Sprintf("(%s)[]", elem.GetTSType())
+	}
+	return elem.GetTSType() + "[]"
 }
 
 func (t *ArrayListType) GetTsTypeImports() []*tsimport.ImportPath {
@@ -1445,13 +1441,31 @@ func (t *ArrayListType) GetTSGraphQLImports(input bool) []*tsimport.ImportPath {
 	return ret
 }
 
-func (t *ArrayListType) Convert(s SchemaType) ConvertDataTypeRet {
-	elem, ok := t.ElemType.(convertListElemType)
+// Element nullability controls validation. A nullable element without its
+// own list decoder still uses the underlying type's conversion.
+func listConversion(s SchemaType, elem TSType, nullableList bool) ConvertDataTypeRet {
+	converter, ok := elem.(convertListElemType)
 	if !ok {
-		// NB: this is intentionally only sqlite because postgres automatically returns as a list but sqlite doesn't
-		return getSqliteImportMap(tsimport.NewEntImportPath("convertList"))
+		if nullable, hasBase := elem.(NonNullableType); hasBase {
+			converter, ok = nullable.GetNonNullableType().(convertListElemType)
+		}
 	}
-	return elem.convertListWithItem(s)
+	if ok {
+		if nullableList {
+			return converter.convertNullableListWithItem(s)
+		}
+		return converter.convertListWithItem(s)
+	}
+	// SQLite stores lists as JSON text. Alias runtime helpers so a generated
+	// enum named List can use its own convertList function in the same file.
+	if nullableList {
+		return getSqliteImportMap(runtimeConverter("convertNullableList"))
+	}
+	return getSqliteImportMap(runtimeConverter("convertList"))
+}
+
+func (t *ArrayListType) Convert(s SchemaType) ConvertDataTypeRet {
+	return listConversion(s, t.ElemType, false)
 }
 
 func (t *ArrayListType) GetImportDepsType() *tsimport.ImportPath {
@@ -1529,7 +1543,7 @@ func (t *NullableArrayListType) GetGraphQLType() string {
 }
 
 func (t *NullableArrayListType) GetTSType() string {
-	return fmt.Sprintf("%s[] | null", t.ElemType.GetTSType())
+	return listTSType(t.ElemType) + " | null"
 }
 
 func (t *NullableArrayListType) GetTSGraphQLImports(input bool) []*tsimport.ImportPath {
@@ -1544,11 +1558,7 @@ func (t *NullableArrayListType) GetTSGraphQLImports(input bool) []*tsimport.Impo
 // and NullableArrayListType /ArrayListType for regular lists?
 // TODO GetCustomTypeInfo
 func (t *NullableArrayListType) Convert(s SchemaType) ConvertDataTypeRet {
-	elem, ok := t.ElemType.(convertListElemType)
-	if !ok {
-		return getSqliteImportMap(tsimport.NewEntImportPath("convertNullableList"))
-	}
-	return elem.convertNullableListWithItem(s)
+	return listConversion(s, t.ElemType, true)
 }
 
 func (t *NullableArrayListType) GetImportDepsType() *tsimport.ImportPath {
@@ -2028,8 +2038,8 @@ func ConvertFuncs(t Type, s SchemaType) []string {
 	return ret
 }
 
-func BunPostgresConvertFuncs(t Type, s SchemaType, cfg codegenapi.Config) []string {
-	imps := BunPostgresConvertImportPaths(t, s, cfg)
+func PostgresConvertFuncs(t Type) []string {
+	imps := PostgresConvertImportPaths(t)
 	if imps == nil {
 		return nil
 	}
@@ -2050,32 +2060,40 @@ func ConvertImportPaths(t Type, s SchemaType) []*tsimport.ImportPath {
 	return m[config.GetDialect()]
 }
 
-func BunPostgresConvertImportPaths(t Type, s SchemaType, cfg codegenapi.Config) []*tsimport.ImportPath {
-	if cfg == nil || cfg.PostgresDriver() != codegenapi.PostgresDriverBun || config.GetDialect() != config.Postgres {
+// Separate runtime helpers from application converters such as convertList
+// generated for an enum named List in the same entity.
+func runtimeConverter(name string) *tsimport.ImportPath {
+	imp := tsimport.NewEntImportPath("ent" + strings.ToUpper(name[:1]) + name[1:])
+	imp.OriginalImport = name
+	return imp
+}
+
+func PostgresConvertImportPaths(t Type) []*tsimport.ImportPath {
+	if config.GetDialect() != config.Postgres {
 		return nil
 	}
 	switch tt := t.(type) {
 	case *DateType:
-		return []*tsimport.ImportPath{tsimport.NewEntImportPath("convertDBDate")}
+		return []*tsimport.ImportPath{runtimeConverter("convertDBDate")}
 	case *NullableDateType:
-		return []*tsimport.ImportPath{tsimport.NewEntImportPath("convertNullableDBDate")}
+		return []*tsimport.ImportPath{runtimeConverter("convertNullableDBDate")}
 	case *ArrayListType:
-		return bunPostgresListConvertImportPaths(tt.ElemType, false)
+		return postgresListConvertImportPaths(tt.ElemType, false)
 	case *NullableArrayListType:
-		return bunPostgresListConvertImportPaths(tt.ElemType, true)
+		return postgresListConvertImportPaths(tt.ElemType, true)
 	default:
 		return nil
 	}
 }
 
-func bunPostgresListConvertImportPaths(elem TSType, nullable bool) []*tsimport.ImportPath {
+func postgresListConvertImportPaths(elem TSType, nullable bool) []*tsimport.ImportPath {
 	if _, ok := elem.(EnumeratedType); ok {
 		return nil
 	}
 
 	var imp string
 	switch elem.(type) {
-	case *DateType:
+	case *DateType, *NullableDateType:
 		if nullable {
 			imp = "convertNullableDBDateList"
 		} else {
@@ -2088,31 +2106,42 @@ func bunPostgresListConvertImportPaths(elem TSType, nullable bool) []*tsimport.I
 			imp = "convertList"
 		}
 	}
-	return []*tsimport.ImportPath{tsimport.NewEntImportPath(imp)}
+	return []*tsimport.ImportPath{runtimeConverter(imp)}
 }
 
-// this exists because we need to account for lists...
-func GetEnumType(t Type) (EnumeratedType, bool) {
-	enumType, ok := t.(EnumeratedType)
-	if ok {
-		return enumType, ok
+// ListElementType returns the element of a stored array. ListWrapperType
+// wraps action arguments and does not describe a stored field.
+func ListElementType(t Type) TSType {
+	switch list := t.(type) {
+	case *ArrayListType:
+		return list.ElemType
+	case *NullableArrayListType:
+		return list.ElemType
 	}
-	listType, ok := t.(*ArrayListType)
-	if ok {
-		enumType, ok := listType.ElemType.(EnumeratedType)
-		if ok {
-			return enumType, ok
-		}
-	}
-	nullListType, ok := t.(*NullableArrayListType)
-	if ok {
-		enumType, ok := nullListType.ElemType.(EnumeratedType)
-		if ok {
-			return enumType, ok
-		}
-	}
+	return nil
+}
 
-	return nil, false
+func JSONConvertFunc(t Type) string {
+	elem := ListElementType(t)
+	if elem != nil {
+		t = elem
+	}
+	// readField handles null values before calling the decoder.
+	if nullable, ok := t.(NonNullableType); ok {
+		t = nullable.GetNonNullableType()
+	}
+	if converter, ok := t.(JSONConverter); ok {
+		return converter.JSONDecoder(elem != nil)
+	}
+	return ""
+}
+
+func GetEnumType(t Type) (EnumeratedType, bool) {
+	if elem := ListElementType(t); elem != nil {
+		t = elem
+	}
+	enum, ok := t.(EnumeratedType)
+	return enum, ok
 }
 
 // TODO need an interface for this

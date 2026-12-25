@@ -14,17 +14,19 @@ import (
 const FORCE_WRITE_ALL_DURATION_HOURS = 24
 
 type BuildInfo struct {
-	BuildTime             string     `yaml:"buildTime"`
-	ConfigTime            string     `yaml:"configTime"` // ent.yml time
-	DockerVersion         string     `yaml:"dockerVersion"`
-	WriteTime             int64      `yaml:"writeTime"`
-	dev                   bool       `yaml:"-"`
-	cfg                   Config     `yaml:"-"`
-	prevEqual             bool       `yaml:"-"`
-	checkForDeletes       bool       `yaml:"-"`
-	prev                  *BuildInfo `yaml:"-"`
-	ForceWriteAllNextTime bool       `yaml:"forceWriteAllNextTime,omitempty"`
-	forceWriteAll         bool       `yaml:"-"`
+	Runtime               codegenapi.Runtime        `yaml:"runtime"`
+	PostgresDriver        codegenapi.PostgresDriver `yaml:"postgresDriver"`
+	BuildTime             string                    `yaml:"buildTime"`
+	ConfigTime            string                    `yaml:"configTime"` // ent.yml time
+	DockerVersion         string                    `yaml:"dockerVersion"`
+	WriteTime             int64                     `yaml:"writeTime"`
+	dev                   bool                      `yaml:"-"`
+	cfg                   Config                    `yaml:"-"`
+	prevEqual             bool                      `yaml:"-"`
+	checkForDeletes       bool                      `yaml:"-"`
+	prev                  *BuildInfo                `yaml:"-"`
+	ForceWriteAllNextTime bool                      `yaml:"forceWriteAllNextTime,omitempty"`
+	forceWriteAll         bool                      `yaml:"-"`
 	// this is only public for yaml reasons
 	DefaultGraphQLMutationName codegenapi.GraphQLMutationName `yaml:"defaultGraphQLMutationName"`
 }
@@ -53,6 +55,8 @@ func (bi *BuildInfo) PrevHasForceWriteAll() bool {
 
 type Config interface {
 	file.Config
+	Runtime() codegenapi.Runtime
+	PostgresDriver() codegenapi.PostgresDriver
 	GetPathToBuildFile() string
 }
 
@@ -75,9 +79,11 @@ var Time string
 // bi.PostProcess
 func NewBuildInfo(cfg Config) *BuildInfo {
 	bi := &BuildInfo{
-		BuildTime:     Time,
-		DockerVersion: DockerVersion,
-		cfg:           cfg,
+		Runtime:        cfg.Runtime(),
+		PostgresDriver: cfg.PostgresDriver(),
+		BuildTime:      Time,
+		DockerVersion:  DockerVersion,
+		cfg:            cfg,
 	}
 
 	simulProd := util.EnvIsTrue("CODEGEN_SIMULATE_PROD")
@@ -178,7 +184,7 @@ func buildInfoEqual(bi1, bi2 *BuildInfo) bool {
 	if ret != nil {
 		return *ret
 	}
-	return bi1.BuildTime == bi2.BuildTime &&
+	return bi1.Runtime == bi2.Runtime && bi1.PostgresDriver == bi2.PostgresDriver && bi1.BuildTime == bi2.BuildTime &&
 		bi1.DockerVersion == bi2.DockerVersion &&
 		bi1.ConfigTime == bi2.ConfigTime
 }

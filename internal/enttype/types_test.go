@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/lolopinto/ent/ent/config"
-	"github.com/lolopinto/ent/internal/codegen/codegenapi"
+
 	"github.com/lolopinto/ent/internal/enttype"
 	"github.com/lolopinto/ent/internal/schema/input"
 	"github.com/lolopinto/ent/internal/tsimport"
@@ -926,25 +926,34 @@ func (fs *fakeSchema) IsGlobalEnumWithDisableUnknownType(typ string) bool {
 	return false
 }
 
-type bunPostgresConfig struct {
-	codegenapi.DummyConfig
-}
-
-func (cfg *bunPostgresConfig) PostgresDriver() codegenapi.PostgresDriver {
-	return codegenapi.PostgresDriverBun
-}
-
-func TestBunPostgresConvertFuncs(t *testing.T) {
-	if config.GetDialect() != config.Postgres {
-		t.Skip("Bun Postgres converters only apply to Postgres")
+func TestSQLiteDateListConverters(t *testing.T) {
+	for _, tt := range []struct {
+		name               string
+		elem               enttype.TSType
+		required, optional string
+	}{
+		{"date", &enttype.DateType{}, "entConvertList", "entConvertNullableList"},
+		{"nullable date", &enttype.NullableDateType{}, "entConvertList", "entConvertNullableList"},
+		{"nullable timestamp", &enttype.NullableTimestampType{}, "convertDateList", "convertNullableDateList"},
+		{"nullable timestamptz", &enttype.NullableTimestamptzType{}, "convertDateList", "convertNullableDateList"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			required := (&enttype.ArrayListType{ElemType: tt.elem}).Convert(&fakeSchema{})
+			optional := (&enttype.NullableArrayListType{ElemType: tt.elem}).Convert(&fakeSchema{})
+			require.Len(t, required[config.SQLite], 1)
+			require.Len(t, optional[config.SQLite], 1)
+			require.Equal(t, tt.required, required[config.SQLite][0].Import)
+			require.Equal(t, tt.optional, optional[config.SQLite][0].Import)
+			require.Empty(t, required[config.Postgres])
+			require.Empty(t, optional[config.Postgres])
+		})
 	}
+}
 
-	fs := &fakeSchema{}
-	require.Nil(t, enttype.BunPostgresConvertFuncs(
-		&enttype.ArrayListType{ElemType: &enttype.StringType{}},
-		fs,
-		&codegenapi.DummyConfig{},
-	))
+func TestPostgresConvertFuncs(t *testing.T) {
+	if config.GetDialect() != config.Postgres {
+		t.Skip("Postgres converters only apply to Postgres")
+	}
 
 	testCases := []struct {
 		name string
@@ -954,22 +963,22 @@ func TestBunPostgresConvertFuncs(t *testing.T) {
 		{
 			name: "string list",
 			typ:  &enttype.ArrayListType{ElemType: &enttype.StringType{}},
-			exp:  []string{"convertList"},
+			exp:  []string{"entConvertList"},
 		},
 		{
 			name: "nullable string list",
 			typ:  &enttype.NullableArrayListType{ElemType: &enttype.StringType{}},
-			exp:  []string{"convertNullableList"},
+			exp:  []string{"entConvertNullableList"},
 		},
 		{
 			name: "date",
 			typ:  &enttype.DateType{},
-			exp:  []string{"convertDBDate"},
+			exp:  []string{"entConvertDBDate"},
 		},
 		{
 			name: "nullable date list",
 			typ:  &enttype.NullableArrayListType{ElemType: &enttype.DateType{}},
-			exp:  []string{"convertNullableDBDateList"},
+			exp:  []string{"entConvertNullableDBDateList"},
 		},
 		{
 			name: "enum list handled by enum converter",
@@ -982,7 +991,7 @@ func TestBunPostgresConvertFuncs(t *testing.T) {
 
 	for _, tt := range testCases {
 		t.Run(tt.name, func(t *testing.T) {
-			require.Equal(t, tt.exp, enttype.BunPostgresConvertFuncs(tt.typ, fs, &bunPostgresConfig{}))
+			require.Equal(t, tt.exp, enttype.PostgresConvertFuncs(tt.typ))
 		})
 	}
 }
@@ -1092,5 +1101,26 @@ func testType(t *testing.T, exp expType, typ enttype.Type) {
 		require.Equal(t, exp.relativeMathInfo, relative.GetRelativeMathInfo())
 	} else {
 		require.Nil(t, exp.relativeMathInfo)
+	}
+}
+
+// A new field type can opt into JSON conversion without changing the generator.
+type customJSONField struct{ enttype.StringType }
+
+func (*customJSONField) JSONDecoder(list bool) string {
+	if list {
+		return "decodeValues"
+	}
+	return "decodeValue"
+}
+
+func TestJSONDecoder(t *testing.T) {
+	custom := &customJSONField{}
+	assert.Equal(t, "decodeValue", enttype.JSONConvertFunc(custom))
+	assert.Equal(t, "decodeValues", enttype.JSONConvertFunc(&enttype.NullableArrayListType{ElemType: custom}))
+	assert.Equal(t, "convertDate", enttype.JSONConvertFunc(&enttype.NullableTimestampType{}))
+	assert.Equal(t, "convertDateList", enttype.JSONConvertFunc(&enttype.ArrayListType{ElemType: &enttype.NullableTimestamptzType{}}))
+	for _, typ := range []enttype.Type{&enttype.DateType{}, &enttype.TimeType{}, &enttype.NullableTimetzType{}, &enttype.JSONBType{}} {
+		assert.Empty(t, enttype.JSONConvertFunc(typ))
 	}
 }
