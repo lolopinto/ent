@@ -51,14 +51,13 @@ for files.
 ### Fetch GraphQL
 
 For a JSON POST endpoint on Bun, use the generated schema with the Fetch
-handler. Initialize your database before accepting requests.
+handler. Import the setup module above before the generated schema.
 
 ```ts
-import { loadConfig } from "@snowtop/ent";
+import "./src/setup";
 import { createGraphQLFetchHandler } from "@snowtop/ent/graphql";
 import schema from "./src/graphql/generated/schema";
 
-loadConfig();
 const graphql = createGraphQLFetchHandler({ schema });
 Bun.serve({
   fetch(request) {
