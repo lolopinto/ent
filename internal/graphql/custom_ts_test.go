@@ -1628,11 +1628,64 @@ func TestCustomStructUUIDFieldInferenceAvoidsExplicitEdgeNameCollision(t *testin
 	assert.True(t, obj.Fields[1].HasResolveFunction)
 }
 
-func TestCustomResolverRequestContext(t *testing.T) {
-	inline := CustomField{FunctionContents: "return context.request.method;"}
-	explicit := CustomField{Args: []CustomItem{{IsContextArg: true}}}
-	ordinary := CustomField{Args: []CustomItem{{Name: "id"}}}
-	assert.True(t, inline.needsRequestContext())
-	assert.True(t, explicit.needsRequestContext())
-	assert.False(t, ordinary.needsRequestContext())
+func TestCustomResolverContext(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "src/schema"), 0755))
+	processor := &codegen.Processor{Config: getConfig(t, dir)}
+	// Match the metadata emitted by gqlContextType(). It injects an argument
+	// into the method call, but exposes no argument in the GraphQL schema.
+	method := CustomField{
+		Node: "Profile", GraphQLName: "profileName", FunctionName: "nameForViewer",
+		FieldType: Function,
+		Args:      []CustomItem{{Name: "context", Type: "Context", IsContextArg: true}},
+		Results:   []CustomItem{{Type: "String"}},
+	}
+	inline := CustomField{
+		GraphQLName: "isLoggedIn", FunctionContents: "return context.getViewer().viewerID != null;",
+		Results: []CustomItem{{Type: "Boolean"}},
+	}
+	cd := &CustomData{
+		Queries: []CustomField{inline, method},
+		Classes: map[string]*CustomClassInfo{
+			"Profile": {Name: "Profile", Exported: true, Path: filepath.Join(dir, "src/graphql/profile.ts")},
+		},
+	}
+	s := &gqlSchema{customData: cd}
+	require.NoError(t, processCustomQueries(processor, cd, s))
+	require.Len(t, s.customQueries, 2)
+	for _, node := range s.customQueries {
+		require.NoError(t, writeFile(processor, node))
+		b, err := os.ReadFile(node.FilePath)
+		require.NoError(t, err)
+		src := string(b)
+		assert.NotContains(t, src, "RequestContext")
+		assert.Regexp(t, `GraphQLFieldConfig<\s*undefined,\s*Context<Viewer>`, src)
+		assert.Regexp(t, `context:\s*Context<Viewer>`, src)
+		assert.Empty(t, node.ObjData.FieldConfig.Args)
+		if node.Field.GraphQLName == inline.GraphQLName {
+			assert.Contains(t, src, inline.FunctionContents)
+		} else {
+			assert.Contains(t, src, "return r.nameForViewer(context);")
+		}
+	}
+
+	// The same method on an object must not narrow the entire field map.
+	field, err := getCustomGQLField(processor, cd, method, s, "obj")
+	require.NoError(t, err)
+	obj := newObjectType(&objectType{
+		Type: "ProfileType", Node: "Profile", GQLType: "GraphQLObjectType", TSType: "Profile",
+		Fields:  []*fieldType{field},
+		Imports: []*tsimport.ImportPath{{ImportPath: "src/graphql/profile", Import: "Profile"}},
+	})
+	path := filepath.Join(dir, "profile_type.ts")
+	require.NoError(t, writeFile(processor, &gqlNode{
+		FilePath: path,
+		ObjData:  &gqlobjectData{Package: processor.Config.GetImportPackage(), GQLNodes: []*objectType{obj}},
+	}))
+	b, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.NotContains(t, string(b), "RequestContext")
+	assert.Regexp(t, `GraphQLFieldConfigMap<Profile,\s*Context<Viewer>>`, string(b))
+	assert.Regexp(t, `context:\s*Context<Viewer>`, string(b))
+	assert.Contains(t, string(b), "return obj.nameForViewer(context);")
 }
