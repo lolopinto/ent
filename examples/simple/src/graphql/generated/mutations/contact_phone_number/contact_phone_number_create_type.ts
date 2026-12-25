@@ -9,7 +9,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext } from "@snowtop/ent";
+import type { Context } from "@snowtop/ent";
 import type { ContactPhoneNumber } from "../../../../ent";
 import type { ContactPhoneNumberCreateInput } from "../../../../ent/contact_phone_number/actions/create_contact_phone_number_action";
 import type { ExampleViewer as ExampleViewerAlias } from "../../../../viewer/viewer";
@@ -60,7 +60,7 @@ export const ContactPhoneNumberCreatePayloadType = new GraphQLObjectType({
   name: "ContactPhoneNumberCreatePayload",
   fields: (): GraphQLFieldConfigMap<
     ContactPhoneNumberCreatePayload,
-    RequestContext<ExampleViewerAlias>
+    Context<ExampleViewerAlias>
   > => ({
     contactPhoneNumber: {
       type: new GraphQLNonNull(ContactPhoneNumberType),
@@ -70,7 +70,7 @@ export const ContactPhoneNumberCreatePayloadType = new GraphQLObjectType({
 
 export const ContactPhoneNumberCreateType: GraphQLFieldConfig<
   undefined,
-  RequestContext<ExampleViewerAlias>,
+  Context<ExampleViewerAlias>,
   { [input: string]: customContactPhoneNumberCreateInput }
 > = {
   get type() {
@@ -85,7 +85,7 @@ export const ContactPhoneNumberCreateType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<ExampleViewerAlias>,
+    context: Context<ExampleViewerAlias>,
     _info: GraphQLResolveInfo,
   ): Promise<ContactPhoneNumberCreatePayload> => {
     const contactPhoneNumber = await CreateContactPhoneNumberAction.create(

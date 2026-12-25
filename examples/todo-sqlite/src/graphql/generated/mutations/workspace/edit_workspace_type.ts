@@ -6,7 +6,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext, Viewer } from "@snowtop/ent";
+import type { Context, Viewer } from "@snowtop/ent";
 import type { Workspace } from "src/ent/";
 import type { WorkspaceEditInput } from "src/ent/workspace/actions/edit_workspace_action";
 import {
@@ -45,10 +45,7 @@ export const EditWorkspaceInputType = new GraphQLInputObjectType({
 
 export const EditWorkspacePayloadType = new GraphQLObjectType({
   name: "EditWorkspacePayload",
-  fields: (): GraphQLFieldConfigMap<
-    EditWorkspacePayload,
-    RequestContext<Viewer>
-  > => ({
+  fields: (): GraphQLFieldConfigMap<EditWorkspacePayload, Context<Viewer>> => ({
     workspace: {
       type: new GraphQLNonNull(WorkspaceType),
     },
@@ -57,7 +54,7 @@ export const EditWorkspacePayloadType = new GraphQLObjectType({
 
 export const EditWorkspaceType: GraphQLFieldConfig<
   undefined,
-  RequestContext<Viewer>,
+  Context<Viewer>,
   { [input: string]: customEditWorkspaceInput }
 > = {
   type: new GraphQLNonNull(EditWorkspacePayloadType),
@@ -70,7 +67,7 @@ export const EditWorkspaceType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<Viewer>,
+    context: Context<Viewer>,
     _info: GraphQLResolveInfo,
   ): Promise<EditWorkspacePayload> => {
     const workspace = await EditWorkspaceAction.saveXFromID(

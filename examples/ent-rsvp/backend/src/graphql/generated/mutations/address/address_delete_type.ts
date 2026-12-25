@@ -6,7 +6,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext, Viewer } from "@snowtop/ent";
+import type { Context, Viewer } from "@snowtop/ent";
 import {
   GraphQLID,
   GraphQLInputObjectType,
@@ -36,10 +36,7 @@ export const AddressDeleteInputType = new GraphQLInputObjectType({
 
 export const AddressDeletePayloadType = new GraphQLObjectType({
   name: "AddressDeletePayload",
-  fields: (): GraphQLFieldConfigMap<
-    AddressDeletePayload,
-    RequestContext<Viewer>
-  > => ({
+  fields: (): GraphQLFieldConfigMap<AddressDeletePayload, Context<Viewer>> => ({
     deletedAddressId: {
       type: GraphQLID,
     },
@@ -48,7 +45,7 @@ export const AddressDeletePayloadType = new GraphQLObjectType({
 
 export const AddressDeleteType: GraphQLFieldConfig<
   undefined,
-  RequestContext<Viewer>,
+  Context<Viewer>,
   { [input: string]: customAddressDeleteInput }
 > = {
   type: new GraphQLNonNull(AddressDeletePayloadType),
@@ -61,7 +58,7 @@ export const AddressDeleteType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<Viewer>,
+    context: Context<Viewer>,
     _info: GraphQLResolveInfo,
   ): Promise<AddressDeletePayload> => {
     await DeleteAddressAction.saveXFromID(

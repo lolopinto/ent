@@ -6,7 +6,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext, Viewer } from "@snowtop/ent";
+import type { Context, Viewer } from "@snowtop/ent";
 import {
   GraphQLID,
   GraphQLInputObjectType,
@@ -38,7 +38,7 @@ export const EventActivityDeletePayloadType = new GraphQLObjectType({
   name: "EventActivityDeletePayload",
   fields: (): GraphQLFieldConfigMap<
     EventActivityDeletePayload,
-    RequestContext<Viewer>
+    Context<Viewer>
   > => ({
     deletedEventActivityId: {
       type: GraphQLID,
@@ -48,7 +48,7 @@ export const EventActivityDeletePayloadType = new GraphQLObjectType({
 
 export const EventActivityDeleteType: GraphQLFieldConfig<
   undefined,
-  RequestContext<Viewer>,
+  Context<Viewer>,
   { [input: string]: customEventActivityDeleteInput }
 > = {
   type: new GraphQLNonNull(EventActivityDeletePayloadType),
@@ -61,7 +61,7 @@ export const EventActivityDeleteType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<Viewer>,
+    context: Context<Viewer>,
     _info: GraphQLResolveInfo,
   ): Promise<EventActivityDeletePayload> => {
     await DeleteEventActivityAction.saveXFromID(

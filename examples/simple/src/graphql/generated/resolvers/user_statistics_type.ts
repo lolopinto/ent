@@ -4,7 +4,7 @@
  */
 
 import type { GraphQLFieldConfigMap } from "graphql";
-import type { RequestContext } from "@snowtop/ent";
+import type { Context } from "@snowtop/ent";
 import type { ExampleViewer as ExampleViewerAlias } from "../../../viewer/viewer";
 import {
   GraphQLID,
@@ -20,14 +20,14 @@ export const UserStatisticsType = new GraphQLObjectType({
   name: "UserStatistics",
   fields: (): GraphQLFieldConfigMap<
     UserStatistics,
-    RequestContext<ExampleViewerAlias>
+    Context<ExampleViewerAlias>
   > => ({
     user: {
       type: UserType,
       resolve: (
         obj: UserStatistics,
         args: {},
-        context: RequestContext<ExampleViewerAlias>,
+        context: Context<ExampleViewerAlias>,
       ) => {
         return obj.loadUser();
       },

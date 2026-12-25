@@ -9,7 +9,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext } from "@snowtop/ent";
+import type { Context } from "@snowtop/ent";
 import type { User } from "../../../../ent";
 import type { EditPhoneNumberInput } from "../../../../ent/user/actions/edit_phone_number_action";
 import type { ExampleViewer as ExampleViewerAlias } from "../../../../viewer/viewer";
@@ -49,7 +49,7 @@ export const EditPhoneNumberPayloadType = new GraphQLObjectType({
   name: "EditPhoneNumberPayload",
   fields: (): GraphQLFieldConfigMap<
     EditPhoneNumberPayload,
-    RequestContext<ExampleViewerAlias>
+    Context<ExampleViewerAlias>
   > => ({
     user: {
       type: new GraphQLNonNull(UserType),
@@ -59,7 +59,7 @@ export const EditPhoneNumberPayloadType = new GraphQLObjectType({
 
 export const PhoneNumberEditType: GraphQLFieldConfig<
   undefined,
-  RequestContext<ExampleViewerAlias>,
+  Context<ExampleViewerAlias>,
   { [input: string]: customEditPhoneNumberInput }
 > = {
   get type() {
@@ -74,7 +74,7 @@ export const PhoneNumberEditType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<ExampleViewerAlias>,
+    context: Context<ExampleViewerAlias>,
     _info: GraphQLResolveInfo,
   ): Promise<EditPhoneNumberPayload> => {
     const user = await EditPhoneNumberAction.saveXFromID(

@@ -9,7 +9,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext } from "@snowtop/ent";
+import type { Context } from "@snowtop/ent";
 import type { Comment } from "../../../../ent";
 import type { CommentEditInput } from "../../../../ent/comment/actions/edit_comment_action";
 import type { ExampleViewer as ExampleViewerAlias } from "../../../../viewer/viewer";
@@ -73,7 +73,7 @@ export const CommentEditPayloadType = new GraphQLObjectType({
   name: "CommentEditPayload",
   fields: (): GraphQLFieldConfigMap<
     CommentEditPayload,
-    RequestContext<ExampleViewerAlias>
+    Context<ExampleViewerAlias>
   > => ({
     comment: {
       type: new GraphQLNonNull(CommentType),
@@ -83,7 +83,7 @@ export const CommentEditPayloadType = new GraphQLObjectType({
 
 export const CommentEditType: GraphQLFieldConfig<
   undefined,
-  RequestContext<ExampleViewerAlias>,
+  Context<ExampleViewerAlias>,
   { [input: string]: customCommentEditInput }
 > = {
   get type() {
@@ -98,7 +98,7 @@ export const CommentEditType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<ExampleViewerAlias>,
+    context: Context<ExampleViewerAlias>,
     _info: GraphQLResolveInfo,
   ): Promise<CommentEditPayload> => {
     const comment = await EditCommentAction.saveXFromID(

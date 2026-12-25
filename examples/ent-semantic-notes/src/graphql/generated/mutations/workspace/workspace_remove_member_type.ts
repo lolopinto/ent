@@ -6,7 +6,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext, Viewer } from "@snowtop/ent";
+import type { Context, Viewer } from "@snowtop/ent";
 import type { Workspace } from "../../../../ent";
 import {
   GraphQLID,
@@ -44,7 +44,7 @@ export const WorkspaceRemoveMemberPayloadType = new GraphQLObjectType({
   name: "WorkspaceRemoveMemberPayload",
   fields: (): GraphQLFieldConfigMap<
     WorkspaceRemoveMemberPayload,
-    RequestContext<Viewer>
+    Context<Viewer>
   > => ({
     workspace: {
       type: new GraphQLNonNull(WorkspaceType),
@@ -54,7 +54,7 @@ export const WorkspaceRemoveMemberPayloadType = new GraphQLObjectType({
 
 export const WorkspaceRemoveMemberType: GraphQLFieldConfig<
   undefined,
-  RequestContext<Viewer>,
+  Context<Viewer>,
   { [input: string]: customWorkspaceRemoveMemberInput }
 > = {
   type: new GraphQLNonNull(WorkspaceRemoveMemberPayloadType),
@@ -67,7 +67,7 @@ export const WorkspaceRemoveMemberType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<Viewer>,
+    context: Context<Viewer>,
     _info: GraphQLResolveInfo,
   ): Promise<WorkspaceRemoveMemberPayload> => {
     const workspace = await WorkspaceRemoveMemberAction.saveXFromID(

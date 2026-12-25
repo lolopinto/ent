@@ -9,7 +9,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext } from "@snowtop/ent";
+import type { Context } from "@snowtop/ent";
 import type { ExampleViewer as ExampleViewerAlias } from "../../../../viewer/viewer";
 import {
   GraphQLID,
@@ -42,7 +42,7 @@ export const FileDeletePayloadType = new GraphQLObjectType({
   name: "FileDeletePayload",
   fields: (): GraphQLFieldConfigMap<
     FileDeletePayload,
-    RequestContext<ExampleViewerAlias>
+    Context<ExampleViewerAlias>
   > => ({
     deletedFileId: {
       type: GraphQLID,
@@ -52,7 +52,7 @@ export const FileDeletePayloadType = new GraphQLObjectType({
 
 export const FileDeleteType: GraphQLFieldConfig<
   undefined,
-  RequestContext<ExampleViewerAlias>,
+  Context<ExampleViewerAlias>,
   { [input: string]: customFileDeleteInput }
 > = {
   get type() {
@@ -67,7 +67,7 @@ export const FileDeleteType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<ExampleViewerAlias>,
+    context: Context<ExampleViewerAlias>,
     _info: GraphQLResolveInfo,
   ): Promise<FileDeletePayload> => {
     await DeleteFileAction.saveXFromID(

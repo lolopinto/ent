@@ -6,7 +6,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext, Viewer } from "@snowtop/ent";
+import type { Context, Viewer } from "@snowtop/ent";
 import type { Note } from "../../../../ent";
 import {
   GraphQLID,
@@ -44,7 +44,7 @@ export const NoteAddSavedByPayloadType = new GraphQLObjectType({
   name: "NoteAddSavedByPayload",
   fields: (): GraphQLFieldConfigMap<
     NoteAddSavedByPayload,
-    RequestContext<Viewer>
+    Context<Viewer>
   > => ({
     note: {
       type: new GraphQLNonNull(NoteType),
@@ -54,7 +54,7 @@ export const NoteAddSavedByPayloadType = new GraphQLObjectType({
 
 export const NoteAddSavedByType: GraphQLFieldConfig<
   undefined,
-  RequestContext<Viewer>,
+  Context<Viewer>,
   { [input: string]: customNoteAddSavedByInput }
 > = {
   type: new GraphQLNonNull(NoteAddSavedByPayloadType),
@@ -67,7 +67,7 @@ export const NoteAddSavedByType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<Viewer>,
+    context: Context<Viewer>,
     _info: GraphQLResolveInfo,
   ): Promise<NoteAddSavedByPayload> => {
     const note = await NoteAddSavedByAction.saveXFromID(

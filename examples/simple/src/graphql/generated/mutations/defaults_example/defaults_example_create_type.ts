@@ -9,7 +9,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext } from "@snowtop/ent";
+import type { Context } from "@snowtop/ent";
 import type { DefaultsExample } from "../../../../ent";
 import type { DefaultsExampleCreateInput } from "../../../../ent/defaults_example/actions/create_defaults_example_action";
 import type { ExampleViewer as ExampleViewerAlias } from "../../../../viewer/viewer";
@@ -60,7 +60,7 @@ export const DefaultsExampleCreatePayloadType = new GraphQLObjectType({
   name: "DefaultsExampleCreatePayload",
   fields: (): GraphQLFieldConfigMap<
     DefaultsExampleCreatePayload,
-    RequestContext<ExampleViewerAlias>
+    Context<ExampleViewerAlias>
   > => ({
     defaultsExample: {
       type: new GraphQLNonNull(DefaultsExampleType),
@@ -70,7 +70,7 @@ export const DefaultsExampleCreatePayloadType = new GraphQLObjectType({
 
 export const DefaultsExampleCreateType: GraphQLFieldConfig<
   undefined,
-  RequestContext<ExampleViewerAlias>,
+  Context<ExampleViewerAlias>,
   { [input: string]: customDefaultsExampleCreateInput }
 > = {
   get type() {
@@ -85,7 +85,7 @@ export const DefaultsExampleCreateType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<ExampleViewerAlias>,
+    context: Context<ExampleViewerAlias>,
     _info: GraphQLResolveInfo,
   ): Promise<DefaultsExampleCreatePayload> => {
     const defaultsExample = await CreateDefaultsExampleAction.create(

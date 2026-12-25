@@ -6,7 +6,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext, Viewer } from "@snowtop/ent";
+import type { Context, Viewer } from "@snowtop/ent";
 import type { Todo } from "src/ent/";
 import type { ChangeTodoStatusInput } from "src/ent/todo/actions/change_todo_status_action";
 import {
@@ -44,7 +44,7 @@ export const ChangeTodoStatusPayloadType = new GraphQLObjectType({
   name: "ChangeTodoStatusPayload",
   fields: (): GraphQLFieldConfigMap<
     ChangeTodoStatusPayload,
-    RequestContext<Viewer>
+    Context<Viewer>
   > => ({
     todo: {
       type: new GraphQLNonNull(TodoType),
@@ -54,7 +54,7 @@ export const ChangeTodoStatusPayloadType = new GraphQLObjectType({
 
 export const ChangeTodoStatusType: GraphQLFieldConfig<
   undefined,
-  RequestContext<Viewer>,
+  Context<Viewer>,
   { [input: string]: customChangeTodoStatusInput }
 > = {
   type: new GraphQLNonNull(ChangeTodoStatusPayloadType),
@@ -67,7 +67,7 @@ export const ChangeTodoStatusType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<Viewer>,
+    context: Context<Viewer>,
     _info: GraphQLResolveInfo,
   ): Promise<ChangeTodoStatusPayload> => {
     const todo = await ChangeTodoStatusAction.saveXFromID(

@@ -6,7 +6,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext, Viewer } from "@snowtop/ent";
+import type { Context, Viewer } from "@snowtop/ent";
 import {
   GraphQLID,
   GraphQLInputObjectType,
@@ -37,7 +37,7 @@ export const DeleteWorkspacePayloadType = new GraphQLObjectType({
   name: "DeleteWorkspacePayload",
   fields: (): GraphQLFieldConfigMap<
     DeleteWorkspacePayload,
-    RequestContext<Viewer>
+    Context<Viewer>
   > => ({
     deleted_workspace_id: {
       type: GraphQLID,
@@ -47,7 +47,7 @@ export const DeleteWorkspacePayloadType = new GraphQLObjectType({
 
 export const DeleteWorkspaceType: GraphQLFieldConfig<
   undefined,
-  RequestContext<Viewer>,
+  Context<Viewer>,
   { [input: string]: customDeleteWorkspaceInput }
 > = {
   type: new GraphQLNonNull(DeleteWorkspacePayloadType),
@@ -60,7 +60,7 @@ export const DeleteWorkspaceType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<Viewer>,
+    context: Context<Viewer>,
     _info: GraphQLResolveInfo,
   ): Promise<DeleteWorkspacePayload> => {
     await DeleteWorkspaceAction.saveXFromID(context.getViewer(), input.id);

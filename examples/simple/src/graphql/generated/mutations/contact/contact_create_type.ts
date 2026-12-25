@@ -9,7 +9,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext } from "@snowtop/ent";
+import type { Context } from "@snowtop/ent";
 import type { Contact } from "../../../../ent";
 import type { ContactCreateInput } from "../../../../ent/contact/actions/create_contact_action";
 import type { ExampleViewer as ExampleViewerAlias } from "../../../../viewer/viewer";
@@ -106,7 +106,7 @@ export const ContactCreatePayloadType = new GraphQLObjectType({
   name: "ContactCreatePayload",
   fields: (): GraphQLFieldConfigMap<
     ContactCreatePayload,
-    RequestContext<ExampleViewerAlias>
+    Context<ExampleViewerAlias>
   > => ({
     contact: {
       type: new GraphQLNonNull(ContactType),
@@ -116,7 +116,7 @@ export const ContactCreatePayloadType = new GraphQLObjectType({
 
 export const ContactCreateType: GraphQLFieldConfig<
   undefined,
-  RequestContext<ExampleViewerAlias>,
+  Context<ExampleViewerAlias>,
   { [input: string]: customContactCreateInput }
 > = {
   get type() {
@@ -131,7 +131,7 @@ export const ContactCreateType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<ExampleViewerAlias>,
+    context: Context<ExampleViewerAlias>,
     _info: GraphQLResolveInfo,
   ): Promise<ContactCreatePayload> => {
     const contact = await CreateContactAction.create(context.getViewer(), {

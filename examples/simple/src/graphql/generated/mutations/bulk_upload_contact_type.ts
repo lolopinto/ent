@@ -4,7 +4,7 @@
  */
 
 import type { GraphQLFieldConfig, GraphQLResolveInfo } from "graphql";
-import type { RequestContext } from "@snowtop/ent";
+import type { Context } from "@snowtop/ent";
 import type { ExampleViewer as ExampleViewerAlias } from "../../../viewer/viewer";
 import { GraphQLID, GraphQLNonNull } from "graphql";
 import { mustDecodeIDFromGQLID } from "@snowtop/ent/graphql";
@@ -22,7 +22,7 @@ interface BulkUploadContactArgs {
 
 export const BulkUploadContactType: GraphQLFieldConfig<
   undefined,
-  RequestContext<ExampleViewerAlias>,
+  Context<ExampleViewerAlias>,
   BulkUploadContactArgs
 > = {
   get type() {
@@ -49,7 +49,7 @@ export const BulkUploadContactType: GraphQLFieldConfig<
   resolve: async (
     _source,
     args,
-    context: RequestContext<ExampleViewerAlias>,
+    context: Context<ExampleViewerAlias>,
     _info: GraphQLResolveInfo,
   ) => {
     const r = new ImportContactResolver();

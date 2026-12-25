@@ -4,7 +4,7 @@
  */
 
 import type { GraphQLFieldConfigMap } from "graphql";
-import type { RequestContext } from "@snowtop/ent";
+import type { Context } from "@snowtop/ent";
 import type { ExampleViewer as ExampleViewerAlias } from "../../../viewer/viewer";
 import { GraphQLBoolean, GraphQLNonNull, GraphQLObjectType } from "graphql";
 import { ContactInfoExtra } from "../../../ent/generated/types";
@@ -14,7 +14,7 @@ export const ContactInfoExtraType = new GraphQLObjectType({
   name: "ContactInfoExtra",
   fields: (): GraphQLFieldConfigMap<
     ContactInfoExtra,
-    RequestContext<ExampleViewerAlias>
+    Context<ExampleViewerAlias>
   > => ({
     default: {
       type: new GraphQLNonNull(GraphQLBoolean),

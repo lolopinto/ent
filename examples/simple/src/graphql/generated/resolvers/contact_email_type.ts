@@ -4,7 +4,7 @@
  */
 
 import type { GraphQLFieldConfigMap } from "graphql";
-import type { RequestContext } from "@snowtop/ent";
+import type { Context } from "@snowtop/ent";
 import type { ExampleViewer as ExampleViewerAlias } from "../../../viewer/viewer";
 import {
   GraphQLBoolean,
@@ -40,7 +40,7 @@ import {
 
 class ContactEmailCanViewerDo {
   constructor(
-    private context: RequestContext<ExampleViewerAlias>,
+    private context: Context<ExampleViewerAlias>,
     private ent: ContactEmail,
   ) {}
 
@@ -62,14 +62,14 @@ export const ContactEmailType = new GraphQLObjectType({
   name: "ContactEmail",
   fields: (): GraphQLFieldConfigMap<
     ContactEmail,
-    RequestContext<ExampleViewerAlias>
+    Context<ExampleViewerAlias>
   > => ({
     contact: {
       type: ContactType,
       resolve: (
         obj: ContactEmail,
         args: {},
-        context: RequestContext<ExampleViewerAlias>,
+        context: Context<ExampleViewerAlias>,
       ) => {
         return obj.loadContact();
       },
@@ -79,7 +79,7 @@ export const ContactEmailType = new GraphQLObjectType({
       resolve: (
         obj: ContactEmail,
         args: {},
-        context: RequestContext<ExampleViewerAlias>,
+        context: Context<ExampleViewerAlias>,
       ) => {
         return obj.loadOwner();
       },
@@ -93,7 +93,7 @@ export const ContactEmailType = new GraphQLObjectType({
       resolve: async (
         obj: ContactEmail,
         args: {},
-        context: RequestContext<ExampleViewerAlias>,
+        context: Context<ExampleViewerAlias>,
       ) => {
         return obj.extra();
       },
@@ -127,7 +127,7 @@ export const ContactEmailType = new GraphQLObjectType({
       resolve: (
         obj: ContactEmail,
         args: any,
-        context: RequestContext<ExampleViewerAlias>,
+        context: Context<ExampleViewerAlias>,
       ) => {
         return new GraphQLEdgeConnection(
           obj.viewer,
@@ -160,7 +160,7 @@ export const ContactEmailType = new GraphQLObjectType({
       resolve: (
         obj: ContactEmail,
         args: any,
-        context: RequestContext<ExampleViewerAlias>,
+        context: Context<ExampleViewerAlias>,
       ) => {
         return new GraphQLEdgeConnection(
           obj.viewer,
@@ -194,7 +194,7 @@ export const ContactEmailType = new GraphQLObjectType({
       resolve: (
         obj: ContactEmail,
         args: any,
-        context: RequestContext<ExampleViewerAlias>,
+        context: Context<ExampleViewerAlias>,
       ) => {
         return new GraphQLEdgeConnection(
           obj.viewer,
@@ -209,7 +209,7 @@ export const ContactEmailType = new GraphQLObjectType({
       resolve: (
         obj: ContactEmail,
         args: {},
-        context: RequestContext<ExampleViewerAlias>,
+        context: Context<ExampleViewerAlias>,
       ) => {
         return new ContactEmailCanViewerDo(context, obj);
       },
@@ -225,14 +225,14 @@ export const ContactEmailCanViewerDoType = new GraphQLObjectType({
   name: "ContactEmailCanViewerDo",
   fields: (): GraphQLFieldConfigMap<
     ContactEmailCanViewerDo,
-    RequestContext<ExampleViewerAlias>
+    Context<ExampleViewerAlias>
   > => ({
     contactEmailEdit: {
       type: new GraphQLNonNull(GraphQLBoolean),
       resolve: async (
         obj: ContactEmailCanViewerDo,
         args: {},
-        context: RequestContext<ExampleViewerAlias>,
+        context: Context<ExampleViewerAlias>,
       ) => {
         return obj.contactEmailEdit(args);
       },

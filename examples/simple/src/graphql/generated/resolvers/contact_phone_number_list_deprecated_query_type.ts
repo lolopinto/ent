@@ -4,7 +4,7 @@
  */
 
 import type { GraphQLFieldConfig, GraphQLResolveInfo } from "graphql";
-import type { RequestContext } from "@snowtop/ent";
+import type { Context } from "@snowtop/ent";
 import type { ExampleViewer as ExampleViewerAlias } from "../../../viewer/viewer";
 import {
   GraphQLBoolean,
@@ -28,7 +28,7 @@ interface ContactPhoneNumberListDeprecatedArgs {
 
 export const ContactPhoneNumberListDeprecatedQueryType: GraphQLFieldConfig<
   undefined,
-  RequestContext<ExampleViewerAlias>,
+  Context<ExampleViewerAlias>,
   ContactPhoneNumberListDeprecatedArgs
 > = {
   get type() {
@@ -54,7 +54,7 @@ export const ContactPhoneNumberListDeprecatedQueryType: GraphQLFieldConfig<
   resolve: async (
     _source,
     args,
-    context: RequestContext<ExampleViewerAlias>,
+    context: Context<ExampleViewerAlias>,
     _info: GraphQLResolveInfo,
   ) => {
     args.id = mustDecodeNullableIDFromGQLID(args.id?.toString() ?? args.id);

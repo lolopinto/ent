@@ -9,7 +9,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext } from "@snowtop/ent";
+import type { Context } from "@snowtop/ent";
 import type { UserStatistics } from "../../../../ent";
 import type { UserStatisticsEditInput } from "../../../../ent/user_statistics/actions/edit_user_statistics_action";
 import type { ExampleViewer as ExampleViewerAlias } from "../../../../viewer/viewer";
@@ -49,7 +49,7 @@ export const UserStatisticsEditPayloadType = new GraphQLObjectType({
   name: "UserStatisticsEditPayload",
   fields: (): GraphQLFieldConfigMap<
     UserStatisticsEditPayload,
-    RequestContext<ExampleViewerAlias>
+    Context<ExampleViewerAlias>
   > => ({
     userStatistics: {
       type: new GraphQLNonNull(UserStatisticsType),
@@ -59,7 +59,7 @@ export const UserStatisticsEditPayloadType = new GraphQLObjectType({
 
 export const UserStatisticsEditType: GraphQLFieldConfig<
   undefined,
-  RequestContext<ExampleViewerAlias>,
+  Context<ExampleViewerAlias>,
   { [input: string]: customUserStatisticsEditInput }
 > = {
   get type() {
@@ -74,7 +74,7 @@ export const UserStatisticsEditType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<ExampleViewerAlias>,
+    context: Context<ExampleViewerAlias>,
     _info: GraphQLResolveInfo,
   ): Promise<UserStatisticsEditPayload> => {
     const userStatistics = await EditUserStatisticsAction.saveXFromID(

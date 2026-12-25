@@ -6,7 +6,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext, Viewer } from "@snowtop/ent";
+import type { Context, Viewer } from "@snowtop/ent";
 import type { EventActivity } from "src/ent/";
 import type { EventActivityAddInviteInput } from "src/ent/event_activity/actions/event_activity_add_invite_action";
 import {
@@ -50,7 +50,7 @@ export const EventActivityAddInvitePayloadType = new GraphQLObjectType({
   name: "EventActivityAddInvitePayload",
   fields: (): GraphQLFieldConfigMap<
     EventActivityAddInvitePayload,
-    RequestContext<Viewer>
+    Context<Viewer>
   > => ({
     eventActivity: {
       type: new GraphQLNonNull(EventActivityType),
@@ -60,7 +60,7 @@ export const EventActivityAddInvitePayloadType = new GraphQLObjectType({
 
 export const EventActivityAddInviteType: GraphQLFieldConfig<
   undefined,
-  RequestContext<Viewer>,
+  Context<Viewer>,
   { [input: string]: customEventActivityAddInviteInput }
 > = {
   type: new GraphQLNonNull(EventActivityAddInvitePayloadType),
@@ -73,7 +73,7 @@ export const EventActivityAddInviteType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<Viewer>,
+    context: Context<Viewer>,
     _info: GraphQLResolveInfo,
   ): Promise<EventActivityAddInvitePayload> => {
     const eventActivity = await EventActivityAddInviteAction.saveXFromID(

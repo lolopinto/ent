@@ -2,7 +2,7 @@ import {
   ID,
   IDViewer,
   query,
-  RequestContext,
+  Context,
   CustomClauseQuery,
   CustomEdgeQueryBase,
   Viewer,
@@ -76,7 +76,7 @@ export class TodoResolver {
   })
   openTodos(
     // we're not using context but have it here to show that it works
-    _context: RequestContext,
+    _context: Context,
     id: ID,
   ) {
     const viewer = new IDViewer(id);
@@ -89,7 +89,7 @@ export class TodoResolver {
     type: gqlConnection("Todo"),
     args: [gqlContextType()],
   })
-  closedTodosLastDay(context: RequestContext) {
+  closedTodosLastDay(context: Context) {
     const start = Interval.before(new Date(), { hours: 24 })
       .start.toUTC()
       .toISO();
@@ -123,7 +123,7 @@ export class TodoResolver {
     ],
   })
   customTodos(
-    context: RequestContext,
+    context: Context,
     completed: boolean | null,
     completedDate: Date | null,
   ) {

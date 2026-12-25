@@ -9,7 +9,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext } from "@snowtop/ent";
+import type { Context } from "@snowtop/ent";
 import type { Contact } from "../../../../ent";
 import type { ContactEditInput } from "../../../../ent/contact/actions/edit_contact_action";
 import type { ExampleViewer as ExampleViewerAlias } from "../../../../viewer/viewer";
@@ -92,7 +92,7 @@ export const ContactEditPayloadType = new GraphQLObjectType({
   name: "ContactEditPayload",
   fields: (): GraphQLFieldConfigMap<
     ContactEditPayload,
-    RequestContext<ExampleViewerAlias>
+    Context<ExampleViewerAlias>
   > => ({
     contact: {
       type: new GraphQLNonNull(ContactType),
@@ -102,7 +102,7 @@ export const ContactEditPayloadType = new GraphQLObjectType({
 
 export const ContactEditType: GraphQLFieldConfig<
   undefined,
-  RequestContext<ExampleViewerAlias>,
+  Context<ExampleViewerAlias>,
   { [input: string]: customContactEditInput }
 > = {
   get type() {
@@ -117,7 +117,7 @@ export const ContactEditType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<ExampleViewerAlias>,
+    context: Context<ExampleViewerAlias>,
     _info: GraphQLResolveInfo,
   ): Promise<ContactEditPayload> => {
     const contact = await EditContactAction.saveXFromID(

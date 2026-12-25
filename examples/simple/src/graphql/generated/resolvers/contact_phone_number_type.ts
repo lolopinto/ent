@@ -4,7 +4,7 @@
  */
 
 import type { GraphQLFieldConfigMap } from "graphql";
-import type { RequestContext } from "@snowtop/ent";
+import type { Context } from "@snowtop/ent";
 import type { ExampleViewer as ExampleViewerAlias } from "../../../viewer/viewer";
 import {
   GraphQLID,
@@ -37,14 +37,14 @@ export const ContactPhoneNumberType = new GraphQLObjectType({
   name: "ContactPhoneNumber",
   fields: (): GraphQLFieldConfigMap<
     ContactPhoneNumber,
-    RequestContext<ExampleViewerAlias>
+    Context<ExampleViewerAlias>
   > => ({
     contact: {
       type: ContactType,
       resolve: (
         obj: ContactPhoneNumber,
         args: {},
-        context: RequestContext<ExampleViewerAlias>,
+        context: Context<ExampleViewerAlias>,
       ) => {
         return obj.loadContact();
       },
@@ -54,7 +54,7 @@ export const ContactPhoneNumberType = new GraphQLObjectType({
       resolve: (
         obj: ContactPhoneNumber,
         args: {},
-        context: RequestContext<ExampleViewerAlias>,
+        context: Context<ExampleViewerAlias>,
       ) => {
         return obj.loadOwner();
       },
@@ -68,7 +68,7 @@ export const ContactPhoneNumberType = new GraphQLObjectType({
       resolve: async (
         obj: ContactPhoneNumber,
         args: {},
-        context: RequestContext<ExampleViewerAlias>,
+        context: Context<ExampleViewerAlias>,
       ) => {
         return obj.extra();
       },
@@ -102,7 +102,7 @@ export const ContactPhoneNumberType = new GraphQLObjectType({
       resolve: (
         obj: ContactPhoneNumber,
         args: any,
-        context: RequestContext<ExampleViewerAlias>,
+        context: Context<ExampleViewerAlias>,
       ) => {
         return new GraphQLEdgeConnection(
           obj.viewer,
@@ -136,7 +136,7 @@ export const ContactPhoneNumberType = new GraphQLObjectType({
       resolve: (
         obj: ContactPhoneNumber,
         args: any,
-        context: RequestContext<ExampleViewerAlias>,
+        context: Context<ExampleViewerAlias>,
       ) => {
         return new GraphQLEdgeConnection(
           obj.viewer,

@@ -4,7 +4,7 @@
  */
 
 import type { GraphQLFieldConfigMap } from "graphql";
-import type { RequestContext } from "@snowtop/ent";
+import type { Context } from "@snowtop/ent";
 import type { ExampleViewer as ExampleViewerAlias } from "../../../../viewer/viewer";
 import { GraphQLNonNull, GraphQLObjectType } from "graphql";
 import {
@@ -26,14 +26,14 @@ export const UserToLikesConnectionType = () => {
     connType = new GraphQLConnectionType("UserToLikes", GraphQLNodeInterface, {
       fields: (): GraphQLFieldConfigMap<
         GraphQLEdge<UserToLikesEdge>,
-        RequestContext<ExampleViewerAlias>
+        Context<ExampleViewerAlias>
       > => ({
         time: {
           type: new GraphQLNonNull(GraphQLTime),
           resolve: (
             edge: GraphQLEdge<UserToLikesEdge>,
             args: {},
-            context: RequestContext<ExampleViewerAlias>,
+            context: Context<ExampleViewerAlias>,
           ) => {
             return edge.edge.getTime();
           },

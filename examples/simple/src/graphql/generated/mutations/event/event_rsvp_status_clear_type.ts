@@ -9,7 +9,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext } from "@snowtop/ent";
+import type { Context } from "@snowtop/ent";
 import type { Event } from "../../../../ent";
 import type { ClearEventRsvpStatusInput } from "../../../../ent/event/actions/clear_event_rsvp_status_action";
 import type { ExampleViewer as ExampleViewerAlias } from "../../../../viewer/viewer";
@@ -49,7 +49,7 @@ export const ClearEventRsvpStatusPayloadType = new GraphQLObjectType({
   name: "ClearEventRsvpStatusPayload",
   fields: (): GraphQLFieldConfigMap<
     ClearEventRsvpStatusPayload,
-    RequestContext<ExampleViewerAlias>
+    Context<ExampleViewerAlias>
   > => ({
     event: {
       type: new GraphQLNonNull(EventType),
@@ -59,7 +59,7 @@ export const ClearEventRsvpStatusPayloadType = new GraphQLObjectType({
 
 export const EventRsvpStatusClearType: GraphQLFieldConfig<
   undefined,
-  RequestContext<ExampleViewerAlias>,
+  Context<ExampleViewerAlias>,
   { [input: string]: customClearEventRsvpStatusInput }
 > = {
   get type() {
@@ -74,7 +74,7 @@ export const EventRsvpStatusClearType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<ExampleViewerAlias>,
+    context: Context<ExampleViewerAlias>,
     _info: GraphQLResolveInfo,
   ): Promise<ClearEventRsvpStatusPayload> => {
     const event = await ClearEventRsvpStatusAction.saveXFromID(

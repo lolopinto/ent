@@ -8,7 +8,7 @@ import {
   GraphQLNonNull,
   GraphQLResolveInfo,
 } from "graphql";
-import { RequestContext } from "@snowtop/ent";
+import { Context } from "@snowtop/ent";
 import {
   EntNodeResolver,
   GraphQLNodeInterface,
@@ -30,7 +30,7 @@ registerResolver("entNode", resolver);
 
 export const NodeQueryType: GraphQLFieldConfig<
   undefined,
-  RequestContext,
+  Context,
   NodeQueryArgs
 > = {
   type: GraphQLNodeInterface,
@@ -43,7 +43,7 @@ export const NodeQueryType: GraphQLFieldConfig<
   resolve: async (
     _source,
     args: NodeQueryArgs,
-    context: RequestContext,
+    context: Context,
     _info: GraphQLResolveInfo,
   ) => {
     return resolveID(context.getViewer(), args.id);

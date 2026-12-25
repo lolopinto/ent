@@ -5,7 +5,7 @@ import {
   gqlInputObjectType,
   gqlField,
 } from "@snowtop/ent/graphql";
-import { RequestContext } from "@snowtop/ent";
+import { type Context, isRequestContext } from "@snowtop/ent";
 import { User } from "../../ent/user";
 import { ExampleViewer } from "../../viewer/viewer";
 import { getJWT } from "../jwt";
@@ -43,9 +43,12 @@ export class AuthResolver {
     ],
   })
   async userAuthJWT(
-    context: RequestContext<ExampleViewer>,
+    context: Context<ExampleViewer>,
     input: UserAuthJWTInput,
   ): Promise<UserAuthJWTPayload> {
+    if (!isRequestContext(context)) {
+      throw new Error("Login requires a Node HTTP request");
+    }
     const data = await User.validateEmailPassword(
       input.emailAddress,
       input.password,

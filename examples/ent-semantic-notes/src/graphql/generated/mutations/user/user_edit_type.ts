@@ -6,7 +6,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext, Viewer } from "@snowtop/ent";
+import type { Context, Viewer } from "@snowtop/ent";
 import type { User } from "../../../../ent";
 import type { UserEditInput } from "../../../../ent/user/actions/edit_user_action";
 import {
@@ -49,10 +49,7 @@ export const UserEditInputType = new GraphQLInputObjectType({
 
 export const UserEditPayloadType = new GraphQLObjectType({
   name: "UserEditPayload",
-  fields: (): GraphQLFieldConfigMap<
-    UserEditPayload,
-    RequestContext<Viewer>
-  > => ({
+  fields: (): GraphQLFieldConfigMap<UserEditPayload, Context<Viewer>> => ({
     user: {
       type: new GraphQLNonNull(UserType),
     },
@@ -61,7 +58,7 @@ export const UserEditPayloadType = new GraphQLObjectType({
 
 export const UserEditType: GraphQLFieldConfig<
   undefined,
-  RequestContext<Viewer>,
+  Context<Viewer>,
   { [input: string]: customUserEditInput }
 > = {
   type: new GraphQLNonNull(UserEditPayloadType),
@@ -74,7 +71,7 @@ export const UserEditType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<Viewer>,
+    context: Context<Viewer>,
     _info: GraphQLResolveInfo,
   ): Promise<UserEditPayload> => {
     const user = await EditUserAction.saveXFromID(
