@@ -4,7 +4,7 @@
  */
 
 import type { GraphQLFieldConfig, GraphQLResolveInfo } from "graphql";
-import type { RequestContext } from "@snowtop/ent";
+import type { Context } from "@snowtop/ent";
 import type { ExampleViewer as ExampleViewerAlias } from "../../../viewer/viewer";
 import {
   GraphQLID,
@@ -35,7 +35,7 @@ interface HolidayConnectionArgs {
 
 export const HolidayConnectionQueryType: GraphQLFieldConfig<
   undefined,
-  RequestContext<ExampleViewerAlias>,
+  Context<ExampleViewerAlias>,
   HolidayConnectionArgs
 > = {
   get type() {
@@ -75,7 +75,7 @@ export const HolidayConnectionQueryType: GraphQLFieldConfig<
   resolve: async (
     _source,
     args,
-    context: RequestContext<ExampleViewerAlias>,
+    context: Context<ExampleViewerAlias>,
     _info: GraphQLResolveInfo,
   ) => {
     args.ids = args.ids

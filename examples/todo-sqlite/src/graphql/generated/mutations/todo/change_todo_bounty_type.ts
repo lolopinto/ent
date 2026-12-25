@@ -6,7 +6,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext, Viewer } from "@snowtop/ent";
+import type { Context, Viewer } from "@snowtop/ent";
 import type { Todo } from "src/ent/";
 import type { ChangeTodoBountyInput } from "src/ent/todo/actions/change_todo_bounty_action";
 import {
@@ -44,7 +44,7 @@ export const ChangeTodoBountyPayloadType = new GraphQLObjectType({
   name: "ChangeTodoBountyPayload",
   fields: (): GraphQLFieldConfigMap<
     ChangeTodoBountyPayload,
-    RequestContext<Viewer>
+    Context<Viewer>
   > => ({
     todo: {
       type: new GraphQLNonNull(TodoType),
@@ -54,7 +54,7 @@ export const ChangeTodoBountyPayloadType = new GraphQLObjectType({
 
 export const ChangeTodoBountyType: GraphQLFieldConfig<
   undefined,
-  RequestContext<Viewer>,
+  Context<Viewer>,
   { [input: string]: customChangeTodoBountyInput }
 > = {
   type: new GraphQLNonNull(ChangeTodoBountyPayloadType),
@@ -67,7 +67,7 @@ export const ChangeTodoBountyType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<Viewer>,
+    context: Context<Viewer>,
     _info: GraphQLResolveInfo,
   ): Promise<ChangeTodoBountyPayload> => {
     const todo = await ChangeTodoBountyAction.saveXFromID(

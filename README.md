@@ -79,9 +79,14 @@ integrate with a different GraphQL transport.
 
 The generated Express server remains available for Node request middleware,
 Passport sessions and multipart uploads. A Fetch endpoint does not invoke
-registered Node authentication handlers. Inline custom resolvers retain the
-Node `RequestContext` type even without an explicit context argument. Use
-the Node transport for resolvers that depend on Node request or response APIs.
+registered Node authentication handlers.
+
+Generated resolvers and field maps use `Context<TViewer>` on both transports.
+Keep `gqlContextType()` to receive the context in a custom method. Update
+viewer-only helpers and the write-once `src/graphql/resolvers/node_query_type.ts`
+to accept `Context`. Use `isRequestContext(context)`
+from `@snowtop/ent` before accessing Node HTTP APIs. See the
+[resolver migration guide](docs/docs/custom-graphql/gql-context.md).
 
 ## Generated entity reads
 

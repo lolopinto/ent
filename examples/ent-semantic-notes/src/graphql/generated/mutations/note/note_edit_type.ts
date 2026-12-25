@@ -6,7 +6,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext, Viewer } from "@snowtop/ent";
+import type { Context, Viewer } from "@snowtop/ent";
 import type { Note } from "../../../../ent";
 import type { NoteEditInput } from "../../../../ent/note/actions/edit_note_action";
 import {
@@ -52,10 +52,7 @@ export const NoteEditInputType = new GraphQLInputObjectType({
 
 export const NoteEditPayloadType = new GraphQLObjectType({
   name: "NoteEditPayload",
-  fields: (): GraphQLFieldConfigMap<
-    NoteEditPayload,
-    RequestContext<Viewer>
-  > => ({
+  fields: (): GraphQLFieldConfigMap<NoteEditPayload, Context<Viewer>> => ({
     note: {
       type: new GraphQLNonNull(NoteType),
     },
@@ -64,7 +61,7 @@ export const NoteEditPayloadType = new GraphQLObjectType({
 
 export const NoteEditType: GraphQLFieldConfig<
   undefined,
-  RequestContext<Viewer>,
+  Context<Viewer>,
   { [input: string]: customNoteEditInput }
 > = {
   type: new GraphQLNonNull(NoteEditPayloadType),
@@ -77,7 +74,7 @@ export const NoteEditType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<Viewer>,
+    context: Context<Viewer>,
     _info: GraphQLResolveInfo,
   ): Promise<NoteEditPayload> => {
     const note = await EditNoteAction.saveXFromID(

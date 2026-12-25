@@ -6,7 +6,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext, Viewer } from "@snowtop/ent";
+import type { Context, Viewer } from "@snowtop/ent";
 import type { Todo } from "src/ent/";
 import {
   GraphQLID,
@@ -41,10 +41,7 @@ export const RemoveTodoTagInputType = new GraphQLInputObjectType({
 
 export const RemoveTodoTagPayloadType = new GraphQLObjectType({
   name: "RemoveTodoTagPayload",
-  fields: (): GraphQLFieldConfigMap<
-    RemoveTodoTagPayload,
-    RequestContext<Viewer>
-  > => ({
+  fields: (): GraphQLFieldConfigMap<RemoveTodoTagPayload, Context<Viewer>> => ({
     todo: {
       type: new GraphQLNonNull(TodoType),
     },
@@ -53,7 +50,7 @@ export const RemoveTodoTagPayloadType = new GraphQLObjectType({
 
 export const RemoveTodoTagType: GraphQLFieldConfig<
   undefined,
-  RequestContext<Viewer>,
+  Context<Viewer>,
   { [input: string]: customRemoveTodoTagInput }
 > = {
   type: new GraphQLNonNull(RemoveTodoTagPayloadType),
@@ -66,7 +63,7 @@ export const RemoveTodoTagType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<Viewer>,
+    context: Context<Viewer>,
     _info: GraphQLResolveInfo,
   ): Promise<RemoveTodoTagPayload> => {
     const todo = await TodoRemoveTagAction.saveXFromID(

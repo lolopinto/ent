@@ -29,7 +29,7 @@ import {
   clearResolvers,
 } from "./node_resolver";
 import { IDViewer } from "../core/viewer";
-import { RequestContext } from "../core/context";
+import type { Context } from "../core/base";
 import { SimpleBuilder } from "../testutils/builder";
 import { WriteOperation } from "../action";
 import {
@@ -303,7 +303,7 @@ function commonTests() {
         },
       },
       interfaces: [GraphQLNodeInterface],
-      isTypeOf(obj, _context: RequestContext) {
+      isTypeOf(obj, _context: Context) {
         return obj instanceof FakeUser;
       },
     });
@@ -313,7 +313,7 @@ function commonTests() {
       fields: {
         user: {
           type: new GraphQLNonNull(userType),
-          resolve: (_source, {}, context: RequestContext) => {
+          resolve: (_source, {}, context: Context) => {
             const v = context.getViewer();
             if (!v.viewerID) {
               // will throw. we claim non-null
@@ -335,13 +335,13 @@ function commonTests() {
             },
           },
           type: GraphQLNodeInterface,
-          resolve(_source, { id }, context: RequestContext) {
+          resolve(_source, { id }, context: Context) {
             return resolveID(context.getViewer(), id);
           },
         },
         viewer: {
           type: viewerType,
-          resolve: (_source, _args, context: RequestContext) => {
+          resolve: (_source, _args, context: Context) => {
             return context.getViewer();
           },
         },

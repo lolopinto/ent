@@ -3,7 +3,8 @@ import type { Express } from "express";
 import jwt from "jsonwebtoken";
 import supertest from "supertest";
 import { clearAuthHandlers } from "@snowtop/ent/auth";
-import { encodeGQLID } from "@snowtop/ent/graphql";
+import { createGraphQLFetchHandler, encodeGQLID } from "@snowtop/ent/graphql";
+import schema from "../generated/schema";
 import CreateUserAction from "../../ent/user/actions/create_user_action";
 import EditUserAction from "../../ent/user/actions/edit_user_action";
 import { randomEmail, random, randomPhoneNumber } from "../../util/random";
@@ -58,6 +59,37 @@ test("production requires a JWT signing key of at least 32 bytes", () => {
   expect(() => createApp({ ...env, JWT_SECRET: "short" })).toThrow(
     "JWT_SECRET",
   );
+});
+
+test("Fetch resolves the viewer and rejects Express-only login", async () => {
+  const password = random();
+  const user = await createUser(password);
+  const handle = createGraphQLFetchHandler({
+    schema,
+    authenticate: () => new ExampleViewer(user.id),
+  });
+  async function execute(query: string, variables?: object) {
+    const result = await handle(
+      new Request("https://example.com/graphql", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ query, variables }),
+      }),
+    );
+    return result.json();
+  }
+
+  expect(await execute("{ viewer { viewerID } }")).toEqual({
+    data: { viewer: { viewerID: encodeGQLID(user) } },
+  });
+  const result = await execute(
+    "mutation Login($input: UserAuthJWTInput!) { userAuthJWT(input: $input) { token } }",
+    { input: { emailAddress: user.emailAddress, password } },
+  );
+  expect(result).toMatchObject({
+    data: null,
+    errors: [{ message: "Login requires a Node HTTP request" }],
+  });
 });
 
 test("wrong credentials do not issue a token", async () => {

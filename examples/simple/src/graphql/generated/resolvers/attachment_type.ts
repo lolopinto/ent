@@ -4,7 +4,7 @@
  */
 
 import type { GraphQLFieldConfigMap } from "graphql";
-import type { RequestContext } from "@snowtop/ent";
+import type { Context } from "@snowtop/ent";
 import type { ExampleViewer as ExampleViewerAlias } from "../../../viewer/viewer";
 import { GraphQLNonNull, GraphQLObjectType, GraphQLString } from "graphql";
 import { GraphQLNodeInterface, GraphQLTime } from "@snowtop/ent/graphql";
@@ -16,14 +16,14 @@ export const AttachmentType = new GraphQLObjectType({
   name: "Attachment",
   fields: (): GraphQLFieldConfigMap<
     Attachment,
-    RequestContext<ExampleViewerAlias>
+    Context<ExampleViewerAlias>
   > => ({
     file: {
       type: FileType,
       resolve: (
         obj: Attachment,
         args: {},
-        context: RequestContext<ExampleViewerAlias>,
+        context: Context<ExampleViewerAlias>,
       ) => {
         return File.load(context.getViewer(), obj.fileId);
       },
@@ -33,7 +33,7 @@ export const AttachmentType = new GraphQLObjectType({
       resolve: (
         obj: Attachment,
         args: {},
-        context: RequestContext<ExampleViewerAlias>,
+        context: Context<ExampleViewerAlias>,
       ) => {
         if (obj.dupeFileId === null || obj.dupeFileId === undefined) {
           return null;
@@ -58,7 +58,7 @@ export const AttachmentType = new GraphQLObjectType({
       resolve: (
         obj: Attachment,
         args: {},
-        context: RequestContext<ExampleViewerAlias>,
+        context: Context<ExampleViewerAlias>,
       ) => {
         if (obj.creatorId === null || obj.creatorId === undefined) {
           return null;

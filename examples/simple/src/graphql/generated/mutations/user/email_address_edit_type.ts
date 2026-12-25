@@ -9,7 +9,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext } from "@snowtop/ent";
+import type { Context } from "@snowtop/ent";
 import type { User } from "../../../../ent";
 import type { EditEmailAddressInput } from "../../../../ent/user/actions/edit_email_address_action";
 import type { ExampleViewer as ExampleViewerAlias } from "../../../../viewer/viewer";
@@ -49,7 +49,7 @@ export const EditEmailAddressPayloadType = new GraphQLObjectType({
   name: "EditEmailAddressPayload",
   fields: (): GraphQLFieldConfigMap<
     EditEmailAddressPayload,
-    RequestContext<ExampleViewerAlias>
+    Context<ExampleViewerAlias>
   > => ({
     user: {
       type: new GraphQLNonNull(UserType),
@@ -59,7 +59,7 @@ export const EditEmailAddressPayloadType = new GraphQLObjectType({
 
 export const EmailAddressEditType: GraphQLFieldConfig<
   undefined,
-  RequestContext<ExampleViewerAlias>,
+  Context<ExampleViewerAlias>,
   { [input: string]: customEditEmailAddressInput }
 > = {
   get type() {
@@ -74,7 +74,7 @@ export const EmailAddressEditType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<ExampleViewerAlias>,
+    context: Context<ExampleViewerAlias>,
     _info: GraphQLResolveInfo,
   ): Promise<EditEmailAddressPayload> => {
     const user = await EditEmailAddressAction.saveXFromID(

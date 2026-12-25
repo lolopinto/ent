@@ -4,7 +4,7 @@
  */
 
 import type { GraphQLFieldConfigMap } from "graphql";
-import type { RequestContext } from "@snowtop/ent";
+import type { Context } from "@snowtop/ent";
 import type { ExampleViewer as ExampleViewerAlias } from "../../../viewer/viewer";
 import {
   GraphQLBoolean,
@@ -46,27 +46,16 @@ import {
 
 export const EventType = new GraphQLObjectType({
   name: "Event",
-  fields: (): GraphQLFieldConfigMap<
-    Event,
-    RequestContext<ExampleViewerAlias>
-  > => ({
+  fields: (): GraphQLFieldConfigMap<Event, Context<ExampleViewerAlias>> => ({
     address: {
       type: AddressType,
-      resolve: (
-        obj: Event,
-        args: {},
-        context: RequestContext<ExampleViewerAlias>,
-      ) => {
+      resolve: (obj: Event, args: {}, context: Context<ExampleViewerAlias>) => {
         return obj.loadAddress();
       },
     },
     creator: {
       type: UserType,
-      resolve: (
-        obj: Event,
-        args: {},
-        context: RequestContext<ExampleViewerAlias>,
-      ) => {
+      resolve: (obj: Event, args: {}, context: Context<ExampleViewerAlias>) => {
         return obj.loadCreator();
       },
     },
@@ -85,11 +74,7 @@ export const EventType = new GraphQLObjectType({
     },
     eventLocation: {
       type: new GraphQLNonNull(GraphQLString),
-      resolve: (
-        obj: Event,
-        args: {},
-        context: RequestContext<ExampleViewerAlias>,
-      ) => {
+      resolve: (obj: Event, args: {}, context: Context<ExampleViewerAlias>) => {
         return obj.location;
       },
     },
@@ -125,7 +110,7 @@ export const EventType = new GraphQLObjectType({
       resolve: (
         obj: Event,
         args: any,
-        context: RequestContext<ExampleViewerAlias>,
+        context: Context<ExampleViewerAlias>,
       ) => {
         return new GraphQLEdgeConnection(
           obj.viewer,
@@ -158,7 +143,7 @@ export const EventType = new GraphQLObjectType({
       resolve: (
         obj: Event,
         args: any,
-        context: RequestContext<ExampleViewerAlias>,
+        context: Context<ExampleViewerAlias>,
       ) => {
         return new GraphQLEdgeConnection(
           obj.viewer,
@@ -191,7 +176,7 @@ export const EventType = new GraphQLObjectType({
       resolve: (
         obj: Event,
         args: any,
-        context: RequestContext<ExampleViewerAlias>,
+        context: Context<ExampleViewerAlias>,
       ) => {
         return new GraphQLEdgeConnection(
           obj.viewer,
@@ -224,7 +209,7 @@ export const EventType = new GraphQLObjectType({
       resolve: (
         obj: Event,
         args: any,
-        context: RequestContext<ExampleViewerAlias>,
+        context: Context<ExampleViewerAlias>,
       ) => {
         return new GraphQLEdgeConnection(
           obj.viewer,
@@ -257,7 +242,7 @@ export const EventType = new GraphQLObjectType({
       resolve: (
         obj: Event,
         args: any,
-        context: RequestContext<ExampleViewerAlias>,
+        context: Context<ExampleViewerAlias>,
       ) => {
         return new GraphQLEdgeConnection(
           obj.viewer,
@@ -272,21 +257,13 @@ export const EventType = new GraphQLObjectType({
     },
     canViewerSeeInfo: {
       type: new GraphQLNonNull(EventCanViewerSeeType),
-      resolve: (
-        obj: Event,
-        args: {},
-        context: RequestContext<ExampleViewerAlias>,
-      ) => {
+      resolve: (obj: Event, args: {}, context: Context<ExampleViewerAlias>) => {
         return obj.canViewerSeeInfo();
       },
     },
     cities: {
       type: new GraphQLNonNull(new GraphQLList(new GraphQLNonNull(CityType))),
-      resolve: (
-        obj: Event,
-        args: {},
-        context: RequestContext<ExampleViewerAlias>,
-      ) => {
+      resolve: (obj: Event, args: {}, context: Context<ExampleViewerAlias>) => {
         return obj.getCities();
       },
     },
@@ -301,14 +278,14 @@ export const EventCanViewerSeeType = new GraphQLObjectType({
   name: "EventCanViewerSee",
   fields: (): GraphQLFieldConfigMap<
     EventCanViewerSee,
-    RequestContext<ExampleViewerAlias>
+    Context<ExampleViewerAlias>
   > => ({
     address: {
       type: new GraphQLNonNull(GraphQLBoolean),
       resolve: async (
         obj: EventCanViewerSee,
         args: {},
-        context: RequestContext<ExampleViewerAlias>,
+        context: Context<ExampleViewerAlias>,
       ) => {
         return obj.addressId();
       },

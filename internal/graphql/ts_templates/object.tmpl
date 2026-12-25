@@ -3,7 +3,7 @@
 {{ $cfg := .Config -}}
 {{$baseObj := .Data -}}
 
-{{reserveTypeImport $baseObj.Package.PackagePath "ID" "Context" "RequestContext" }}
+{{reserveTypeImport $baseObj.Package.PackagePath "ID" "Context" }}
 {{reserveImport $baseObj.Package.GraphQLPackagePath "GraphQLTime" "GraphQLNodeInterface" "GraphQLEdgeInterface" "GraphQLConnectionInterface" "nodeIDEncoder" "resolveID" "mustDecodeIDFromGQLID" "encodeGQLID" }}
 
 {{$viewerInfo := $cfg.GetTemplatizedViewer -}}
@@ -79,17 +79,12 @@
         fields: (): {{useTypeImport "GraphQLInputFieldConfigMap"}} => ({
       {{ else -}}
         {{ $tsType := $gqlNode.TSType -}}
-        {{ if $tsType -}}
-          {{ if $baseObj.ForeignImport $tsType -}}
-            {{$tsType = useImport $tsType -}}
-          {{ end -}}
-{{$contextType := "Context" -}}
-{{if $gqlNode.NeedsRequestContext -}}{{$contextType = "RequestContext" -}}{{end -}}
-          fields: (): {{useTypeImport "GraphQLFieldConfigMap"}}<{{$tsType}}, {{useTypeImport $contextType}}<{{useTypeImport $viewerType}}>> => ({
-        {{ else -}}
-        {{/* for interfaces, we just ignore the type */ -}}
-          fields: () => ({
+        {{ if not $tsType -}}
+          {{$tsType = "unknown" -}}
+        {{ else if $baseObj.ForeignImport $tsType -}}
+          {{$tsType = useImport $tsType -}}
         {{ end -}}
+        fields: (): {{useTypeImport "GraphQLFieldConfigMap"}}<{{$tsType}}, {{useTypeImport "Context"}}<{{useTypeImport $viewerType}}>> => ({
       {{ end -}}
         {{ template "field.tmpl" (dict "Base" $baseObj "Node" $gqlNode "NodeInstance" $nodeInstance "ViewerType" $viewerType) -}}
         }),

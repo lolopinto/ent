@@ -6,7 +6,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext, Viewer } from "@snowtop/ent";
+import type { Context, Viewer } from "@snowtop/ent";
 import type { User } from "src/ent/";
 import type { UserCreateInput } from "src/ent/user/actions/create_user_action";
 import {
@@ -42,10 +42,7 @@ export const UserCreateInputType = new GraphQLInputObjectType({
 
 export const UserCreatePayloadType = new GraphQLObjectType({
   name: "UserCreatePayload",
-  fields: (): GraphQLFieldConfigMap<
-    UserCreatePayload,
-    RequestContext<Viewer>
-  > => ({
+  fields: (): GraphQLFieldConfigMap<UserCreatePayload, Context<Viewer>> => ({
     user: {
       type: new GraphQLNonNull(UserType),
     },
@@ -54,7 +51,7 @@ export const UserCreatePayloadType = new GraphQLObjectType({
 
 export const UserCreateType: GraphQLFieldConfig<
   undefined,
-  RequestContext<Viewer>,
+  Context<Viewer>,
   { [input: string]: UserCreateInput }
 > = {
   type: new GraphQLNonNull(UserCreatePayloadType),
@@ -67,7 +64,7 @@ export const UserCreateType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<Viewer>,
+    context: Context<Viewer>,
     _info: GraphQLResolveInfo,
   ): Promise<UserCreatePayload> => {
     const user = await CreateUserAction.create(context.getViewer(), {

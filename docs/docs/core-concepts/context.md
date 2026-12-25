@@ -4,25 +4,25 @@ sidebar_position: 2
 
 # Context
 
-Context is a simple object that represents, well, the context of what's happening.
+A `Context` carries the current viewer and an optional cache. Generated GraphQL resolvers use this interface on Express and Fetch.
 
 ```ts
 export interface Context<TViewer extends Viewer = Viewer> {
   getViewer(): TViewer;
   cache?: cache;
 }
-
 ```
 
-There's the simple `Context` interface shown above which has a `getViewer` method which returns the [`Viewer`](/docs/core-concepts/viewer) and a `cache` property which is used for [context-caching](/docs/core-concepts/context-caching).
+Use `getViewer()` to access the [`Viewer`](/docs/core-concepts/viewer). See [context caching](/docs/core-concepts/context-caching) for how `cache` works.
 
 ## RequestContext
 
-There's also the `RequestContext` interface which is used during the request-path e.g. in GraphQL queries and mutations:
+`buildContext(req, res)` returns a `RequestContext` for Node HTTP. In a GraphQL resolver, use [`isRequestContext(context)`](/docs/custom-graphql/gql-context#using-node-http) before accessing the Node request, response or authentication methods. A context created by `buildFetchContext` uses the web Request API.
 
 ```ts
-export interface RequestContext extends Context {
-  authViewer(viewer: Viewer): Promise<void>; 
+export interface RequestContext<TViewer extends Viewer = Viewer>
+  extends Context<TViewer> {
+  authViewer(viewer: TViewer): Promise<void>;
   logout(): Promise<void>;
   request: IncomingMessage;
   response: ServerResponse;

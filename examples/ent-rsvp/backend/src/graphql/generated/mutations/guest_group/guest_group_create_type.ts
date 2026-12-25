@@ -6,7 +6,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext, Viewer } from "@snowtop/ent";
+import type { Context, Viewer } from "@snowtop/ent";
 import type { GuestGroup } from "src/ent/";
 import type { GuestGroupCreateInput } from "src/ent/guest_group/actions/create_guest_group_action";
 import {
@@ -78,7 +78,7 @@ export const GuestGroupCreatePayloadType = new GraphQLObjectType({
   name: "GuestGroupCreatePayload",
   fields: (): GraphQLFieldConfigMap<
     GuestGroupCreatePayload,
-    RequestContext<Viewer>
+    Context<Viewer>
   > => ({
     guestGroup: {
       type: new GraphQLNonNull(GuestGroupType),
@@ -88,7 +88,7 @@ export const GuestGroupCreatePayloadType = new GraphQLObjectType({
 
 export const GuestGroupCreateType: GraphQLFieldConfig<
   undefined,
-  RequestContext<Viewer>,
+  Context<Viewer>,
   { [input: string]: customGuestGroupCreateInput }
 > = {
   type: new GraphQLNonNull(GuestGroupCreatePayloadType),
@@ -101,7 +101,7 @@ export const GuestGroupCreateType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<Viewer>,
+    context: Context<Viewer>,
     _info: GraphQLResolveInfo,
   ): Promise<GuestGroupCreatePayload> => {
     const guestGroup = await CreateGuestGroupAction.create(

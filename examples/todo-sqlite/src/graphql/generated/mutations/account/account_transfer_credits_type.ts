@@ -6,7 +6,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext, Viewer } from "@snowtop/ent";
+import type { Context, Viewer } from "@snowtop/ent";
 import type { Account } from "src/ent/";
 import type { AccountTransferCreditsInput } from "src/ent/account/actions/account_transfer_credits_action";
 import {
@@ -49,7 +49,7 @@ export const AccountTransferCreditsPayloadType = new GraphQLObjectType({
   name: "AccountTransferCreditsPayload",
   fields: (): GraphQLFieldConfigMap<
     AccountTransferCreditsPayload,
-    RequestContext<Viewer>
+    Context<Viewer>
   > => ({
     account: {
       type: new GraphQLNonNull(AccountType),
@@ -59,7 +59,7 @@ export const AccountTransferCreditsPayloadType = new GraphQLObjectType({
 
 export const AccountTransferCreditsType: GraphQLFieldConfig<
   undefined,
-  RequestContext<Viewer>,
+  Context<Viewer>,
   { [input: string]: customAccountTransferCreditsInput }
 > = {
   type: new GraphQLNonNull(AccountTransferCreditsPayloadType),
@@ -72,7 +72,7 @@ export const AccountTransferCreditsType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<Viewer>,
+    context: Context<Viewer>,
     _info: GraphQLResolveInfo,
   ): Promise<AccountTransferCreditsPayload> => {
     const account = await AccountTransferCreditsAction.saveXFromID(

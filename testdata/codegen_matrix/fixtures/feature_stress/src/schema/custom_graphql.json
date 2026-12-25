@@ -34,7 +34,8 @@
       "name": "currentMethod",
       "fieldType": "ASYNC_FUNCTION",
       "resultType": "String",
-      "functionContents": "return context.request.method || 'unknown';"
+      "extraImports": [{ "importPath": "@snowtop/ent", "import": "isRequestContext" }],
+      "functionContents": "return isRequestContext(context) ? context.request.method ?? 'unknown' : 'unknown';"
     }
   ],
   "mutations": [

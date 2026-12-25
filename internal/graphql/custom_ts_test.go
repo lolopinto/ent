@@ -1,6 +1,7 @@
 package graphql
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"github.com/lolopinto/ent/internal/codegen"
 	"github.com/lolopinto/ent/internal/codepath"
 	"github.com/lolopinto/ent/internal/file"
+	"github.com/lolopinto/ent/internal/schema"
 	"github.com/lolopinto/ent/internal/schema/enum"
 	"github.com/lolopinto/ent/internal/schema/input"
 	"github.com/lolopinto/ent/internal/schema/testhelper"
@@ -76,7 +78,6 @@ func TestCustomMutation(t *testing.T) {
 	require.NoError(t, os.MkdirAll(schemaDir, os.ModePerm))
 
 	code := testhelper.GetCodeWithSchema(`
-			import {RequestContext} from "{root}";
 			import {gqlMutation} from "{graphql}";
 
 			export class AuthResolver {
@@ -218,8 +219,8 @@ func TestCustomInputRenamed(t *testing.T) {
 	require.NoError(t, os.MkdirAll(schemaDir, os.ModePerm))
 
 	code := testhelper.GetCodeWithSchema(`
-			import {RequestContext} from "{root}";
-			import {gqlMutation, gqlInputObjectType, gqlField} from "{graphql}";
+			import type {Context} from "{root}";
+			import {gqlMutation, gqlInputObjectType, gqlField, gqlContextType} from "{graphql}";
 
 			@gqlInputObjectType({
 			  name: "EmailAvailableArg",
@@ -247,9 +248,10 @@ func TestCustomInputRenamed(t *testing.T) {
 							name: "input",
 							type:	'EmailAvailableInput',		
 						},
+						gqlContextType(),
 					],
 				})
-			  async emailAvailableMutation(input: EmailAvailableInput) {
+			  async emailAvailableMutation(input: EmailAvailableInput, context: Context) {
 					return false;
 				}
 		  }
@@ -277,7 +279,8 @@ func TestCustomInputRenamed(t *testing.T) {
 	assert.Equal(t, item.FunctionName, "emailAvailableMutation")
 	assert.Equal(t, item.FieldType, AsyncFunction)
 
-	require.Len(t, item.Args, 1)
+	require.Len(t, item.Args, 2)
+	assert.True(t, item.Args[1].IsContextArg)
 	arg := item.Args[0]
 	assert.Equal(t, arg.Name, "input")
 	assert.Equal(t, arg.Type, "EmailAvailableInput")
@@ -348,7 +351,7 @@ func TestCustomInputRenamed(t *testing.T) {
 	})
 	assert.Equal(t, fcfg.FunctionContents, []string{
 		"const r = new AuthResolver();",
-		"return r.emailAvailableMutation({email:input.email},);",
+		"return r.emailAvailableMutation({email:input.email},context);",
 	})
 }
 
@@ -454,7 +457,6 @@ func TestCustomQuery(t *testing.T) {
 	require.NoError(t, os.MkdirAll(schemaDir, os.ModePerm))
 
 	code := testhelper.GetCodeWithSchema(`
-			import {RequestContext} from "{root}";
 			import {gqlQuery} from "{graphql}";
 
 			export class AuthResolver {
@@ -697,7 +699,6 @@ func TestCustomListQuery(t *testing.T) {
 	require.NoError(t, os.MkdirAll(schemaDir, os.ModePerm))
 
 	code := testhelper.GetCodeWithSchema(`
-			import {RequestContext} from "{root}";
 			import {gqlQuery} from "{graphql}";
 
 			export class AuthResolver {
@@ -859,7 +860,6 @@ func TestCustomQueryReferencesExistingObject(t *testing.T) {
 	require.NoError(t, os.MkdirAll(schemaDir, os.ModePerm))
 
 	code := testhelper.GetCodeWithSchema(`
-			import {RequestContext} from "{root}";
 			import {gqlQuery} from "{graphql}";
 
 			export class UsernameResolver {
@@ -993,7 +993,6 @@ func TestCustomUploadType(t *testing.T) {
 	require.NoError(t, os.MkdirAll(schemaDir, os.ModePerm))
 
 	code := testhelper.GetCodeWithSchema(`
-			import {RequestContext} from "{root}";
 			import {gqlMutation, gqlFileUpload} from "{graphql}";
 
 			export class ProfilePicResolver {
@@ -1628,11 +1627,123 @@ func TestCustomStructUUIDFieldInferenceAvoidsExplicitEdgeNameCollision(t *testin
 	assert.True(t, obj.Fields[1].HasResolveFunction)
 }
 
-func TestCustomResolverRequestContext(t *testing.T) {
-	inline := CustomField{FunctionContents: "return context.request.method;"}
-	explicit := CustomField{Args: []CustomItem{{IsContextArg: true}}}
-	ordinary := CustomField{Args: []CustomItem{{Name: "id"}}}
-	assert.True(t, inline.needsRequestContext())
-	assert.True(t, explicit.needsRequestContext())
-	assert.False(t, ordinary.needsRequestContext())
+func TestCustomResolverContext(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "src/schema"), 0755))
+	processor := &codegen.Processor{Config: getConfig(t, dir)}
+	// Match the metadata emitted by gqlContextType(). It injects an argument
+	// into the method call, but exposes no argument in the GraphQL schema.
+	method := CustomField{
+		Node: "Profile", GraphQLName: "profileName", FunctionName: "nameForViewer",
+		FieldType: Function,
+		Args:      []CustomItem{{Name: "context", Type: "Context", IsContextArg: true}},
+		Results:   []CustomItem{{Type: "String"}},
+	}
+	inline := CustomField{
+		GraphQLName: "isLoggedIn", FunctionContents: "return context.getViewer().viewerID != null;",
+		Results: []CustomItem{{Type: "Boolean"}},
+	}
+	cd := &CustomData{
+		Queries: []CustomField{inline, method},
+		Classes: map[string]*CustomClassInfo{
+			"Profile": {Name: "Profile", Exported: true, Path: filepath.Join(dir, "src/graphql/profile.ts")},
+		},
+	}
+	s := &gqlSchema{customData: cd}
+	require.NoError(t, processCustomQueries(processor, cd, s))
+	require.Len(t, s.customQueries, 2)
+	for _, node := range s.customQueries {
+		require.NoError(t, writeFile(processor, node))
+		b, err := os.ReadFile(node.FilePath)
+		require.NoError(t, err)
+		src := string(b)
+		assert.NotContains(t, src, "RequestContext")
+		assert.Regexp(t, `GraphQLFieldConfig<\s*undefined,\s*Context<Viewer>`, src)
+		assert.Regexp(t, `context:\s*Context<Viewer>`, src)
+		assert.Empty(t, node.ObjData.FieldConfig.Args)
+		if node.Field.GraphQLName == inline.GraphQLName {
+			assert.Contains(t, src, inline.FunctionContents)
+		} else {
+			assert.Contains(t, src, "return r.nameForViewer(context);")
+		}
+	}
+
+	// The same method on an object must not narrow the entire field map.
+	field, err := getCustomGQLField(processor, cd, method, s, "obj")
+	require.NoError(t, err)
+	obj := newObjectType(&objectType{
+		Type: "ProfileType", Node: "Profile", GQLType: "GraphQLObjectType", TSType: "Profile",
+		Fields:  []*fieldType{field},
+		Imports: []*tsimport.ImportPath{{ImportPath: "src/graphql/profile", Import: "Profile"}},
+	})
+	path := filepath.Join(dir, "profile_type.ts")
+	require.NoError(t, writeFile(processor, &gqlNode{
+		FilePath: path,
+		ObjData:  &gqlobjectData{Package: processor.Config.GetImportPackage(), GQLNodes: []*objectType{obj}},
+	}))
+	b, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.NotContains(t, string(b), "RequestContext")
+	assert.Regexp(t, `GraphQLFieldConfigMap<Profile,\s*Context<Viewer>>`, string(b))
+	assert.Regexp(t, `context:\s*Context<Viewer>`, string(b))
+	assert.Contains(t, string(b), "return obj.nameForViewer(context);")
+}
+
+func TestCustomResolverContextFieldMaps(t *testing.T) {
+	dir := t.TempDir()
+	processor := &codegen.Processor{Config: getConfig(t, dir)}
+	for _, name := range []string{"Query", "Mutation"} {
+		path := filepath.Join(dir, name+".ts")
+		require.NoError(t, writeRootDataFile(processor, &gqlRootData{
+			Node: name, Type: name + "Type", FilePath: path,
+			RootFields: []rootField{{Name: "profile", Type: "ProfileField", ImportPath: "./profile"}},
+		}))
+		b, err := os.ReadFile(path)
+		require.NoError(t, err)
+		assert.Regexp(t, `GraphQLFieldConfigMap<undefined,\s*Context<Viewer>>`, string(b))
+	}
+
+	path := filepath.Join(dir, "named.ts")
+	obj := newObjectType(&objectType{
+		Type: "NamedType", Node: "Named", GQLType: "GraphQLInterfaceType",
+		Fields: []*fieldType{{Name: "name", FieldImports: []*tsimport.ImportPath{tsimport.NewGQLImportPath("GraphQLString")}}},
+	})
+	require.NoError(t, writeFile(processor, &gqlNode{
+		FilePath: path,
+		ObjData:  &gqlobjectData{Package: processor.Config.GetImportPackage(), GQLNodes: []*objectType{obj}},
+	}))
+	b, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Regexp(t, `GraphQLFieldConfigMap<unknown,\s*Context<Viewer>>`, string(b))
+}
+
+func TestCustomConnectionResolverContext(t *testing.T) {
+	cfg := getConfig(t, t.TempDir())
+	processor := &codegen.Processor{Config: cfg}
+	node := &schema.NodeData{}
+	node.Node = "Account"
+	data := []byte(`{
+		"gqlName":"customTodos","functionName":"customTodos","fieldType":"FUNCTION",
+		"args":[{"name":"context","type":"Context","isContextArg":true},{"name":"completed","type":"Boolean"}],
+		"results":[{"type":"Todo","connection":true}]
+	}`)
+	for _, source := range []string{"fresh metadata", "saved custom schema"} {
+		var field CustomField
+		require.NoError(t, json.Unmarshal(data, &field))
+		require.True(t, field.Connection)
+		obj := newObjectType(&objectType{})
+		edge := getGQLEdge(cfg, field, node.Node)
+		require.NoError(t, addConnection(processor, node, edge, obj, &field, nil))
+		require.Len(t, obj.Fields, 1)
+		resolver := obj.Fields[0]
+		assert.Contains(t, resolver.FunctionContents[0], "obj.customTodos(context, args.completed)", source)
+		var args []string
+		for _, arg := range resolver.Args {
+			args = append(args, arg.Name)
+		}
+		assert.Equal(t, []string{"completed", "first", "after", "last", "before"}, args, source)
+		var err error
+		data, err = json.Marshal(field)
+		require.NoError(t, err)
+	}
 }

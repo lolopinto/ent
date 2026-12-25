@@ -6,7 +6,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext, Viewer } from "@snowtop/ent";
+import type { Context, Viewer } from "@snowtop/ent";
 import type { Account } from "src/ent/";
 import type { EditAccountTodoStatusInput } from "src/ent/account/actions/edit_account_todo_status_action";
 import type { AccountTodoStatusInput } from "src/ent/generated/account/actions/edit_account_todo_status_action_base";
@@ -51,7 +51,7 @@ export const TodoStatusAccountEditPayloadType = new GraphQLObjectType({
   name: "TodoStatusAccountEditPayload",
   fields: (): GraphQLFieldConfigMap<
     TodoStatusAccountEditPayload,
-    RequestContext<Viewer>
+    Context<Viewer>
   > => ({
     account: {
       type: new GraphQLNonNull(AccountType),
@@ -61,7 +61,7 @@ export const TodoStatusAccountEditPayloadType = new GraphQLObjectType({
 
 export const TodoStatusAccountEditType: GraphQLFieldConfig<
   undefined,
-  RequestContext<Viewer>,
+  Context<Viewer>,
   { [input: string]: customTodoStatusAccountEditInput }
 > = {
   type: new GraphQLNonNull(TodoStatusAccountEditPayloadType),
@@ -74,7 +74,7 @@ export const TodoStatusAccountEditType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<Viewer>,
+    context: Context<Viewer>,
     _info: GraphQLResolveInfo,
   ): Promise<TodoStatusAccountEditPayload> => {
     const account = await EditAccountTodoStatusAction.saveXFromID(

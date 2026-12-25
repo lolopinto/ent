@@ -6,7 +6,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext, Viewer } from "@snowtop/ent";
+import type { Context, Viewer } from "@snowtop/ent";
 import type { Address } from "src/ent/";
 import type { AddressCreateInput } from "src/ent/address/actions/create_address_action";
 import {
@@ -57,10 +57,7 @@ export const AddressCreateInputType = new GraphQLInputObjectType({
 
 export const AddressCreatePayloadType = new GraphQLObjectType({
   name: "AddressCreatePayload",
-  fields: (): GraphQLFieldConfigMap<
-    AddressCreatePayload,
-    RequestContext<Viewer>
-  > => ({
+  fields: (): GraphQLFieldConfigMap<AddressCreatePayload, Context<Viewer>> => ({
     address: {
       type: new GraphQLNonNull(AddressType),
     },
@@ -69,7 +66,7 @@ export const AddressCreatePayloadType = new GraphQLObjectType({
 
 export const AddressCreateType: GraphQLFieldConfig<
   undefined,
-  RequestContext<Viewer>,
+  Context<Viewer>,
   { [input: string]: customAddressCreateInput }
 > = {
   type: new GraphQLNonNull(AddressCreatePayloadType),
@@ -82,7 +79,7 @@ export const AddressCreateType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<Viewer>,
+    context: Context<Viewer>,
     _info: GraphQLResolveInfo,
   ): Promise<AddressCreatePayload> => {
     const address = await CreateAddressAction.create(context.getViewer(), {

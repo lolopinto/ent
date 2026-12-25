@@ -6,7 +6,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext, Viewer } from "@snowtop/ent";
+import type { Context, Viewer } from "@snowtop/ent";
 import type { Todo } from "src/ent/";
 import {
   GraphQLID,
@@ -41,10 +41,7 @@ export const AddTodoTagInputType = new GraphQLInputObjectType({
 
 export const AddTodoTagPayloadType = new GraphQLObjectType({
   name: "AddTodoTagPayload",
-  fields: (): GraphQLFieldConfigMap<
-    AddTodoTagPayload,
-    RequestContext<Viewer>
-  > => ({
+  fields: (): GraphQLFieldConfigMap<AddTodoTagPayload, Context<Viewer>> => ({
     todo: {
       type: TodoType,
     },
@@ -53,7 +50,7 @@ export const AddTodoTagPayloadType = new GraphQLObjectType({
 
 export const AddTodoTagType: GraphQLFieldConfig<
   undefined,
-  RequestContext<Viewer>,
+  Context<Viewer>,
   { [input: string]: customAddTodoTagInput }
 > = {
   type: new GraphQLNonNull(AddTodoTagPayloadType),
@@ -66,7 +63,7 @@ export const AddTodoTagType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<Viewer>,
+    context: Context<Viewer>,
     _info: GraphQLResolveInfo,
   ): Promise<AddTodoTagPayload> => {
     const todo = await TodoAddTagAction.saveFromID(

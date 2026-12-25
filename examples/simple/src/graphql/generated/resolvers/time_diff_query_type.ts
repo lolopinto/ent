@@ -4,7 +4,7 @@
  */
 
 import type { GraphQLFieldConfig, GraphQLResolveInfo } from "graphql";
-import type { RequestContext } from "@snowtop/ent";
+import type { Context } from "@snowtop/ent";
 import type { ExampleViewer as ExampleViewerAlias } from "../../../viewer/viewer";
 import { GraphQLNonNull, GraphQLString } from "graphql";
 import { GraphQLJSON } from "graphql-type-json";
@@ -18,7 +18,7 @@ interface TimeDiffArgs {
 
 export const TimeDiffQueryType: GraphQLFieldConfig<
   undefined,
-  RequestContext<ExampleViewerAlias>,
+  Context<ExampleViewerAlias>,
   TimeDiffArgs
 > = {
   get type() {
@@ -37,7 +37,7 @@ export const TimeDiffQueryType: GraphQLFieldConfig<
   resolve: async (
     _source,
     args,
-    context: RequestContext<ExampleViewerAlias>,
+    context: Context<ExampleViewerAlias>,
     _info: GraphQLResolveInfo,
   ) => {
     const r = new ViewerResolver();

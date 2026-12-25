@@ -6,7 +6,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext, Viewer } from "@snowtop/ent";
+import type { Context, Viewer } from "@snowtop/ent";
 import type { Place } from "../../../../ent";
 import type { PlaceCreateInput } from "../../../../ent/place/actions/create_place_action";
 import {
@@ -49,10 +49,7 @@ export const PlaceCreateInputType = new GraphQLInputObjectType({
 
 export const PlaceCreatePayloadType = new GraphQLObjectType({
   name: "PlaceCreatePayload",
-  fields: (): GraphQLFieldConfigMap<
-    PlaceCreatePayload,
-    RequestContext<Viewer>
-  > => ({
+  fields: (): GraphQLFieldConfigMap<PlaceCreatePayload, Context<Viewer>> => ({
     place: {
       type: new GraphQLNonNull(PlaceType),
     },
@@ -61,7 +58,7 @@ export const PlaceCreatePayloadType = new GraphQLObjectType({
 
 export const PlaceCreateType: GraphQLFieldConfig<
   undefined,
-  RequestContext<Viewer>,
+  Context<Viewer>,
   { [input: string]: PlaceCreateInput }
 > = {
   type: new GraphQLNonNull(PlaceCreatePayloadType),
@@ -74,7 +71,7 @@ export const PlaceCreateType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<Viewer>,
+    context: Context<Viewer>,
     _info: GraphQLResolveInfo,
   ): Promise<PlaceCreatePayload> => {
     const place = await CreatePlaceAction.create(context.getViewer(), {

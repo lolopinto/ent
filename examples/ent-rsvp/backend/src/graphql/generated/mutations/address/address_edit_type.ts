@@ -6,7 +6,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext, Viewer } from "@snowtop/ent";
+import type { Context, Viewer } from "@snowtop/ent";
 import type { Address } from "src/ent/";
 import type { AddressEditInput } from "src/ent/address/actions/edit_address_action";
 import {
@@ -65,10 +65,7 @@ export const AddressEditInputType = new GraphQLInputObjectType({
 
 export const AddressEditPayloadType = new GraphQLObjectType({
   name: "AddressEditPayload",
-  fields: (): GraphQLFieldConfigMap<
-    AddressEditPayload,
-    RequestContext<Viewer>
-  > => ({
+  fields: (): GraphQLFieldConfigMap<AddressEditPayload, Context<Viewer>> => ({
     address: {
       type: new GraphQLNonNull(AddressType),
     },
@@ -77,7 +74,7 @@ export const AddressEditPayloadType = new GraphQLObjectType({
 
 export const AddressEditType: GraphQLFieldConfig<
   undefined,
-  RequestContext<Viewer>,
+  Context<Viewer>,
   { [input: string]: customAddressEditInput }
 > = {
   type: new GraphQLNonNull(AddressEditPayloadType),
@@ -90,7 +87,7 @@ export const AddressEditType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<Viewer>,
+    context: Context<Viewer>,
     _info: GraphQLResolveInfo,
   ): Promise<AddressEditPayload> => {
     const address = await EditAddressAction.saveXFromID(

@@ -4,7 +4,7 @@
  */
 
 import type { GraphQLFieldConfigMap } from "graphql";
-import type { RequestContext } from "@snowtop/ent";
+import type { Context } from "@snowtop/ent";
 import type { ExampleViewer as ExampleViewerAlias } from "../../../viewer/viewer";
 import {
   GraphQLInt,
@@ -16,10 +16,7 @@ import { City } from "../../resolvers/city";
 
 export const CityType = new GraphQLObjectType({
   name: "City",
-  fields: (): GraphQLFieldConfigMap<
-    City,
-    RequestContext<ExampleViewerAlias>
-  > => ({
+  fields: (): GraphQLFieldConfigMap<City, Context<ExampleViewerAlias>> => ({
     name: {
       type: new GraphQLNonNull(GraphQLString),
     },

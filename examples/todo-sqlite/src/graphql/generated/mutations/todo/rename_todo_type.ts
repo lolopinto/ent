@@ -6,7 +6,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext, Viewer } from "@snowtop/ent";
+import type { Context, Viewer } from "@snowtop/ent";
 import type { Todo } from "src/ent/";
 import type { RenameTodoInput } from "src/ent/todo/actions/rename_todo_status_action";
 import {
@@ -47,10 +47,7 @@ export const RenameTodoInputType = new GraphQLInputObjectType({
 
 export const RenameTodoPayloadType = new GraphQLObjectType({
   name: "RenameTodoPayload",
-  fields: (): GraphQLFieldConfigMap<
-    RenameTodoPayload,
-    RequestContext<Viewer>
-  > => ({
+  fields: (): GraphQLFieldConfigMap<RenameTodoPayload, Context<Viewer>> => ({
     todo: {
       type: new GraphQLNonNull(TodoType),
     },
@@ -59,7 +56,7 @@ export const RenameTodoPayloadType = new GraphQLObjectType({
 
 export const RenameTodoType: GraphQLFieldConfig<
   undefined,
-  RequestContext<Viewer>,
+  Context<Viewer>,
   { [input: string]: customRenameTodoInput }
 > = {
   type: new GraphQLNonNull(RenameTodoPayloadType),
@@ -72,7 +69,7 @@ export const RenameTodoType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<Viewer>,
+    context: Context<Viewer>,
     _info: GraphQLResolveInfo,
   ): Promise<RenameTodoPayload> => {
     const todo = await RenameTodoStatusAction.saveXFromID(

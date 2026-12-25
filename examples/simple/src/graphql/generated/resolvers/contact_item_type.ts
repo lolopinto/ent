@@ -4,7 +4,7 @@
  */
 
 import type { GraphQLFieldConfigMap } from "graphql";
-import type { RequestContext } from "@snowtop/ent";
+import type { Context } from "@snowtop/ent";
 import type { ExampleViewer as ExampleViewerAlias } from "../../../viewer/viewer";
 import { GraphQLInterfaceType, GraphQLNonNull } from "graphql";
 import { ContactItem } from "../../../ent/contact_item";
@@ -14,7 +14,7 @@ export const ContactItemType = new GraphQLInterfaceType({
   name: "ContactItem",
   fields: (): GraphQLFieldConfigMap<
     ContactItem,
-    RequestContext<ExampleViewerAlias>
+    Context<ExampleViewerAlias>
   > => ({
     label: {
       type: new GraphQLNonNull(ContactLabelType),
@@ -24,7 +24,7 @@ export const ContactItemType = new GraphQLInterfaceType({
       resolve: (
         obj: ContactItem,
         args: {},
-        context: RequestContext<ExampleViewerAlias>,
+        context: Context<ExampleViewerAlias>,
       ) => {
         return obj.contact();
       },

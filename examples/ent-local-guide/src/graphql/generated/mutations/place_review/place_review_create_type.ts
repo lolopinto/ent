@@ -6,7 +6,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext, Viewer } from "@snowtop/ent";
+import type { Context, Viewer } from "@snowtop/ent";
 import type { PlaceReview } from "../../../../ent";
 import type { PlaceReviewCreateInput } from "../../../../ent/place_review/actions/create_place_review_action";
 import {
@@ -48,7 +48,7 @@ export const PlaceReviewCreatePayloadType = new GraphQLObjectType({
   name: "PlaceReviewCreatePayload",
   fields: (): GraphQLFieldConfigMap<
     PlaceReviewCreatePayload,
-    RequestContext<Viewer>
+    Context<Viewer>
   > => ({
     placeReview: {
       type: new GraphQLNonNull(PlaceReviewType),
@@ -58,7 +58,7 @@ export const PlaceReviewCreatePayloadType = new GraphQLObjectType({
 
 export const PlaceReviewCreateType: GraphQLFieldConfig<
   undefined,
-  RequestContext<Viewer>,
+  Context<Viewer>,
   { [input: string]: customPlaceReviewCreateInput }
 > = {
   type: new GraphQLNonNull(PlaceReviewCreatePayloadType),
@@ -71,7 +71,7 @@ export const PlaceReviewCreateType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<Viewer>,
+    context: Context<Viewer>,
     _info: GraphQLResolveInfo,
   ): Promise<PlaceReviewCreatePayload> => {
     const placeReview = await CreatePlaceReviewAction.create(

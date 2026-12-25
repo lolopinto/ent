@@ -1,13 +1,17 @@
 {{reserveImport "graphql" "GraphQLSchema" "GraphQLObjectType" "GraphQLID" "GraphQLString" "GraphQLEnumType" "GraphQLNonNull" "GraphQLList" "GraphQLFloat" "GraphQLInt"}}
 {{reserveTypeImport "graphql" "GraphQLFieldConfig" "GraphQLFieldConfigMap" "GraphQLResolveInfo"}}
 
-{{ range $field := .RootFields -}} 
+{{reserveTypeImport .Config.GetImportPackage.PackagePath "Context" -}}
+{{$viewerInfo := .Config.GetTemplatizedViewer -}}
+{{reserveTypeImportPath $viewerInfo.GetImportPath false -}}
+
+{{ range $field := .RootFields -}}
   {{reserveImport $field.ImportPath $field.Type -}}
 {{ end }}
 
 export const {{.Type}} = new {{useImport "GraphQLObjectType"}}({
   name: "{{.Node}}",
-  fields: () => ({
+  fields: (): {{useTypeImport "GraphQLFieldConfigMap"}}<undefined, {{useTypeImport "Context"}}<{{useTypeImport $viewerInfo.GetImport}}>> => ({
     {{ range $field := .RootFields -}} 
       {{$field.Name}}: {{useImport $field.Type}},
     {{ end -}}

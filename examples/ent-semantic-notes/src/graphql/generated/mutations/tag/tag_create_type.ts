@@ -6,7 +6,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext, Viewer } from "@snowtop/ent";
+import type { Context, Viewer } from "@snowtop/ent";
 import type { Tag } from "../../../../ent";
 import type { TagCreateInput } from "../../../../ent/tag/actions/create_tag_action";
 import {
@@ -45,10 +45,7 @@ export const TagCreateInputType = new GraphQLInputObjectType({
 
 export const TagCreatePayloadType = new GraphQLObjectType({
   name: "TagCreatePayload",
-  fields: (): GraphQLFieldConfigMap<
-    TagCreatePayload,
-    RequestContext<Viewer>
-  > => ({
+  fields: (): GraphQLFieldConfigMap<TagCreatePayload, Context<Viewer>> => ({
     tag: {
       type: new GraphQLNonNull(TagType),
     },
@@ -57,7 +54,7 @@ export const TagCreatePayloadType = new GraphQLObjectType({
 
 export const TagCreateType: GraphQLFieldConfig<
   undefined,
-  RequestContext<Viewer>,
+  Context<Viewer>,
   { [input: string]: customTagCreateInput }
 > = {
   type: new GraphQLNonNull(TagCreatePayloadType),
@@ -70,7 +67,7 @@ export const TagCreateType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<Viewer>,
+    context: Context<Viewer>,
     _info: GraphQLResolveInfo,
   ): Promise<TagCreatePayload> => {
     const tag = await CreateTagAction.create(context.getViewer(), {

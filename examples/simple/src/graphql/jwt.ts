@@ -1,5 +1,4 @@
 import { randomBytes } from "node:crypto";
-import type { Request } from "express";
 import jwt from "jsonwebtoken";
 import type { RequestContext } from "@snowtop/ent";
 import type { AuthHandler } from "@snowtop/ent/auth";
@@ -59,7 +58,16 @@ export function createJWT(env: NodeJS.ProcessEnv) {
 
 // Ent shares auth handlers across apps. Use the app serving this request.
 export function getJWT(context: RequestContext): ReturnType<typeof createJWT> {
-  return (context.request as Request).app.get("jwt");
+  const { request } = context;
+  const app = "app" in request && request.app;
+  if (
+    typeof app !== "function" ||
+    !("get" in app) ||
+    typeof app.get !== "function"
+  ) {
+    throw new Error("JWT authentication requires Express");
+  }
+  return app.get("jwt");
 }
 
 export const jwtAuthHandler: AuthHandler = {

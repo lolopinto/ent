@@ -9,7 +9,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext } from "@snowtop/ent";
+import type { Context } from "@snowtop/ent";
 import type { User } from "../../../../ent";
 import type { ConfirmEditEmailAddressInput } from "../../../../ent/user/actions/confirm_edit_email_address_action";
 import type { ExampleViewer as ExampleViewerAlias } from "../../../../viewer/viewer";
@@ -53,7 +53,7 @@ export const ConfirmEditEmailAddressPayloadType = new GraphQLObjectType({
   name: "ConfirmEditEmailAddressPayload",
   fields: (): GraphQLFieldConfigMap<
     ConfirmEditEmailAddressPayload,
-    RequestContext<ExampleViewerAlias>
+    Context<ExampleViewerAlias>
   > => ({
     user: {
       type: new GraphQLNonNull(UserType),
@@ -63,7 +63,7 @@ export const ConfirmEditEmailAddressPayloadType = new GraphQLObjectType({
 
 export const ConfirmEmailAddressEditType: GraphQLFieldConfig<
   undefined,
-  RequestContext<ExampleViewerAlias>,
+  Context<ExampleViewerAlias>,
   { [input: string]: customConfirmEditEmailAddressInput }
 > = {
   get type() {
@@ -78,7 +78,7 @@ export const ConfirmEmailAddressEditType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<ExampleViewerAlias>,
+    context: Context<ExampleViewerAlias>,
     _info: GraphQLResolveInfo,
   ): Promise<ConfirmEditEmailAddressPayload> => {
     const user = await ConfirmEditEmailAddressAction.saveXFromID(

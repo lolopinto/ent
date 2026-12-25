@@ -272,7 +272,7 @@ After a policy throws, create a new query instance to retry.
     type: gqlConnection("Todo"),
     args: [gqlContextType()],
   })
-  closedTodosLastDay(context: RequestContext) {
+  closedTodosLastDay(context: Context) {
     const start = Interval.before(new Date(), { hours: 24 })
       .start.toUTC()
       .toISO();

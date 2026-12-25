@@ -4,7 +4,7 @@
  */
 
 import type { GraphQLFieldConfigMap } from "graphql";
-import type { RequestContext } from "@snowtop/ent";
+import type { Context } from "@snowtop/ent";
 import type { ExampleViewer as ExampleViewerAlias } from "../../../viewer/viewer";
 import { GraphQLNonNull, GraphQLObjectType, GraphQLString } from "graphql";
 import { GraphQLTime } from "@snowtop/ent/graphql";
@@ -19,7 +19,7 @@ export const ContactDateType = new GraphQLObjectType({
   name: "ContactDate",
   fields: (): GraphQLFieldConfigMap<
     ContactDate,
-    RequestContext<ExampleViewerAlias>
+    Context<ExampleViewerAlias>
   > => ({
     label: {
       type: new GraphQLNonNull(ContactLabelType),
@@ -29,7 +29,7 @@ export const ContactDateType = new GraphQLObjectType({
       resolve: (
         obj: ContactDate,
         args: {},
-        context: RequestContext<ExampleViewerAlias>,
+        context: Context<ExampleViewerAlias>,
       ) => {
         return obj.contact();
       },
