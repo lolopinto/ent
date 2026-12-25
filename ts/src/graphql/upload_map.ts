@@ -37,6 +37,15 @@ export interface GraphQLOperation {
   variables: Record<string, unknown>;
 }
 
+function isOperation(body: unknown): body is GraphQLOperation {
+  return (
+    object(body) &&
+    typeof body.query === "string" &&
+    object(body.variables) &&
+    (body.operationName == null || typeof body.operationName === "string")
+  );
+}
+
 // Only replace existing null placeholders. Never create properties from client paths.
 function setFile(
   variables: Record<string, unknown>,
@@ -93,13 +102,7 @@ export function mapUploads(
   makeFile: (key: string) => unknown,
   schema?: GraphQLSchema,
 ): GraphQLOperation {
-  check(
-    object(body) &&
-      typeof body.query === "string" &&
-      object(body.variables) &&
-      (body.operationName == null || typeof body.operationName === "string"),
-    "Expected one GraphQL operation with variables",
-  );
+  check(isOperation(body), "Expected one GraphQL operation with variables");
   check(
     object(map) && Object.keys(map).length,
     "Expected a nonempty upload map",
@@ -172,9 +175,6 @@ export function mapUploads(
     });
   }
   check(seen.size === used.size, "Unused upload variable");
-  return {
-    query: body.query,
-    operationName: body.operationName,
-    variables: body.variables,
-  };
+  // Keep extensions and other operation metadata for downstream middleware.
+  return body;
 }

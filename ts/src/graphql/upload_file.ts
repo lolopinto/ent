@@ -21,8 +21,7 @@ export class UploadFile {
   private handle?: FileHandle;
   private length = 0;
   private readers = new Set<Readable>();
-  private wake?: () => void;
-  private changed?: Promise<void>;
+  private waiting = new Set<() => void>();
   private closed = false;
   private finished = false;
 
@@ -56,57 +55,69 @@ export class UploadFile {
       this.length += chunk.length;
       this.notify();
     }
-    this.finished = true;
-    this.notify();
+    // The request can only complete once every write has returned. Notify
+    // readers of EOF separately so a failed pipeline can close immediately.
+    this.completed.then(
+      () => {
+        this.finished = true;
+        this.notify();
+      },
+      (error) => this.stop(error),
+    );
   }
 
   private notify() {
-    this.wake?.();
-    this.changed = undefined;
-    this.wake = undefined;
-  }
-
-  private async *read() {
-    let offset = 0;
-    while (!this.closed) {
-      if (offset === this.length) {
-        if (this.finished) {
-          // Do not report clean EOF until the final boundary, every mapped file
-          // and the aggregate byte limit have all been checked.
-          await this.completed;
-          return;
-        }
-        this.changed ??= new Promise<void>((resolve) => {
-          this.wake = resolve;
-        });
-        await this.changed;
-        continue;
-      }
-      // Never read past a completed write. A zero-byte read here is a failed
-      // transfer, not end-of-file, even if the last write finished meanwhile.
-      const size = Math.min(this.length - offset, 64 * 1024);
-      const { bytesRead, buffer } = await this.handle!.read(
-        Buffer.allocUnsafe(size),
-        0,
-        size,
-        offset,
-      );
-      if (!bytesRead) {
-        throw new Error("Upload ended before all written bytes were read");
-      }
-      offset += bytesRead;
-      yield buffer.subarray(0, bytesRead);
+    for (const read of this.waiting) {
+      read();
     }
-    throw new Error("Upload closed");
+    this.waiting.clear();
   }
 
   private createReadStream(): Readable {
     if (this.closed) {
       throw new Error("Upload closed");
     }
-    const reader = Readable.from(this.read(), { objectMode: false });
+    let offset = 0;
+    // Readable.from waits for a pending iterator.next() before closing. A
+    // pipeline rejecting a CSV row must be able to stop without another write.
+    const read = () => {
+      if (reader.destroyed) {
+        return;
+      }
+      if (offset === this.length) {
+        if (this.finished) {
+          reader.push(null);
+        } else {
+          this.waiting.add(read);
+        }
+        return;
+      }
+      // Never read past a completed write. A zero-byte read here indicates
+      // truncation even if the last write finished meanwhile.
+      const size = Math.min(this.length - offset, 64 * 1024);
+      this.handle!.read(Buffer.allocUnsafe(size), 0, size, offset).then(
+        ({ bytesRead, buffer }) => {
+          if (reader.destroyed) {
+            return;
+          }
+          if (!bytesRead) {
+            reader.destroy(
+              new Error("Upload ended before all written bytes were read"),
+            );
+            return;
+          }
+          offset += bytesRead;
+          reader.push(buffer.subarray(0, bytesRead));
+        },
+        (error) => reader.destroy(error),
+      );
+    };
+    const reader = new Readable({ read });
     this.readers.add(reader);
-    reader.once("close", () => this.readers.delete(reader));
+    reader.once("close", () => {
+      this.waiting.delete(read);
+      this.readers.delete(reader);
+    });
     // A resolver can abandon an opened stream without attaching a listener.
     reader.on("error", () => {});
     return reader;
@@ -114,7 +125,7 @@ export class UploadFile {
 
   stop(error?: Error) {
     this.closed = true;
-    this.notify();
+    this.waiting.clear();
     for (const reader of this.readers) {
       reader.destroy(error);
     }

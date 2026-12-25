@@ -2,7 +2,8 @@ import { once } from "node:events";
 import { request } from "node:http";
 import express from "express";
 import supertest from "supertest";
-import { Readable } from "node:stream";
+import { Readable, Writable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { text } from "node:stream/consumers";
 import {
   graphql,
@@ -390,6 +391,36 @@ test("validation, auth and denied resolvers release unfinished uploads", async (
   }
 });
 
+test.each([
+  "next chunk",
+  "end of request",
+])("a rejected pipeline stops a reader waiting for the %s", async (waitingFor) => {
+  const wire = liveBody();
+  const run = createGraphQLFetchHandler({
+    uploads: {},
+    schema: buildSchema(async (file) => {
+      await pipeline(
+        file.createReadStream(),
+        new Writable({
+          write(_chunk, _encoding, callback) {
+            callback(new Error("Invalid CSV columns"));
+          },
+        }),
+      );
+      return "saved";
+    }),
+  });
+  const result = run(post(wire.body));
+  // A small chunk lets the reader ask for more data before the sink fails.
+  // Keep the wire open. Reporting a validation error must not need more bytes.
+  wire.send(waitingFor === "next chunk" ? prefix + file("0", "name") : valid);
+  const response = await result;
+  expect(await response.json()).toMatchObject({
+    errors: [{ message: "Invalid CSV columns" }],
+  });
+  expect(wire.cancelled()).toBe(true);
+});
+
 test("a delayed multipart epilogue still counts against the request limit", async () => {
   const wire = liveBody();
   let started!: () => void;
@@ -415,6 +446,28 @@ test("a delayed multipart epilogue still counts against the request limit", asyn
   wire.end("epilogue");
   expect((await result).status).toBe(413);
   expect(committed).toBe(false);
+});
+
+test("Express preserves operation extensions while replacing file placeholders", async () => {
+  const app = express();
+  app.post("/graphql", graphqlUploadExpress({ schema }), async (req, res) => {
+    const { query, variables, extensions } = req.body;
+    const result = await graphql({
+      schema,
+      source: query,
+      variableValues: variables,
+    });
+    res.json({ ...result, extensions });
+  });
+  const extensions = { trace: { id: "123" } };
+  const response = await supertest(app)
+    .post("/graphql")
+    .set("Apollo-Require-Preflight", "true")
+    .field("operations", JSON.stringify({ ...operation, extensions }))
+    .field("map", JSON.stringify(map))
+    .attach("0", Buffer.from("hello"), "example.csv")
+    .expect(200);
+  expect(response.body).toEqual({ data: { save: "hello" }, extensions });
 });
 
 test("Express reads the first chunk before the client sends the rest", async () => {
