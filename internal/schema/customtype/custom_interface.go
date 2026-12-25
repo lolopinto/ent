@@ -131,7 +131,10 @@ func (ci *CustomInterface) IsCustomUnion() bool {
 }
 
 func (ci *CustomInterface) HasConvertFunction(codegenapi.Config) bool {
-	// A stored document needs schema checks even without renamed keys.
+	// A JSON object can have the right property names but still contain ISO
+	// strings for timestamps or omit a required key. Always emit the converter
+	// so readField restores typed values and checks loaded data, while creation
+	// privacy can inspect a partial object before triggers and defaults run.
 	return true
 }
 

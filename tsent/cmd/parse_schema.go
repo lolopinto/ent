@@ -2,7 +2,6 @@ package cmd
 
 import (
 	"fmt"
-	"os"
 	"time"
 
 	"github.com/lolopinto/ent/internal/codegen"
@@ -18,11 +17,10 @@ func parseSchemaFromConfig(cfg *codegen.Config) (*schema.Schema, error) {
 
 func parseSchema(cfg *codegen.Config, upgrade bool) (*schema.Schema, error) {
 	start := time.Now()
-	path, err := os.Getwd()
-	if err != nil {
+	if err := cfg.LoadProjectRuntime(); err != nil {
 		return nil, err
 	}
-	raw, err := input.ParseSchemaFromTSDir(path, false)
+	raw, err := input.ParseSchemaFromConfig(cfg)
 	if err != nil {
 		return nil, err
 	}

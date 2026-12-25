@@ -14,6 +14,7 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 - Native Bun SQL now decodes registered PostgreSQL extension types, including PostGIS and pgvector, on Bun 1.4.4 or later. Both drivers preserve nested extension arrays and honor type-specific separators (#2083).
 - Fetch applications can use `buildFetchContext` and `createGraphQLFetchHandler` for GraphQL JSON requests. Bun now opens SQLite databases with `bun:sqlite` and enforces foreign keys like Node (#2070).
 - Scalar lists can declare `nullableContents: true` independently of column nullability in TypeScript and GraphQL (#2068).
+- Share `runtime` and `postgresDriver` between `tsent` and your application in `ent.config.ts`. Pass the result of `defineConfig` to `loadConfig` at startup (#2068).
 - Use `query.ExtensionEq` and `query.ExtensionNotEq` for explicit comparisons on PostgreSQL extension columns outside the search path (#2066).
 - Share PostgreSQL extension declarations between codegen and the runtime with `ent.config.ts`. Pass the imported config to `loadConfig` before opening a database connection or building queries (#2066).
 - PostgreSQL projects can declare `sharedRevisions` in `ent.config.ts`. Codegen records them in `schema.py` for standalone migrations. Branches verify the owner’s history and optional shared tables and columns before skipping those revisions in both directions (#2066).

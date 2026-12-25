@@ -6,27 +6,41 @@ See [docs](https://ent.dev).
 
 ## Running with Bun
 
-Set the launcher and PostgreSQL driver independently in `ent.yml` and call
-`loadConfig()` at application startup.
+Set the runtime and PostgreSQL driver in the same file used by `tsent`.
 
-```yaml
-runtime: bun
-postgresDriver: bun
+```ts
+// src/ent.config.ts
+import { defineConfig } from "@snowtop/ent/config";
+
+export default defineConfig({
+  runtime: "bun",
+  postgresDriver: "bun",
+});
+```
+
+Import the config at application startup, before the first database query.
+
+```ts
+// src/setup.ts
+import { loadConfig } from "@snowtop/ent";
+import config from "./ent.config";
+
+loadConfig(config);
 ```
 
 PostGIS and pgvector work with native SQL on Bun 1.4.4 or later and with
-`postgresDriver: pg` on either runtime. Import the extension package before
+`postgresDriver: "pg"` on either runtime. Import the extension package before
 opening the pool. Native SQL uses PostgreSQL's `statement_timeout` in
 milliseconds. Use `pg` for its client-side `query_timeout` or custom
 `PoolConfig.types` parsers.
 
-`ENT_RUNTIME` and `ENT_POSTGRES_DRIVER` override YAML during generation and
-application config loading. Both validate the YAML target first. Loading
-logging settings alone leaves an existing pool and its dev schema intact.
-Explicit options passed to `loadConfig({...})`
-win over the environment. Defaults are Node and pg. Run codegen after changing
-targets to refresh generated GraphQL modules. The launcher setting does not
-start your application. Run the application with the selected runtime.
+The defaults are Node and `pg`. Run `tsent codegen` after changing targets to
+refresh generated GraphQL modules. Start the application with Bun separately.
+
+`ENT_RUNTIME` and `ENT_POSTGRES_DRIVER` override project defaults. Explicit
+connection options passed to `loadConfig({...})` win over the environment.
+See [configuration](docs/docs/advanced-topics/configuration.md#runtime) for
+existing `ent.yml` projects and database setup.
 
 ### SQLite
 
@@ -38,14 +52,13 @@ for files.
 ### Fetch GraphQL
 
 For a JSON POST endpoint on Bun, use the generated schema with the Fetch
-handler. Initialize your database before accepting requests.
+handler. Import the setup module above before the generated schema.
 
 ```ts
-import { loadConfig } from "@snowtop/ent";
+import "./src/setup";
 import { createGraphQLFetchHandler } from "@snowtop/ent/graphql";
 import schema from "./src/graphql/generated/schema";
 
-loadConfig();
 const graphql = createGraphQLFetchHandler({ schema });
 Bun.serve({
   fetch(request) {
