@@ -824,10 +824,10 @@ test("extension parsers follow result types through writes, aliases and transact
       expect(
         (
           await client.query(
-            "SELECT name AS duplicate, name::text AS duplicate FROM public.names",
+            "SELECT name::text AS typed, name AS typed, name AS plain, name::text AS plain FROM public.names",
           )
         ).rows,
-      ).toEqual([{ duplicate: "Ada" }]);
+      ).toEqual([{ typed: "first:Ada", plain: "Ada" }]);
       const updated = await client.exec(
         "UPDATE public.names SET name = $1 RETURNING name",
         ["Bea"],

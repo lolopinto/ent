@@ -525,6 +525,21 @@ describe("bun postgres wrapper", () => {
     expect(sql.close).toHaveBeenCalledTimes(1);
   });
 
+  test("skips column names when no extension parser matches", async () => {
+    const readName = jest.fn(() => "label");
+    const result = Object.assign([{ label: "plain" }], {
+      columns: [Object.defineProperty({ type: 25 }, "name", { get: readName })],
+    });
+    const sql = { unsafe: jest.fn().mockResolvedValue(result) };
+    const parsers = new Map([[101, (value: string | null) => value]]);
+    const db = new BunPostgres(sql as any, Promise.resolve(parsers));
+
+    expect((await db.query("SELECT 'plain' AS label")).rows).toEqual([
+      { label: "plain" },
+    ]);
+    expect(readName).not.toHaveBeenCalled();
+  });
+
   test("requires metadata on populated results, including each batch member", async () => {
     const sql = {
       unsafe: jest.fn()

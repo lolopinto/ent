@@ -391,13 +391,21 @@ function decodeBunResult(result: BunSQLResult, parsers: ExtensionParsers) {
   if (!result.length) {
     return;
   }
-  if (!result.columns) {
+  const { columns } = result;
+  if (!columns) {
     throw new Error("Missing Bun SQL column metadata for extension parsers");
   }
-  // Bun returns one property per name. Only the last duplicate is visible.
+  let first = 0;
+  while (first < columns.length && !parsers.has(columns[first].type)) {
+    first++;
+  }
+  if (first === columns.length) {
+    return;
+  }
+  // Only the last duplicate is visible, even if it has no parser.
   const seen = new Set<string>();
-  for (let i = result.columns.length - 1; i >= 0; i--) {
-    const { name, type } = result.columns[i];
+  for (let i = columns.length - 1; i >= first; i--) {
+    const { name, type } = columns[i];
     if (seen.has(name)) {
       continue;
     }
