@@ -43,6 +43,11 @@ jobs:
           cache-dependency-path: python/auto_schema/pyproject.toml
 
       - name: Test PostGIS and pgvector packages
+        env:
+          ENT_PGVECTOR_TEST: "true"
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_PORT: 54330
         run: |
           npm ci --prefix ts
           for package in ent-postgis ent-pgvector; do

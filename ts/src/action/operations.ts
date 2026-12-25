@@ -31,7 +31,8 @@ import {
   type ObjectLoader,
   type ObjectLoaderOptions,
 } from "../core/loaders/object_loader";
-import { buildQuery } from "../core/query_impl";
+import { SQLParameter } from "../core/query_expression";
+import { buildQueryData } from "../core/query_impl";
 import {
   SQLStatementOperation,
   TransformedEdgeUpdateOperation,
@@ -240,13 +241,11 @@ export class EditNodeOperation<
         keyEq(
           options.loadEntOptions.loaderFactory.options,
           col,
-          options.fields[col],
+          SQLParameter.forColumn(options, col),
         ),
       );
     }
-    const cls = clause.AndOptional(...clauses);
-    const query = this.buildReloadQuery(options, cls);
-    return { cls, query };
+    return this.buildReloadQuery(options, clause.AndOptional(...clauses));
   }
 
   async performWrite(queryer: Queryer, context?: Context) {
@@ -282,10 +281,10 @@ export class EditNodeOperation<
         !this.options.onConflict.updateCols?.length
       ) {
         // no row returned and on conflict, do nothing, have to fetch the conflict row back...
-        const { cls, query } = this.buildOnConflictQuery(options);
+        const { query, values, logValues } = this.buildOnConflictQuery(options);
 
-        logQuery(query, cls.logValues());
-        const res = await queryer.query(query, cls.values());
+        logQuery(query, logValues);
+        const res = await queryer.query(query, values);
         this.row = res.rows[0];
         this.updatedOp = {
           builder: this.options.builder,
@@ -317,12 +316,12 @@ export class EditNodeOperation<
       }
     }
 
-    const query = buildQuery({
+    // Loader predicates can contribute their own parameters and redacted values.
+    return buildQueryData({
       fields: opts.fields.length ? opts.fields : ["*"],
       tableName: options.tableName,
       clause: cls,
     });
-    return query;
   }
 
   private reloadRow(
@@ -330,7 +329,7 @@ export class EditNodeOperation<
     id: ID,
     options: EditNodeOptions<TEnt, TViewer>,
   ) {
-    const query = this.buildReloadQuery(
+    const { query, values, logValues } = this.buildReloadQuery(
       options,
       keyEq(options.loadEntOptions.loaderFactory.options, options.key, id),
     );
@@ -338,8 +337,8 @@ export class EditNodeOperation<
     // special case log here because we're not going through any of the normal
     // methods here because those are async and this is sync
     // this is the only place we're doing this so only handling here
-    logQuery(query, [id]);
-    const r = queryer.querySync(query, [id]);
+    logQuery(query, logValues);
+    const r = queryer.querySync(query, values);
     if (r.rows.length === 1) {
       this.row = r.rows[0];
     }
@@ -399,13 +398,13 @@ export class EditNodeOperation<
 
       // we wanna do this in both on conflict do nothing or on conflict update
       if (this.row === null && this.options.onConflict) {
-        const { cls, query } = this.buildOnConflictQuery(options);
+        const { query, values, logValues } = this.buildOnConflictQuery(options);
 
         // special case log here because we're not going through any of the normal
         // methods here because those are async and this is sync
         // this is the only place we're doing this so only handling here
-        logQuery(query, cls.logValues());
-        const r = queryer.querySync(query, cls.values());
+        logQuery(query, logValues);
+        const r = queryer.querySync(query, values);
         if (r.rows.length === 1) {
           this.row = r.rows[0];
         }

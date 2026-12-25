@@ -66,6 +66,14 @@ jobs:
       uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
       with:
         bun-version: 1.4.4
+    - name: Check pg and native SQL under Bun
+      if: startsWith(matrix.node-version, '24.')
+      run: |
+        ENT_POSTGRES_DRIVER=pg bun test ./src/core/db_postgres_contract.test.ts
+        ENT_POSTGRES_DRIVER=bun bun test ./src/core/db_postgres_contract.test.ts
+      env:
+        POSTGRES_PASSWORD: 'postgres'
+        POSTGRES_USER: 'postgres'
     - name: Test dev schema isolation with Bun SQL
       if: startsWith(matrix.node-version, '24.')
       run: bun test ./src/core/db_search_path.test.ts

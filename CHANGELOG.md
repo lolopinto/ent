@@ -17,6 +17,9 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 
 ### Changed
 
+- **Breaking only for earlier native Bun SQL writes** — Node + `pg` and Bun + `pg` were unaffected. Switching from either to the fixed native driver requires no JSON or JSONB migration. `pg` is the default on both runtimes. This bug only affected applications that explicitly enabled native Bun SQL (`postgresDriver: bun` or `ENT_POSTGRES_DRIVER=bun`). Earlier native writes may have stored documents as JSON strings, so a JSONB upsert can insert a second row. Use `jsonb_typeof` or `json_typeof` to find unexpected strings, check for duplicates and backfill only confirmed double-encoded values (#2067).
+- **Breaking for Bun SQL timeouts** — Native pools now honor configured connection, idle and lifetime limits. PostgreSQL also enforces statement, lock and idle-in-transaction timeouts set in pool options. Review previously ignored limits before upgrading. Explicit URL session settings take precedence (#2067).
+- **Breaking for PostgreSQL dev schema connections** — Ent now rejects a connection when the configured dev schema exists but is not the current schema. Check `current_schema()` and the application role’s `USAGE` privilege on the schema (#2067).
 - **Breaking for PostgreSQL extensions** — move `GlobalSchema.dbExtensions` to `extensions` in `ent.config.ts` and remove `runtimeSchemas`. Set `installSchema` for generated types and operator classes. Existing equality and membership filters can stay unchanged when the same operators remain visible on `search_path`, as with extensions in `public` on the default path. PostGIS and pgvector query helpers now require a configured or explicit schema, including for `public`. Upgrade runtime, companion packages and migration tools together. Regenerate with `tsent codegen --write-all` and review the diff. See the [upgrade guide](docs/docs/advanced-topics/configuration.md#upgrading-existing-postgresql-projects) (#2066).
 - **Breaking for dev schemas** — provision shared extensions at database scope. Branch migrations validate installations and ignore `includePublic`. Branch downgrades retain revision files. Reserve `public` for database setup and disable dev schemas for squash, revision editing and offline migration ranges (#2066).
 - The Passport test session initializer now rejects production use (#2064).
@@ -32,6 +35,8 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 - redact cache-hit keys and missing-row lookup values, retaining opaque lookup identifiers for diagnostics; metrics cache-hit keys are opaque process-local identities, while batch metrics provide stable structural loader names and optional process-local loader IDs. Dynamic clauses need an explicit instanceKey to correlate configurations across loader instances (#2054).
 
 ### Fixed
+
+- PostgreSQL actions preserve JSON and struct values on Bun SQL, including JSONB upserts. Cached lookups distinguish JSON documents and generated unique struct lookups honor field formatting. Connections honor explicit URL targets, dev schema isolation and session timeouts (#2067).
 
 - Prevent GraphQL upload streams from returning empty or truncated files when a read overlaps the final write (#2073).
 - Resolve generated dev-schema state within the application so nested backends use the same branch for runtime writes and edge IDs during codegen (#2066).

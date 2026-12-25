@@ -36,6 +36,8 @@ import { mapWithConcurrency } from "./async_utils";
 
 import DataLoader from "dataloader";
 import * as clause from "./clause";
+import type { Field } from "../schema/schema";
+import { SQLParameter } from "./query_expression";
 import { __getGlobalSchema } from "./global_schema";
 import {
   createBoundedCacheMap,
@@ -348,10 +350,11 @@ export async function loadEntViaKey<
   viewer: TViewer,
   key: any,
   options: LoadEntOptions<TEnt, TViewer>,
+  field?: Field,
 ): Promise<TEnt | null> {
   const row = await options.loaderFactory
     .createLoader(viewer.context)
-    .load(key);
+    .loadUnique(key, field);
   if (!row) {
     return null;
   }
@@ -393,10 +396,11 @@ export async function loadEntXViaKey<
   viewer: TViewer,
   key: any,
   options: LoadEntOptions<TEnt, TViewer>,
+  field?: Field,
 ): Promise<TEnt> {
   const row = await options.loaderFactory
     .createLoader(viewer.context)
-    .load(key);
+    .loadUnique(key, field);
   if (!row) {
     throw missingEntError(options);
   }
@@ -1067,6 +1071,23 @@ function mutateRowSync(
   }
 }
 
+/**
+ * Append one column's value to `values` in INSERT or UPDATE placeholder order.
+ * If `fieldsToLog` is supplied, append its possibly redacted value to `logValues`.
+ *
+ * The caller uses the returned parameter to render the PostgreSQL placeholder
+ * from the same column metadata that determined how to encode the value.
+ * For example, `$1::text::jsonb` keeps Bun SQL from encoding serialized JSON twice.
+ */
+function bindColumn(options: CreateRowOptions, key: string, values: any[], logValues: any[]) {
+  const param = SQLParameter.forColumn(options, key);
+  values.push(param.value);
+  if (options.fieldsToLog) {
+    logValues.push(param.logValue);
+  }
+  return param;
+}
+
 export function buildInsertQuery(
   options: CreateRowOptions,
   suffix?: string,
@@ -1079,15 +1100,8 @@ export function buildInsertQuery(
   const dialect = DB.getDialect();
   for (const key in options.fields) {
     fields.push(key);
-    values.push(options.fields[key]);
-    if (options.fieldsToLog) {
-      logValues.push(options.fieldsToLog[key]);
-    }
-    if (dialect === Dialect.Postgres) {
-      valsString.push(`$${idx}`);
-    } else {
-      valsString.push("?");
-    }
+    const param = bindColumn(options, key, values, logValues);
+    valsString.push(dialect === Dialect.Postgres ? param.postgresPlaceholder(idx) : "?");
     idx++;
   }
 
@@ -1174,20 +1188,9 @@ export function buildUpdateQuery(
       values.push(...newVals);
       logValues.push(...cls.logValues());
     } else {
-      const val = options.fields[key];
-      values.push(val);
-      if (options.fieldsToLog) {
-        logValues.push(options.fieldsToLog[key]);
-      }
-      // TODO would be nice to use clause here. need update version of the queries so that
-      // we don't have to handle dialect specifics here
-      // can't use clause because of IS NULL
-      // valsString.push(clause.Eq(key, val).clause(idx));
-      if (dialect === Dialect.Postgres) {
-        valsString.push(`${key} = $${idx}`);
-      } else {
-        valsString.push(`${key} = ?`);
-      }
+      const param = bindColumn(options, key, values, logValues);
+      const placeholder = dialect === Dialect.Postgres ? param.postgresPlaceholder(idx) : "?";
+      valsString.push(key + " = " + placeholder);
       idx++;
     }
   }

@@ -52,7 +52,10 @@ interface BunSQLConfig {
   password?: string;
   max?: number;
   tls?: boolean | Record<string, any>;
-  connection?: { search_path?: string; options?: string };
+  connection?: Record<string, string | number>;
+  connectionTimeout?: number;
+  idleTimeout?: number;
+  maxLifetime?: number;
 }
 
 interface BunSQLResult extends Array<QueryResultRow> {
@@ -318,30 +321,32 @@ function createBunSQLConfig(
   searchPath: string | undefined,
 ): BunSQLConfig {
   const bunConfig: BunSQLConfig = {};
+  const connection: Record<string, string | number> = {};
   if (searchPath || config.options) {
     const merged = withPgStartupOptions(config, undefined);
-    bunConfig.connection = {
-      ...(merged.options ? { options: merged.options } : {}),
-      // A direct startup parameter also overrides a Bun URL search_path.
-      ...(searchPath ? { search_path: searchPath } : {}),
-    };
+    if (merged.options) {
+      connection.options = merged.options;
+    }
+    // A direct startup parameter also overrides a Bun URL search_path.
+    if (searchPath) {
+      connection.search_path = searchPath;
+    }
     config = merged;
   }
   const cfg = config as Database;
 
+  let url: URL | undefined;
   if (config.connectionString) {
     bunConfig.url = config.connectionString;
-    // Bun can prefer PGDATABASE to the database in a URL. Keep an explicit
-    // target authoritative for both validation and application queries.
-    if (process.env.PGDATABASE) {
-      try {
-        const database = new URL(config.connectionString).pathname.slice(1);
-        if (database) {
-          bunConfig.database = decodeURIComponent(database);
-        }
-      } catch {
-        throw new Error("Invalid PostgreSQL database URL");
+    try {
+      url = new URL(config.connectionString);
+      // Bun can prefer PGDATABASE to the database in a URL. Keep an explicit
+      // target authoritative for both validation and application queries.
+      if (process.env.PGDATABASE && url.pathname.length > 1) {
+        bunConfig.database = decodeURIComponent(url.pathname.slice(1));
       }
+    } catch {
+      throw new Error("Invalid PostgreSQL database URL");
     }
   } else {
     if (cfg.host) {
@@ -369,6 +374,37 @@ function createBunSQLConfig(
     bunConfig.tls = cfg.sslmode !== "disable";
   } else if (config.ssl !== undefined) {
     bunConfig.tls = config.ssl as boolean | Record<string, any>;
+  }
+
+  // Bun connection parameters override URL settings. Match pg by only
+  // filling in session values absent from the URL.
+  const app = config.application_name ?? config.fallback_application_name;
+  if (app !== undefined && !url?.searchParams.has("application_name")) {
+    connection.application_name = app;
+  }
+  for (const key of [
+    "statement_timeout",
+    "lock_timeout",
+    "idle_in_transaction_session_timeout",
+  ] as const) {
+    const value = config[key];
+    // Like pg, omit zero defaults so they cannot reset startup -c settings.
+    if (typeof value === "number" && value !== 0 && !url?.searchParams.has(key)) {
+      connection[key] = value;
+    }
+  }
+  if (Object.keys(connection).length) {
+    bunConfig.connection = connection;
+  }
+  // Bun pool timeouts are in seconds. PostgreSQL session settings above use ms.
+  if (config.connectionTimeoutMillis != null) {
+    bunConfig.connectionTimeout = config.connectionTimeoutMillis / 1000;
+  }
+  if (config.idleTimeoutMillis != null) {
+    bunConfig.idleTimeout = config.idleTimeoutMillis / 1000;
+  }
+  if (config.maxLifetimeSeconds != null) {
+    bunConfig.maxLifetime = config.maxLifetimeSeconds;
   }
 
   return bunConfig;
@@ -421,10 +457,7 @@ function serializeBunValue(value: any): any {
   if (Array.isArray(value)) {
     return serializePostgresArray(value);
   }
-  if (isPlainObject(value)) {
-    return JSON.stringify(value);
-  }
-
+  // Bun binds objects directly for prepared JSON and JSONB parameters.
   return value;
 }
 
@@ -1048,13 +1081,12 @@ interface PostgresQueryable {
 }
 
 async function validateDevSchema(pool: PostgresQueryable, schemaName: string) {
-  const res = await pool.query(
-    "SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = $1) AS ok",
-    [schemaName],
-  );
+  const res = await pool.query("SELECT current_schema() = $1 AS ok", [
+    schemaName,
+  ]);
   if (!res.rows?.[0]?.ok) {
     throw new Error(
-      `dev branch schema \"${schemaName}\" does not exist. Run auto_schema or migrations to create it.`,
+      `dev branch schema \"${schemaName}\" does not exist or is not the current schema. Check schema permissions and run migrations.`,
     );
   }
 }

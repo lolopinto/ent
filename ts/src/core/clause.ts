@@ -1,7 +1,7 @@
 import { Data, ID, QueryableDataOptions, SelectDataOptions } from "./base";
 import DB, { Dialect } from "./db";
 import { buildQuery } from "./query_impl";
-import { QueryExpression } from "./query_expression";
+import { SQLParameter, isSensitive, rawValue, type JSONStorage, type QueryExpression, type SensitiveValue } from "./query_expression";
 
 // NOTE: we use ? for sqlite dialect even though it supports $1 like postgres so that it'll be easier to support different dialects down the line
 
@@ -14,25 +14,7 @@ export interface Clause<T extends Data = Data, K = keyof T>
   compositeOp?: string; // e.g. AND, OR etc
 }
 
-export interface SensitiveValue {
-  value(): any;
-  logValue(): any;
-}
-
-function isSensitive(val: any): val is SensitiveValue {
-  return (
-    val !== null &&
-    typeof val === "object" &&
-    (val as SensitiveValue).logValue !== undefined
-  );
-}
-
-function rawValue(val: any) {
-  if (isSensitive(val)) {
-    return val.value();
-  }
-  return val;
-}
+export type { SensitiveValue } from "./query_expression";
 
 function renderCol<T extends Data, K = keyof T>(
   col: K,
@@ -54,16 +36,22 @@ function renderCol<T extends Data, K = keyof T>(
 
 interface simpleClauseOptions<T extends Data, K = keyof T> {
   handleNull?: Clause<T, K>;
+  jsonType?: JSONStorage;
   overrideAlias?: string | null;
 }
 
 class simpleClause<T extends Data, K = keyof T> implements Clause<T, K> {
   constructor(
     protected col: K,
-    private value: any,
+    value: any,
     private op: string,
     private opts?: simpleClauseOptions<T, K>,
-  ) {}
+  ) {
+    this.parameter =
+      value instanceof SQLParameter ? value : new SQLParameter(value, opts?.jsonType);
+  }
+
+  private readonly parameter: SQLParameter;
 
   clause(idx: number, alias?: string): string {
     const nullClause = this.nullClause();
@@ -73,7 +61,7 @@ class simpleClause<T extends Data, K = keyof T> implements Clause<T, K> {
     if (DB.getDialect() === Dialect.Postgres) {
       return `${renderCol(this.col, this.opts?.overrideAlias, alias)} ${
         this.op
-      } $${idx}`;
+      } ${this.parameter.postgresPlaceholder(idx)}`;
     }
     return `${renderCol(this.col, this.opts?.overrideAlias, alias)} ${
       this.op
@@ -81,7 +69,7 @@ class simpleClause<T extends Data, K = keyof T> implements Clause<T, K> {
   }
 
   private nullClause() {
-    if (!this.opts?.handleNull || this.value !== null) {
+    if (!this.opts?.handleNull || this.parameter.value !== null) {
       return;
     }
     return this.opts.handleNull;
@@ -96,10 +84,7 @@ class simpleClause<T extends Data, K = keyof T> implements Clause<T, K> {
     if (nullClause) {
       return nullClause.values();
     }
-    if (isSensitive(this.value)) {
-      return [this.value.value()];
-    }
-    return [this.value];
+    return [this.parameter.value];
   }
 
   logValues(): any[] {
@@ -107,10 +92,7 @@ class simpleClause<T extends Data, K = keyof T> implements Clause<T, K> {
     if (nullClause) {
       return nullClause.logValues();
     }
-    if (isSensitive(this.value)) {
-      return [this.value.logValue()];
-    }
-    return [this.value];
+    return [this.parameter.logValue];
   }
 
   instanceKey(): string {
@@ -118,12 +100,7 @@ class simpleClause<T extends Data, K = keyof T> implements Clause<T, K> {
     if (nullClause) {
       return nullClause.instanceKey();
     }
-    if (this.opts?.overrideAlias) {
-      return `${this.opts.overrideAlias}.${this.col}${this.op}${rawValue(
-        this.value,
-      )}`;
-    }
-    return `${this.col}${this.op}${rawValue(this.value)}`;
+    return this.parameter.instanceKey(renderCol(this.col, this.opts?.overrideAlias), this.op);
   }
 }
 
@@ -810,10 +787,12 @@ export function Eq<T extends Data, K = keyof T>(
   col: K,
   value: any,
   overrideAlias?: string | null,
+  jsonType?: JSONStorage,
 ): Clause<T, K> {
   return new simpleClause<T, K>(col, value, "=", {
     handleNull: new isNullClause(col, overrideAlias),
     overrideAlias,
+    jsonType,
   });
 }
 

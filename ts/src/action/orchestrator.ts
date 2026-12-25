@@ -14,6 +14,7 @@ import {
   parameterizedQueryOptions,
   loadEdgeData,
 } from "../core/ent";
+import { jsonStorage, type JSONStorage } from "../core/query_expression";
 import {
   getFields,
   SchemaInputType,
@@ -272,6 +273,7 @@ export class Orchestrator<
   >();
   private conditionalEdges: EdgeMap<TViewer> = new Map();
   private validatedFields: Data | null = null;
+  private jsonColumns?: Map<string, JSONStorage>;
   private logValues: Data | null;
   private changesets: Changeset[] = [];
   private dependencies: Map<ID, Builder<TEnt>> = new Map();
@@ -578,6 +580,7 @@ export class Orchestrator<
         }
         const opts: EditNodeOptions<TEnt, TViewer> = {
           fields: this.validatedFields!,
+          jsonColumns: this.jsonColumns,
           tableName: this.options.tableName,
           fieldsToResolve: this.fieldsToResolve,
           key: this.options.key,
@@ -1385,6 +1388,12 @@ export class Orchestrator<
         value = this.defaultFieldsByFieldName[fieldName];
       }
       let dbKey = this.getStorageKey(fieldName);
+
+      const storage = jsonStorage(field);
+      if (storage) {
+        this.jsonColumns ??= new Map();
+        this.jsonColumns.set(dbKey, storage);
+      }
 
       let ret = await this.transformFieldValue(fieldName, field, dbKey, value);
       if (ret instanceof Error) {

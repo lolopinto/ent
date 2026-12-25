@@ -1,3 +1,5 @@
+import type { Field } from "../../schema/schema";
+import { jsonStorage } from "../query_expression";
 import { buildQueryData, getSelectFieldsKey } from "../query_impl";
 import { cacheDiagnosticKey } from "../cache_utils";
 import DataLoader from "dataloader";
@@ -439,6 +441,29 @@ export class ObjectLoader<
     }
 
     return this.loadClause(key);
+  }
+
+  // Generated unique lookups supply an application value, never a Clause.
+  // JSON keys require field formatting and database equality. The ID batch
+  // loader indexes by JS identity and cannot match a decoded document.
+  async loadUnique(key: any, field?: Field): Promise<TResultData | null> {
+    const storage = jsonStorage(field);
+    if (!field || !storage) {
+      return this.loadID(key);
+    }
+    if (key == null || (field.valid && !(await field.valid(key)))) {
+      return null;
+    }
+    const value = field.format ? await field.format(key) : key;
+    const predicate = clause.Eq(this.options.key, {
+      value: () => value,
+      logValue: () => field.logValue(value),
+    }, undefined, storage);
+    return loadRow({
+      ...this.options,
+      clause: getCombinedClause(this.options, predicate),
+      context: this.context,
+    }) as Promise<TResultData | null>;
   }
 
   private async loadID(key: ID): Promise<TResultData | null> {
