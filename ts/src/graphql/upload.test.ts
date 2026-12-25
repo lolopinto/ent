@@ -1,142 +1,523 @@
-import { EventEmitter, once } from "node:events";
-import fs from "node:fs";
+import { once } from "node:events";
+import { request } from "node:http";
+import express from "express";
+import supertest from "supertest";
+import { Readable } from "node:stream";
 import { text } from "node:stream/consumers";
-import Upload = require("graphql-upload/Upload.js");
-import { WriteStream } from "fs-capacitor";
+import {
+  graphql,
+  GraphQLInputObjectType,
+  GraphQLList,
+  GraphQLNonNull,
+  GraphQLObjectType,
+  GraphQLSchema,
+  GraphQLString,
+} from "graphql";
+import { createGraphQLFetchHandler } from "./fetch";
+import { UploadFile } from "./upload_file";
 import { GraphQLUpload, graphqlUploadExpress, type FileUpload } from "./upload";
 
-async function processUpload(upload: InstanceType<typeof Upload>) {
-  const request = Object.assign(new EventEmitter(), { is: () => true });
-  const middleware = graphqlUploadExpress({
-    processRequest: async () => [
-      { variables: {} },
-      { variables: { input: { files: [upload, upload] } } },
-    ],
+const boundary = "ent-test-boundary";
+const headers = {
+  "Content-Type": "multipart/form-data; boundary=" + boundary,
+  "Apollo-Require-Preflight": "true",
+};
+const operation = {
+  query: "mutation Save($file: Upload!) { save(file: $file) }",
+  variables: { file: null },
+};
+const map = { "0": ["variables.file"] };
+const end = "--" + boundary + "--\r\n";
+function field(name: string, value: unknown) {
+  return (
+    "--" +
+    boundary +
+    '\r\nContent-Disposition: form-data; name="' +
+    name +
+    '"\r\n\r\n' +
+    JSON.stringify(value) +
+    "\r\n"
+  );
+}
+function file(name: string, data: string) {
+  return (
+    "--" +
+    boundary +
+    '\r\nContent-Disposition: form-data; name="' +
+    name +
+    '"; filename="example.csv"\r\nContent-Type: text/csv\r\n\r\n' +
+    data +
+    "\r\n"
+  );
+}
+const prefix = field("operations", operation) + field("map", map);
+const valid = prefix + file("0", "hello") + end;
+
+function post(body: string | ReadableStream<Uint8Array>, signal?: AbortSignal) {
+  const init = {
+    method: "POST",
+    headers,
+    body,
+    signal,
+    duplex: "half" as const,
+  };
+  return new Request("http://localhost/graphql", init);
+}
+
+function buildSchema(
+  consume: (file: FileUpload) => Promise<string> = (f) =>
+    text(f.createReadStream()),
+) {
+  const save = {
+    type: GraphQLString,
+    args: { file: { type: new GraphQLNonNull(GraphQLUpload) } },
+    resolve: async (_: unknown, { file }: { file: Promise<FileUpload> }) =>
+      consume(await file),
+  };
+  const input = new GraphQLInputObjectType({
+    name: "FilesInput",
+    fields: {
+      files: { type: new GraphQLList(GraphQLUpload) },
+      label: { type: GraphQLString },
+    },
   });
-  await new Promise<void>((resolve, reject) => {
-    middleware(request, {}, (err) => (err ? reject(err) : resolve()));
+  return new GraphQLSchema({
+    query: new GraphQLObjectType({ name: "Query", fields: { save } }),
+    mutation: new GraphQLObjectType({
+      name: "Mutation",
+      fields: {
+        save,
+        many: {
+          type: GraphQLString,
+          args: { input: { type: input } },
+          async resolve(_, { input }) {
+            // Read out of wire order and read the same file twice.
+            const second = await input.files[1];
+            const first = await input.files[0];
+            const value = await new Response(second.stream()).text();
+            const reads = await Promise.all([
+              text(first.createReadStream()),
+              new Response(first.stream()).text(),
+            ]);
+            return [value, ...reads].join(",");
+          },
+        },
+      },
+    }),
   });
 }
 
-async function startUpload() {
-  const upload = new Upload();
-  await processUpload(upload);
-  const writer = new WriteStream();
-  upload.resolve({
-    filename: "test.csv",
-    mimetype: "text/csv",
-    encoding: "7bit",
-    capacitor: writer,
-    createReadStream: (options) => writer.createReadStream(options),
+const schema = buildSchema();
+const handle = createGraphQLFetchHandler({ schema, uploads: {} });
+test("multipart is opt-in and requires a preflight header", async () => {
+  expect(
+    (await createGraphQLFetchHandler({ schema })(post(valid))).status,
+  ).toBe(415);
+  const request = post(valid);
+  request.headers.delete("Apollo-Require-Preflight");
+  expect((await handle(request)).status).toBe(403);
+  const form = new FormData();
+  form.append("operations", JSON.stringify(operation));
+  form.append("map", JSON.stringify(map));
+  form.append("0", new Blob(["csv"]), "real.csv");
+  const res = await handle(
+    new Request("http://localhost/graphql", {
+      method: "POST",
+      headers: { "Apollo-Require-Preflight": "true" },
+      body: form,
+    }),
+  );
+  expect(await res.json()).toEqual({ data: { save: "csv" } });
+});
+
+test("rejects forged Upload values", () => {
+  expect(() =>
+    GraphQLUpload.parseValue({ promise: Promise.resolve({}) }),
+  ).toThrow("Upload value invalid");
+  expect(() => GraphQLUpload.serialize({})).toThrow("serialization");
+});
+
+test("nested lists read in reverse order using Web and Node streams", async () => {
+  const body =
+    field("operations", {
+      query: "mutation($input: FilesInput){ many(input:$input) }",
+      variables: { input: { files: [null, null] } },
+    }) +
+    field("map", {
+      a: ["variables.input.files.0"],
+      b: ["variables.input.files.1"],
+    }) +
+    file("a", "é".repeat(90000)) +
+    file("b", "") +
+    end;
+  // The resolver is waiting on file B, so a missing part must reject the
+  // outstanding file promise as well as the stream for A.
+  const missing = body.replace(file("b", ""), "");
+  expect((await handle(post(missing))).status).toBe(400);
+  const res = await handle(post(body));
+  expect(await res.json()).toEqual({
+    data: { many: "," + "é".repeat(90000) + "," + "é".repeat(90000) },
+  });
+});
+
+test.each([
+  ["batch", field("operations", [operation]) + field("map", map)],
+  ["field order", field("map", map) + field("operations", operation)],
+  ["bad JSON", prefix.replace(JSON.stringify(map), "{")],
+  ["invalid map", field("operations", operation) + field("map", "wrong")],
+  [
+    "non-variable target",
+    field("operations", operation) + field("map", { 0: ["extensions.file"] }),
+  ],
+  [
+    "unsafe path",
+    field("operations", {
+      ...operation,
+      variables: { file: { constructor: null } },
+    }) + field("map", { 0: ["variables.file.constructor"] }),
+  ],
+  [
+    "multiple paths",
+    field("operations", operation) +
+      field("map", { 0: ["variables.file", "variables.other"] }),
+  ],
+  [
+    "duplicate path",
+    field("operations", operation) +
+      field("map", { 0: ["variables.file"], 1: ["variables.file"] }),
+  ],
+  [
+    "missing path",
+    field("operations", operation) + field("map", { 0: ["variables.missing"] }),
+  ],
+  [
+    "non-null target",
+    field("operations", { ...operation, variables: { file: "already" } }) +
+      field("map", map),
+  ],
+  [
+    "wrong schema type",
+    field("operations", {
+      query: "mutation($input: FilesInput){many(input:$input)}",
+      variables: { input: { label: null } },
+    }) + field("map", { 0: ["variables.input.label"] }),
+  ],
+  [
+    "unreachable variable",
+    field("operations", {
+      ...operation,
+      query: "mutation($file: Upload!){ __typename }",
+    }) + field("map", map),
+  ],
+  [
+    "variable reused",
+    field("operations", {
+      ...operation,
+      query:
+        "mutation($file: Upload!){ save(file:$file) other:save(file:$file) }",
+    }) + field("map", map),
+  ],
+  [
+    "fragment reuse",
+    field("operations", {
+      ...operation,
+      query:
+        "mutation($file: Upload!){...F ...F} fragment F on Mutation {save(file:$file)}",
+    }) + field("map", map),
+  ],
+])("rejects %s before authentication", async (_, fields) => {
+  let calls = 0;
+  const run = createGraphQLFetchHandler({
+    schema,
+    uploads: {},
+    authenticate() {
+      calls++;
+      return null;
+    },
+  });
+  expect((await run(post(fields + file("0", "x") + end))).status).toBe(400);
+  expect(calls).toBe(0);
+});
+
+test.each([
+  ["missing", prefix + end],
+  ["extra", prefix + file("0", "ok") + file("1", "extra") + end],
+  ["duplicate", prefix + file("0", "ok") + file("0", "again") + end],
+  ["truncated", prefix + file("0", "short")],
+])("rejects %s files", async (_, body) => {
+  expect((await handle(post(body))).status).toBe(400);
+});
+
+test("limits enforce bytes received, including without content-length", async () => {
+  for (const uploads of [
+    { maxFileSize: 4 },
+    { maxFieldSize: 5 },
+    { maxRequestSize: valid.length - 1 },
+  ]) {
+    const run = createGraphQLFetchHandler({ schema, uploads });
+    expect((await run(post(valid))).status).toBe(413);
+  }
+  const two =
+    field("operations", operation) +
+    field("map", { ...map, 1: ["variables.b"] }) +
+    end;
+  expect(
+    (
+      await createGraphQLFetchHandler({ schema, uploads: { maxFiles: 1 } })(
+        post(two),
+      )
+    ).status,
+  ).toBe(413);
+  const exact = createGraphQLFetchHandler({
+    schema,
+    uploads: { maxFileSize: 5, maxRequestSize: valid.length },
+  });
+  expect((await exact(post(valid))).status).toBe(200);
+  const request = post(valid);
+  request.headers.set("content-length", "50000000");
+  expect((await handle(request)).status).toBe(413);
+  expect(() =>
+    createGraphQLFetchHandler({ schema, uploads: { maxFiles: Infinity } }),
+  ).toThrow();
+});
+
+function liveBody() {
+  let controller!: ReadableStreamDefaultController<Uint8Array>;
+  let cancelled = false;
+  const body = new ReadableStream<Uint8Array>({
+    start(c) {
+      controller = c;
+    },
+    cancel() {
+      cancelled = true;
+    },
   });
   return {
-    writer,
-    file: GraphQLUpload.parseValue(upload) as Promise<FileUpload>,
+    body,
+    send(value: string) {
+      controller.enqueue(Buffer.from(value));
+    },
+    end(value: string) {
+      controller.enqueue(Buffer.from(value));
+      controller.close();
+    },
+    cancelled: () => cancelled,
   };
 }
 
 test.each([
-  "",
-  "first,é\n",
-])("a read racing the final upload write keeps all bytes after %j", async (prefix) => {
-  const { writer, file } = await startUpload();
-  const suffix = "last,row";
-  const read = fs.read;
-  try {
-    await once(writer, "ready");
-    if (prefix) {
-      writer.write(prefix);
-      await once(writer, "write");
-    }
-    const upload = await file;
-    const stream = upload.createReadStream();
-    // Hold the first real EOF until the writer has committed the last
-    // chunk. This deterministically reproduces the Linux callback order.
-    const spy = jest.spyOn(fs, "read").mockImplementation(((
-      fd,
-      buffer,
-      offset,
-      length,
-      position,
-      callback,
-    ) => {
-      read(fd, buffer, offset, length, position, (err, bytes, data) => {
-        if (err || bytes || fd !== writer._fd || writer.writableEnded) {
-          callback(err, bytes, data);
-          return;
-        }
-        writer.once("finish", () => callback(err, bytes, data));
-        writer.end(suffix);
-      });
-    }) as typeof fs.read);
-    try {
-      expect(await text(stream)).toBe(prefix + suffix);
-    } finally {
-      spy.mockRestore();
-    }
-    expect(await text(upload.createReadStream())).toBe(prefix + suffix);
-  } finally {
-    writer.release();
-  }
-});
-
-test("a custom request processor can supply frozen upload metadata", async () => {
-  const writer = new WriteStream();
-  const upload = new Upload();
-  const file = Object.freeze({
-    filename: "frozen.csv",
-    mimetype: "text/csv",
-    encoding: "7bit",
-    createReadStream: () => writer.createReadStream(),
+  "success",
+  "extra file",
+  "oversize",
+  "disconnect",
+])("concurrent consumption and late %s", async (mode) => {
+  const wire = liveBody();
+  const abort = new AbortController();
+  let started!: () => void;
+  const first = new Promise<void>((r) => {
+    started = r;
   });
+  let upload!: FileUpload;
+  let committed = false;
+  const data = "a".repeat(100000);
+  const run = createGraphQLFetchHandler({
+    uploads: mode === "oversize" ? { maxFileSize: data.length } : {},
+    schema: buildSchema(async (f) => {
+      upload = f;
+      const chunks: Buffer[] = [];
+      for await (const chunk of f.createReadStream()) {
+        chunks.push(chunk);
+        started();
+      }
+      committed = true;
+      return Buffer.concat(chunks).toString();
+    }),
+  });
+  const result = run(post(wire.body, abort.signal));
+  wire.send(prefix + file("0", data).slice(0, -2));
+  await first;
+  expect(committed).toBe(false);
+  if (mode === "disconnect") {
+    abort.abort();
+  } else {
+    wire.end(
+      "é\n\r\n" + (mode === "extra file" ? file("bad", "extra") : "") + end,
+    );
+  }
+  const res = await result;
+  if (mode === "success") {
+    expect(await res.json()).toEqual({ data: { save: data + "é\n" } });
+  } else {
+    expect(res.status).toBe(mode === "oversize" ? 413 : 400);
+    await expect(upload.completed).rejects.toThrow();
+  }
+  expect(committed).toBe(mode === "success");
+  expect(() => upload.createReadStream()).toThrow("closed");
+});
+
+test("validation, auth and denied resolvers release unfinished uploads", async () => {
+  for (const mode of ["validation", "auth", "resolver"]) {
+    const wire = liveBody();
+    let reader: Readable | undefined;
+    const run = createGraphQLFetchHandler({
+      uploads: {},
+      authenticate() {
+        if (mode === "auth") {
+          throw new Error("auth failed");
+        }
+        return null;
+      },
+      schema: buildSchema(async (f) => {
+        reader = f.createReadStream();
+        throw new Error("denied");
+      }),
+    });
+    const result = run(post(wire.body));
+    wire.send(
+      (mode === "validation" ? prefix.replace("save(", "unknown(") : prefix) +
+        file("0", "x".repeat(100000)),
+    );
+    if (mode === "auth") {
+      await expect(result).rejects.toThrow("auth failed");
+    } else {
+      const response = await result;
+      expect(await response.json()).toHaveProperty("errors");
+    }
+    if (mode === "resolver") {
+      expect(reader?.destroyed).toBe(true);
+    }
+    expect(wire.cancelled()).toBe(true);
+  }
+});
+
+test("a delayed multipart epilogue still counts against the request limit", async () => {
+  const wire = liveBody();
+  let started!: () => void;
+  const reading = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  let committed = false;
+  const run = createGraphQLFetchHandler({
+    uploads: { maxRequestSize: valid.length },
+    schema: buildSchema(async (f) => {
+      for await (const chunk of f.createReadStream()) {
+        expect(chunk.toString()).toBe("hello");
+        started();
+      }
+      committed = true;
+      return "done";
+    }),
+  });
+  const result = run(post(wire.body));
+  wire.send(valid);
+  await reading;
+  await new Promise((resolve) => setImmediate(resolve));
+  wire.end("epilogue");
+  expect((await result).status).toBe(413);
+  expect(committed).toBe(false);
+});
+
+test("Express reads the first chunk before the client sends the rest", async () => {
+  const app = express();
+  const start = prefix + file("0", "x".repeat(100000)).slice(0, -2);
+  const tail = "tail\r\n" + end;
+  let sendTail!: () => void;
+  const schema = buildSchema(
+    async ({ filename, mimetype, createReadStream }) => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of createReadStream()) {
+        if (!chunks.length) {
+          sendTail();
+        }
+        chunks.push(chunk);
+      }
+      return [filename, mimetype, Buffer.concat(chunks).length].join(",");
+    },
+  );
+  app.post("/graphql", graphqlUploadExpress({ schema }), async (req, res) => {
+    res.json(
+      await graphql({
+        schema,
+        source: req.body.query,
+        variableValues: req.body.variables,
+      }),
+    );
+  });
+  const server = app.listen(0, "127.0.0.1");
   try {
-    upload.resolve(file);
-    await processUpload(upload);
-    const guarded = (await GraphQLUpload.parseValue(upload)) as FileUpload;
-    expect(Object.isFrozen(guarded)).toBe(true);
-    expect(guarded.filename).toBe(file.filename);
-    writer.end("first,row");
-    await once(writer, "finish");
-    expect(await text(guarded.createReadStream())).toBe("first,row");
-    fs.ftruncateSync(writer._fd, 0);
-    await expect(text(guarded.createReadStream())).rejects.toThrow(
-      "Upload ended before all written bytes were read",
+    if (!server.listening) {
+      await once(server, "listening");
+    }
+    const address = server.address();
+    if (!address || typeof address === "string") {
+      throw new Error("Missing port");
+    }
+    const port = address.port;
+    const result = await new Promise<string>((resolve, reject) => {
+      const req = request(
+        {
+          host: "127.0.0.1",
+          port,
+          method: "POST",
+          path: "/graphql",
+          agent: false,
+          headers: {
+            ...headers,
+            "Content-Length": Buffer.byteLength(start + tail),
+          },
+        },
+        (res) => text(res).then(resolve, reject),
+      );
+      req.on("error", reject);
+      req.setTimeout(3000, () =>
+        req.destroy(new Error("Resolver did not stream the upload")),
+      );
+      sendTail = () => req.end(tail);
+      req.write(start);
+    });
+    expect(JSON.parse(result)).toEqual({
+      data: { save: "example.csv,text/csv,100004" },
+    });
+  } finally {
+    server.close();
+  }
+});
+
+test("a short backing file cannot silently truncate a successful read", async () => {
+  const file = new UploadFile(
+    "example.csv",
+    "text/csv",
+    "7bit",
+    Promise.resolve(),
+  );
+  try {
+    await file.write(Readable.from([Buffer.from("one,two")]));
+    await file["handle"]!.truncate(3);
+    await expect(text(file.value.createReadStream())).rejects.toThrow(
+      "before all written bytes",
     );
   } finally {
-    writer.release();
+    file.stop();
+    await file.close();
   }
 });
 
-test("empty uploads reach EOF normally", async () => {
-  const { writer, file } = await startUpload();
-  try {
-    writer.end();
-    expect(await text((await file).createReadStream())).toBe("");
-  } finally {
-    writer.release();
-  }
-});
-
-test("a genuinely short backing file fails instead of retrying forever", async () => {
-  const { writer, file } = await startUpload();
-  try {
-    writer.end("missing");
-    await once(writer, "finish");
-    fs.ftruncateSync(writer._fd, 0);
-    await expect(text((await file).createReadStream())).rejects.toThrow(
-      "Upload ended before all written bytes were read",
-    );
-  } finally {
-    writer.release();
-  }
-});
-
-test("the scalar preserves upload validation and transfer errors", async () => {
-  expect(() => GraphQLUpload.parseValue({})).toThrow("Upload value invalid");
-  const upload = new Upload();
-  await processUpload(upload);
-  const file = GraphQLUpload.parseValue(upload);
-  const error = new Error("upload cancelled");
-  upload.reject(error);
-  await expect(file).rejects.toBe(error);
+test("Express gates only multipart POST requests and checks the header before dispatch", async () => {
+  const app = express();
+  app.use(express.json(), graphqlUploadExpress({ schema }));
+  app.use((_req, res) => {
+    res.sendStatus(204);
+  });
+  await supertest(app).post("/").send({ query: "{ __typename }" }).expect(204);
+  await supertest(app).put("/").set(headers).send(valid).expect(405);
+  await supertest(app)
+    .post("/")
+    .set("Content-Type", headers["Content-Type"])
+    .send(valid)
+    .expect(403);
+  await supertest(app)
+    .post("/")
+    .set(headers)
+    .send(prefix + end)
+    .expect(400);
 });

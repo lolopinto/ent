@@ -1,53 +1,122 @@
+import { Readable } from "node:stream";
 import { graphql, type GraphQLSchema } from "graphql";
 import { buildFetchContext, type FetchAuthenticator } from "../auth";
+import { startMultipart, uploadLimits, type UploadLimits } from "./multipart";
+import { UploadError, type GraphQLOperation } from "./upload_map";
 
 export interface GraphQLFetchOptions {
   schema: GraphQLSchema;
   authenticate?: FetchAuthenticator;
+  /** Enable multipart POST requests. Omit to accept JSON only. */
+  uploads?: UploadLimits;
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-/** JSON POST endpoint for Fetch servers. Mount it at the application's GraphQL route. */
+async function jsonOperation(request: Request) {
+  const body: unknown = await request.json().catch(() => null);
+  if (
+    !isObject(body) ||
+    typeof body.query !== "string" ||
+    !body.query.trim() ||
+    (body.operationName != null && typeof body.operationName !== "string") ||
+    (body.variables != null && !isObject(body.variables))
+  ) {
+    return null;
+  }
+  return {
+    query: body.query,
+    operationName: body.operationName,
+    variables: body.variables ?? {},
+  };
+}
+
+/** Mount at the application's GraphQL route. */
 export function createGraphQLFetchHandler({
   schema,
   authenticate,
+  uploads,
 }: GraphQLFetchOptions) {
+  const limits = uploads && uploadLimits(uploads);
   return async (request: Request): Promise<Response> => {
     if (request.method !== "POST") {
       return new Response(null, { status: 405, headers: { Allow: "POST" } });
     }
-    const type = request.headers
-      .get("content-type")
-      ?.split(";")[0]
-      .trim()
-      .toLowerCase();
-    if (type !== "application/json") {
-      return new Response(null, { status: 415 });
+    const contentType = request.headers.get("content-type") ?? "";
+    const type = contentType.split(";")[0].trim().toLowerCase();
+    let input: Readable | undefined;
+    let session: ReturnType<typeof startMultipart> | undefined;
+    const abort = () => {
+      input?.destroy();
+      session?.close().catch(() => {});
+    };
+    try {
+      let body: GraphQLOperation;
+      if (type === "application/json") {
+        const operation = await jsonOperation(request);
+        if (!operation) {
+          return Response.json(
+            { errors: [{ message: "Invalid GraphQL request" }] },
+            { status: 400 },
+          );
+        }
+        body = operation;
+      } else if (type === "multipart/form-data" && limits) {
+        if (!request.body || request.signal.aborted) {
+          throw new UploadError("Missing multipart body");
+        }
+        input = Readable.fromWeb(request.body);
+        session = startMultipart(
+          input,
+          contentType,
+          request.headers.get("content-length") ?? undefined,
+          request.headers.get("apollo-require-preflight") ?? undefined,
+          limits,
+          schema,
+        );
+        request.signal.addEventListener("abort", abort, { once: true });
+        body = await session.operation;
+        if (session.error) {
+          throw session.error;
+        }
+      } else {
+        return new Response(null, { status: 415 });
+      }
+      const context = await buildFetchContext(request, authenticate);
+      if (session?.error) {
+        throw session.error;
+      }
+      const result = await graphql({
+        schema,
+        source: body.query,
+        operationName: body.operationName ?? undefined,
+        variableValues: body.variables,
+        contextValue: context,
+      });
+      if (session?.error) {
+        throw session.error;
+      }
+      // A validation error or denied operation may never consume a file.
+      if (!result.errors) {
+        await session?.completed;
+      }
+      return Response.json(result, { headers: context.responseHeaders });
+    } catch (error) {
+      if (error instanceof UploadError) {
+        return Response.json(
+          { errors: [{ message: error.message }] },
+          { status: error.status },
+        );
+      }
+      throw error;
+    } finally {
+      if (input) {
+        request.signal.removeEventListener("abort", abort);
+        input.destroy();
+        await session?.close();
+      }
     }
-    const body: unknown = await request.json().catch(() => null);
-    if (
-      !isObject(body) ||
-      typeof body.query !== "string" ||
-      !body.query.trim() ||
-      (body.operationName != null && typeof body.operationName !== "string") ||
-      (body.variables != null && !isObject(body.variables))
-    ) {
-      return Response.json(
-        { errors: [{ message: "Invalid GraphQL request" }] },
-        { status: 400 },
-      );
-    }
-    const context = await buildFetchContext(request, authenticate);
-    const result = await graphql({
-      schema,
-      source: body.query,
-      operationName: body.operationName ?? undefined,
-      variableValues: body.variables ?? undefined,
-      contextValue: context,
-    });
-    return Response.json(result, { headers: context.responseHeaders });
   };
 }

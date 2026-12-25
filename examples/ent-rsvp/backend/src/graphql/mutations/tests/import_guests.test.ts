@@ -1,3 +1,5 @@
+import supertest from "supertest";
+import { createApp } from "src/graphql/app";
 import { randomEmail } from "src/util/random";
 import { expectMutation } from "@snowtop/ent-graphql-tests";
 import { encodeGQLID } from "@snowtop/ent/graphql";
@@ -7,6 +9,21 @@ import { createEvent } from "src/testutils";
 import type { RequestContext } from "@snowtop/ent";
 import { Readable } from "node:stream";
 import { ImportGuestResolver } from "../import_guests";
+
+test("only the configured web origin can preflight uploads", async () => {
+  const allowed = "https://rsvp.example.com";
+  const app = createApp({ NODE_ENV: "test", RSVP_WEB_ORIGIN: allowed });
+  for (const origin of [allowed, "https://other.example.com"]) {
+    const response = await supertest(app)
+      .options("/graphql")
+      .set("Origin", origin)
+      .set("Access-Control-Request-Method", "POST")
+      .set("Access-Control-Request-Headers", "Apollo-Require-Preflight")
+      .expect(204);
+    const headers = response.headers["access-control-allow-headers"].split(",");
+    expect(headers.includes("Apollo-Require-Preflight")).toBe(origin === allowed);
+  }
+});
 
 test("a failed upload rejects the import without saving guest groups", async () => {
   const event = await createEvent();
@@ -21,6 +38,8 @@ test("a failed upload rejects the import without saving guest groups", async () 
     mimetype: "text/csv",
     encoding: "7bit",
     createReadStream: () => Readable.from(chunks()),
+    stream: () => Readable.toWeb(Readable.from(chunks())),
+    completed: Promise.resolve(),
   });
 
   await expect(
@@ -47,12 +66,8 @@ test("bulk upload. required columns not provided", async () => {
       },
       disableInputWrapping: true,
       expectedError: /required columns emailAddress not provided/,
-      customHandlers: [
-        graphqlUploadExpress({
-          maxFileSize: 10000000,
-          maxFiles: 10,
-        }),
-      ],
+      headers: { "Apollo-Require-Preflight": "true" },
+      customHandlers: [graphqlUploadExpress({ schema })],
     },
     ["id", encodeGQLID(event)],
   );
@@ -117,12 +132,8 @@ async function doTest(headers: guest[], gs: guestGroup[]) {
         file: Buffer.from(csv),
       },
       disableInputWrapping: true,
-      customHandlers: [
-        graphqlUploadExpress({
-          maxFileSize: 10000000,
-          maxFiles: 10,
-        }),
-      ],
+      headers: { "Apollo-Require-Preflight": "true" },
+      customHandlers: [graphqlUploadExpress({ schema })],
     },
     ["id", encodeGQLID(event)],
     ["guestGroups.rawCount", gs.length],

@@ -1,5 +1,10 @@
 module.exports = {
   preset: "ts-jest",
+  // Test the local upload scalar and middleware with this package's GraphQL instance.
+  moduleNameMapper: {
+    "^@snowtop/ent/graphql/upload$": "<rootDir>/../../src/graphql/upload.ts",
+    "^graphql$": "<rootDir>/node_modules/graphql",
+  },
   testEnvironment: "node",
   transform: {
     "^.+\\.tsx?$": "ts-jest",

@@ -59,6 +59,14 @@ Set `JWT_SECRET` at runtime to a cryptographically random value of at least 32
 bytes. Production requires it. Local development and tests generate a temporary
 key at startup if it is unset. Restarting with a new key signs everyone out.
 
+### Guest CSV uploads
+
+For cross-origin uploads, set `RSVP_WEB_ORIGIN` on the backend to the exact
+origin of your web app, including the scheme and port, without a trailing
+slash. Development defaults to `http://localhost:3000`. In production only
+same-origin uploads work until you configure this value. The Relay client
+sends `Apollo-Require-Preflight: true` on multipart requests.
+
 ### Guest invitations
 
 Creating a guest with an email address generates a random, URL-safe code.
@@ -105,6 +113,9 @@ sessions. It does not send email.
 
 ## Docker migrations
 
-Build the backend image without database credentials. Run `tsent upgrade` once as a
+Build from `backend` with
+`docker build --build-context ent-graphql=../../../ts/src/graphql .`.
+The extra context supplies the local upload module until the pinned Ent
+release includes it. Keep database credentials out of the build. Run `tsent upgrade` once as a
 release job using the built image with `DB_CONNECTION_STRING` supplied at runtime.
 Start the app with the same database configuration after the migration succeeds.
