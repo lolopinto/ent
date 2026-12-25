@@ -63,7 +63,10 @@ type ConvertMethodInfo struct {
 }
 
 func (cu *CustomUnion) HasConvertFunction(codegenapi.Config) bool {
-	// A stored document needs schema checks even without renamed keys.
+	// The database returns one JSON value for the whole union. Parse it before
+	// narrowing by the variant's stored keys, then pass the read mode to that
+	// variant's converter. Returning the raw object would skip its nested field
+	// conversions and required-key checks even when no keys need renaming.
 	return true
 }
 

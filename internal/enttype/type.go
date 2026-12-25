@@ -594,6 +594,13 @@ func (t *TimestampType) GetTSType() string {
 	return "Date"
 }
 
+func (t *TimestampType) JSONDecoder(list bool) string {
+	if list {
+		return "convertDateList"
+	}
+	return "convertDate"
+}
+
 func (t *TimestampType) GetNullableType() TSType {
 	return &NullableTimestampType{}
 }
@@ -2102,28 +2109,39 @@ func postgresListConvertImportPaths(elem TSType, nullable bool) []*tsimport.Impo
 	return []*tsimport.ImportPath{runtimeConverter(imp)}
 }
 
-// this exists because we need to account for lists...
-func GetEnumType(t Type) (EnumeratedType, bool) {
-	enumType, ok := t.(EnumeratedType)
-	if ok {
-		return enumType, ok
+// ListElementType returns the element of a stored array. ListWrapperType
+// wraps action arguments and does not describe a stored field.
+func ListElementType(t Type) TSType {
+	switch list := t.(type) {
+	case *ArrayListType:
+		return list.ElemType
+	case *NullableArrayListType:
+		return list.ElemType
 	}
-	listType, ok := t.(*ArrayListType)
-	if ok {
-		enumType, ok := listType.ElemType.(EnumeratedType)
-		if ok {
-			return enumType, ok
-		}
-	}
-	nullListType, ok := t.(*NullableArrayListType)
-	if ok {
-		enumType, ok := nullListType.ElemType.(EnumeratedType)
-		if ok {
-			return enumType, ok
-		}
-	}
+	return nil
+}
 
-	return nil, false
+func JSONConvertFunc(t Type) string {
+	elem := ListElementType(t)
+	if elem != nil {
+		t = elem
+	}
+	// readField handles null values before calling the decoder.
+	if nullable, ok := t.(NonNullableType); ok {
+		t = nullable.GetNonNullableType()
+	}
+	if converter, ok := t.(JSONConverter); ok {
+		return converter.JSONDecoder(elem != nil)
+	}
+	return ""
+}
+
+func GetEnumType(t Type) (EnumeratedType, bool) {
+	if elem := ListElementType(t); elem != nil {
+		t = elem
+	}
+	enum, ok := t.(EnumeratedType)
+	return enum, ok
 }
 
 // TODO need an interface for this

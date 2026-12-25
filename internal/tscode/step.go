@@ -1267,14 +1267,7 @@ func fieldReadOptions(f *field.Field, cfg codegenapi.Config) string {
 	if enttype.IsNullable(t) {
 		options = append(options, "nullable: true")
 	}
-	var elem enttype.TSType
-	switch list := t.(type) {
-	case *enttype.ArrayListType:
-		elem = list.ElemType
-	case *enttype.NullableArrayListType:
-		elem = list.ElemType
-	}
-	if elem != nil {
+	if elem := enttype.ListElementType(t); elem != nil {
 		options = append(options, fmt.Sprintf("nullableContents: %t", enttype.IsNullable(elem)))
 	}
 	return "{" + strings.Join(options, ", ") + "}"
@@ -1289,19 +1282,8 @@ func getBaseFuncs(s *schema.Schema, imps *tsimport.Imports) template.FuncMap {
 		if f.HasConvertFunction(cfg, s) {
 			return fmt.Sprintf(", value => %s(value, mode)", f.GetConvertMethod(cfg))
 		}
-		t := f.GetTSFieldType(cfg)
-		switch v := t.(type) {
-		case *enttype.ArrayListType:
-			t = v.ElemType
-		case *enttype.NullableArrayListType:
-			t = v.ElemType
-		}
-		switch t.(type) {
-		case *enttype.TimestampType, *enttype.NullableTimestampType, *enttype.TimestamptzType, *enttype.NullableTimestamptzType:
-			if enttype.IsListType(f.GetTSFieldType(cfg)) {
-				return ", entConvert.convertDateList"
-			}
-			return ", entConvert.convertDate"
+		if decoder := enttype.JSONConvertFunc(f.GetTSFieldType(cfg)); decoder != "" {
+			return ", entConvert." + decoder
 		}
 		return ""
 	}
