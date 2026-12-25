@@ -1,7 +1,6 @@
-import { TypeOverrides, type CustomTypesConfig } from "pg";
-import type { PostgresDriver, RuntimeDBExtension } from "./config";
+import type { RuntimeDBExtension } from "./config";
 
-const TEXT_ARRAY_OID = 1009;
+export type ExtensionParsers = Map<number, ExtensionTypeParser["parse"]>;
 
 export interface InstalledDBExtension {
   name: string;
@@ -190,55 +189,86 @@ async function getInstalledExtensions(
   return installed;
 }
 
-function registerArrayParser(
-  types: TypeOverrides,
-  arrayOID: number,
-  parse: (value: string | null) => unknown,
-) {
-  if (!arrayOID) {
-    return;
-  }
-  const parsers: CustomTypesConfig = types;
-  const parseTextArray = parsers.getTypeParser(TEXT_ARRAY_OID as any);
-  types.setTypeParser(arrayOID, (value: string | null) => {
-    if (value === null) {
-      return null;
+// PostgreSQL chooses the delimiter from the element type. The text[] parser
+// assumes commas, which are literal data in some extension types (e.g. PostGIS).
+function parseExtensionArray(
+  text: string,
+  delimiter: string,
+  parse: ExtensionTypeParser["parse"],
+): unknown[] {
+  // Array output can include explicit bounds, e.g. [0:1]={a,b}.
+  let i = text.indexOf("{");
+  function readArray(): unknown[] {
+    const result: unknown[] = [];
+    i++;
+    while (i < text.length && text[i] !== "}") {
+      if (text[i] === "{") {
+        result.push(readArray());
+      } else {
+        const quoted = text[i] === '"';
+        if (quoted) {
+          i++;
+        }
+        let value = "";
+        while (i < text.length) {
+          const c = text[i];
+          if (quoted ? c === '"' : c === delimiter || c === "}") {
+            break;
+          }
+          if (c === "\\") {
+            i++;
+          }
+          value += text[i++];
+        }
+        if (quoted) {
+          i++;
+        }
+        result.push(!quoted && value === "NULL" ? null : parse(value));
+      }
+      if (text[i] === "}") {
+        break;
+      }
+      if (text[i++] !== delimiter) {
+        throw new Error("Invalid PostgreSQL array separator");
+      }
     }
-    const parsed = parseTextArray(value) as Array<string | null>;
-    return parsed.map((entry) => parse(entry));
-  });
+    if (text[i++] !== "}") {
+      throw new Error("Unterminated PostgreSQL array");
+    }
+    return result;
+  }
+  if (i === -1) {
+    throw new Error("Invalid PostgreSQL array");
+  }
+  return readArray();
 }
 
-async function initializeRegisteredTypeParsers(
+async function discoverExtensionParsers(
   pool: Queryable,
   configuredExtensions: Map<string, RuntimeDBExtension>,
-  types: TypeOverrides,
-) {
-  const registeredTypes = new Map<
-    string,
-    { extensionName: string; parse: (value: string | null) => unknown }
-  >();
-
-  for (const handler of getRegisteredRuntimeHandlers()) {
-    for (const typeHandler of handler.types || []) {
-      registeredTypes.set(typeHandler.name, {
-        extensionName: handler.name,
-        parse: typeHandler.parse,
-      });
-    }
-  }
-
-  if (registeredTypes.size === 0) {
-    return;
+  handlers: ExtensionRuntimeHandler[],
+): Promise<ExtensionParsers> {
+  const parsers: ExtensionParsers = new Map();
+  const registeredTypes = handlers.flatMap((handler) =>
+    (handler.types || []).map((type) => ({
+      name: type.name,
+      parse: type.parse.bind(type),
+      extensionName: handler.name,
+    })),
+  );
+  if (!registeredTypes.length) {
+    return parsers;
   }
 
   const res = await pool.query<{
     oid: number;
     typname: string;
     typarray: number;
+    typdelim: string;
+    extname: string;
   }>(
     `
-      SELECT t.oid, t.typname, t.typarray
+      SELECT t.oid, t.typname, t.typarray, t.typdelim, e.extname
       FROM pg_catalog.pg_type t
       JOIN pg_catalog.pg_depend d ON d.objid = t.oid
         AND d.classid = 'pg_catalog.pg_type'::regclass AND d.deptype = 'e'
@@ -247,35 +277,40 @@ async function initializeRegisteredTypeParsers(
       JOIN unnest($1::text[], $2::text[]) AS expected(typ, ext)
         ON expected.typ = t.typname AND expected.ext = e.extname
     `,
-    [[...registeredTypes.keys()], [...registeredTypes.values()].map((t) => t.extensionName)],
+    [
+      registeredTypes.map((t) => t.name),
+      registeredTypes.map((t) => t.extensionName),
+    ],
   );
 
-  const rowsByType = new Map(
-    res.rows.map((row) => [row.typname, row] as const),
-  );
-
-  for (const [typeName, typeHandler] of registeredTypes.entries()) {
-    const row = rowsByType.get(typeName);
+  for (const { name, extensionName, parse } of registeredTypes) {
+    const row = res.rows.find(
+      (t) => t.typname === name && t.extname === extensionName,
+    );
     if (!row) {
-      if (configuredExtensions.has(typeHandler.extensionName)) {
+      if (configuredExtensions.has(extensionName)) {
         throw new Error(
-          `required pg type "${typeName}" for db extension "${typeHandler.extensionName}" was not found`,
+          `required pg type "${name}" for db extension "${extensionName}" was not found`,
         );
       }
       continue;
     }
-
-    types.setTypeParser(row.oid, typeHandler.parse);
-    registerArrayParser(types, row.typarray, typeHandler.parse);
+    parsers.set(row.oid, parse);
+    if (row.typarray) {
+      parsers.set(row.typarray, (value) =>
+        value === null ? null : parseExtensionArray(value, row.typdelim, parse),
+      );
+    }
   }
+  return parsers;
 }
 
 export async function initializeExtensions(
   pool: Queryable,
   extensions: RuntimeDBExtension[],
-  postgresDriver: PostgresDriver = "pg",
-  types = new TypeOverrides(),
-) {
+): Promise<ExtensionParsers> {
+  // Keep validation and decoding on the same registrations throughout setup.
+  const handlers = getRegisteredRuntimeHandlers();
   const normalizedExtensions = normalizeExtensions(extensions);
   const configuredExtensions = new Map(
     normalizedExtensions.map((extension) => [extension.name, extension]),
@@ -307,23 +342,9 @@ export async function initializeExtensions(
       );
     }
 
-    const handler = runtimeHandlers.get(extension.name);
+    const handler = handlers.find((entry) => entry.name === extension.name);
     await handler?.validate?.(installed, extension);
   }
 
-  if (postgresDriver === "bun") {
-    const unsupportedExtensions = getRegisteredRuntimeHandlers()
-      .filter((extension) => extension.types?.length)
-      .map((extension) => extension.name);
-    if (unsupportedExtensions.length > 0) {
-      throw new Error(
-        `postgresDriver "bun" does not support extension runtime type parsers for: ${unsupportedExtensions.join(
-          ", ",
-        )}`,
-      );
-    }
-    return;
-  }
-
-  await initializeRegisteredTypeParsers(pool, configuredExtensions, types);
+  return discoverExtensionParsers(pool, configuredExtensions, handlers);
 }

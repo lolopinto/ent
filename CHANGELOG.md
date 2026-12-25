@@ -11,6 +11,7 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 
 ### Added
 
+- Native Bun SQL now decodes registered PostgreSQL extension types, including PostGIS and pgvector, on Bun 1.4.4 or later. Both drivers preserve nested extension arrays and honor type-specific separators (#2083).
 - Fetch applications can use `buildFetchContext` and `createGraphQLFetchHandler` for GraphQL JSON requests. Bun now opens SQLite databases with `bun:sqlite` and enforces foreign keys like Node (#2070).
 - Scalar lists can declare `nullableContents: true` independently of column nullability in TypeScript and GraphQL (#2068).
 - Share `runtime` and `postgresDriver` between `tsent` and your application in `ent.config.ts`. Pass the result of `defineConfig` to `loadConfig` at startup (#2068).
@@ -20,6 +21,8 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 
 ### Changed
 
+- **Breaking for custom PostgreSQL extension parsers** — Ent now calls the scalar parser only for non-null elements of extension arrays, including nested arrays. Handle SQL `NULL` as `null` in the returned array and move any fallback logic out of the parser (#2083).
+- **Breaking for direct imports of `initializeExtensions`** — `initializeExtensions(pool, extensions)` now returns a map of parsers keyed by PostgreSQL type OID. Remove the driver argument and install the returned parsers on your pool, or use `registerExtensionRuntime` before Ent opens its pool (#2083).
 - **Breaking for SQLite test helpers and custom adapters** — `TempDB.getSqliteClient()` now exposes the shared `SqliteDatabase` interface. Replace `better-sqlite3`-specific calls with shared methods such as `exec` and `prepare`. Custom adapters must supply the database `name` and each statement’s `reader` flag (#2070).
 - **Breaking for raw SQLite queries** — `query()` and `querySync()` now return the first row for reads without parameters. Writes without `RETURNING` return `rows: []` and the affected `rowCount`. Use `RETURNING` to retrieve an inserted ID (#2070).
 - **Breaking for generated GraphQL field types** — Built-in resolvers now use `Context` for viewer and cache access. If custom code needs the Node request or response, declare a `RequestContext` argument on the custom resolver and keep using the Express transport (#2070).

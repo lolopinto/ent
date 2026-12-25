@@ -14,7 +14,7 @@ import { defineConfig } from "@snowtop/ent/config";
 
 export default defineConfig({
   runtime: "bun",
-  postgresDriver: "pg",
+  postgresDriver: "bun",
 });
 ```
 
@@ -28,10 +28,11 @@ import config from "./ent.config";
 loadConfig(config);
 ```
 
-Use `pg` on Node or Bun for PostGIS, pgvector and other packages registering
-pg type parsers. Select `postgresDriver: "bun"` on Bun to use native SQL. For
-native SQL use the server-side `statement_timeout` in milliseconds. The pg
-client-side `query_timeout` and custom pg parsers are unsupported.
+PostGIS and pgvector work with native SQL on Bun 1.4.4 or later and with
+`postgresDriver: "pg"` on either runtime. Import the extension package before
+opening the pool. Native SQL uses PostgreSQL's `statement_timeout` in
+milliseconds. Use `pg` for its client-side `query_timeout` or custom
+`PoolConfig.types` parsers.
 
 The defaults are Node and `pg`. Run `tsent codegen` after changing targets to
 refresh generated GraphQL modules. Start the application with Bun separately.
