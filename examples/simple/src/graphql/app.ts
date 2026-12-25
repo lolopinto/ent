@@ -20,7 +20,7 @@ export function createApp(env: NodeJS.ProcessEnv = process.env) {
 
   app.use(
     "/graphql",
-    graphqlUploadExpress({ maxFileSize: 10000000, maxFiles: 10 }),
+    graphqlUploadExpress({ schema }),
     async (req, res) => {
       if (shouldRenderGraphiQL(req)) {
         res.send(renderGraphiQL());

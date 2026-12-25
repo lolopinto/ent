@@ -1062,9 +1062,7 @@ export const gqlMutation = GQLCapture.gqlMutation;
 export const gqlContextType = GQLCapture.gqlContextType;
 export const gqlConnection = GQLCapture.gqlConnection;
 
-// Apps that use uploads must install graphql-upload on their own. Keep the
-// runtime import behind @snowtop/ent/graphql/upload so normal GraphQL users do
-// not load the optional peer dependency.
+// Use the same Upload scalar in generated and handwritten fields.
 const gqlFileUpload: CustomTypeInput = {
   type: "GraphQLUpload",
   importPath: "@snowtop/ent/graphql/upload",

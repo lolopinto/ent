@@ -4,6 +4,7 @@
   "description": "ent rsvp example",
   "main": "index.js",
   "scripts": {
+    "postinstall": "tsc --target es2020 --module commonjs --strictNullChecks --esModuleInterop --skipLibCheck --baseUrl node_modules --declaration --outDir node_modules/@snowtop/ent/graphql ../../../ts/src/graphql/upload.ts",
     "test": "jest",
     "renew-invite": "node scripts/renew-invite.cjs",
     "compile": "rm -rf dist && ./node_modules/.bin/ent-custom-compiler",
@@ -27,11 +28,13 @@
   },
   "homepage": "https://github.com/lolopinto/ent-starter#readme",
   "dependencies": {
+    "@fastify/busboy": "3.2.7",
     "@sentry/node": "7.120.4",
     "@sentry/tracing": "7.120.4",
     "@snowtop/ent": "0.2.17",
     "@snowtop/ent-email": "0.1.0",
     "@snowtop/ent-password": "0.1.0",
+    "@types/node": "25.0.3",
     "bcryptjs": "2.4.3",
     "cors": "2.8.5",
     "csv-parse": "7.0.3",
@@ -40,7 +43,6 @@
     "glob": "14.0.9",
     "graphql": "16.12.0",
     "graphql-helix": "1.12.0",
-    "graphql-upload": "15.0.2",
     "jest-date-mock": "1.0.8",
     "jsonwebtoken": "9.0.3",
     "memoizee": "0.4.17"

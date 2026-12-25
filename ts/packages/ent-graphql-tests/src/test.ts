@@ -12,11 +12,9 @@ import {
   GraphQLInt,
   GraphQLEnumType,
 } from "graphql";
-import GraphQLUpload from "graphql-upload/GraphQLUpload.js";
-import graphqlUploadExpress from "graphql-upload/graphqlUploadExpress.js";
+import { GraphQLUpload, graphqlUploadExpress } from "@snowtop/ent/graphql/upload";
 import * as fs from "fs";
 import { text } from "node:stream/consumers";
-import { finished } from "node:stream/promises";
 import supertest from "supertest";
 
 import {
@@ -1327,9 +1325,6 @@ describe("inline fragments", () => {
 
 describe("file upload", () => {
   async function readStream(file): Promise<string> {
-    // graphql-upload resolves the file when buffering starts. This fixture
-    // compares the complete contents, so wait for the backing write to finish.
-    await finished(file.capacitor, { cleanup: true });
     return text(file.createReadStream());
   }
 

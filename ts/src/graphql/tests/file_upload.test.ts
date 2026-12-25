@@ -10,7 +10,6 @@ import {
   GraphQLBoolean,
   GraphQLList,
 } from "graphql";
-import UpstreamGraphQLUpload = require("graphql-upload/GraphQLUpload.js");
 import { GraphQLUpload, graphqlUploadExpress } from "../upload";
 import { expectMutation } from "../../testutils/ent-graphql-tests";
 
@@ -93,12 +92,12 @@ const schema = new GraphQLSchema({
           files: {
             type: new GraphQLNonNull(
               // Hand-written and generated fields must share one Upload type.
-              new GraphQLList(new GraphQLNonNull(UpstreamGraphQLUpload)),
+              new GraphQLList(new GraphQLNonNull(GraphQLUpload)),
             ),
           },
         },
         async resolve(src, args) {
-          // graphql-upload resolves each promise as buffering starts, so consume
+          // Ent resolves each promise as buffering starts, so consume
           // multiple uploads concurrently instead of serializing the reads.
           await Promise.all(
             args.files.map(async (f) => {
@@ -144,7 +143,7 @@ test("file upload. with stream", async () => {
       schema: schema,
       mutation: "fileUpload",
       args: {
-        file,
+        file: fs.createReadStream(file),
       },
       disableInputWrapping: true,
       customHandlers: [

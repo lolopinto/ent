@@ -36,6 +36,9 @@ export function createApp(env: NodeJS.ProcessEnv = process.env) {
 
   app.disable("x-powered-by");
 
+  const uploadOrigin =
+    env.RSVP_WEB_ORIGIN ??
+    (env.NODE_ENV === "production" ? undefined : "http://localhost:3000");
   const corsOptionsForRequest: CorsOptionsDelegate = function (req, callback) {
     const corsOptions: CorsOptions = {
       origin: req.headers.origin || "*",
@@ -44,6 +47,9 @@ export function createApp(env: NodeJS.ProcessEnv = process.env) {
         "Content-Type",
         "Content-Length",
         "Authorization",
+        ...(uploadOrigin && req.headers.origin === uploadOrigin
+          ? ["Apollo-Require-Preflight"]
+          : []),
         "Accept",
         "Accept-Encoding",
         "Accept-Language",
@@ -59,7 +65,7 @@ export function createApp(env: NodeJS.ProcessEnv = process.env) {
   app.use(
     "/graphql",
     cors(corsOptionsForRequest),
-    graphqlUploadExpress({ maxFileSize: 10000000, maxFiles: 10 }),
+    graphqlUploadExpress({ schema }),
     async (req, res) => {
       if (shouldRenderGraphiQL(req)) {
         res.send(renderGraphiQL());
