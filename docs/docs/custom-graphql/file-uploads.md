@@ -4,7 +4,7 @@ sidebar_position: 5
 
 # File Uploads
 
-Uploading files is a common of part of applications and we need a way to support that.
+Use the Express endpoint for multipart uploads. The resolver gets the file as an argument and can use `Context` for viewer access. `createGraphQLFetchHandler` accepts JSON requests only.
 
 ## gqlFileUpload
 
@@ -42,7 +42,7 @@ export class ImportGuestResolver {
     ],
   })
   async importGuests(
-    context: RequestContext,
+    context: Context,
     eventID: ID,
     file: Promise<FileUpload>,
   ) {

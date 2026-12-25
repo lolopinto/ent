@@ -121,7 +121,7 @@ class User {
 
 ### gqlContextType
 
-[`gqlContextType`](/docs/custom-graphql/gql-context) annotates a method to indicate that it needs the [RequestContext](/docs/core-concepts/context#requestcontext) and the generated GraphQL code should pass it down to the method.
+[`gqlContextType()`](/docs/custom-graphql/gql-context) passes the current `Context` to a method without exposing a GraphQL argument. Use `isRequestContext(context)` before accessing Node HTTP APIs.
 
 It's a pre-defined `gqlFieldArg` because it'll be used so often in custom queries and mutations.
 

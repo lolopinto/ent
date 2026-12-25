@@ -55,7 +55,7 @@ export default class ViewerResolver {
       gqlContextType(),
     ],
   })
-  viewer(context: RequestContext): ViewerType {
+  viewer(context: Context): ViewerType {
     return new ViewerType(context.getViewer());
   }
 }
