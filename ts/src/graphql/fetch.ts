@@ -33,6 +33,31 @@ async function jsonOperation(request: Request) {
   };
 }
 
+function multipartInput(request: Request, contentType: string) {
+  const body = request.body;
+  if (!body || request.signal.aborted) {
+    throw new UploadError("Missing multipart body");
+  }
+  // Undici 7.20.0–7.30.1 eagerly encodes native FormData and keeps enqueueing
+  // after cancellation, crashing Node. Isolate just that encoder from cancel.
+  if (
+    /^7\.(2\d\.\d+|30\.[01])$/.test(process.versions.undici ?? "") &&
+    /\bboundary\s*=\s*"?----formdata-undici-/i.test(contentType)
+  ) {
+    try {
+      // Live HTTP streams can have the same boundary, but Readable.toWeb
+      // produces a default stream, unlike the encoder's byte stream.
+      body.getReader({ mode: "byob" }).releaseLock();
+    } catch {
+      return Readable.fromWeb(body);
+    }
+    return Readable.fromWeb(
+      body.pipeThrough(new TransformStream(), { preventCancel: true }),
+    );
+  }
+  return Readable.fromWeb(body);
+}
+
 /** Mount at the application's GraphQL route. */
 export function createGraphQLFetchHandler({
   schema,
@@ -46,10 +71,9 @@ export function createGraphQLFetchHandler({
     }
     const contentType = request.headers.get("content-type") ?? "";
     const type = contentType.split(";")[0].trim().toLowerCase();
-    let input: Readable | undefined;
     let session: ReturnType<typeof startMultipart> | undefined;
     const abort = () => {
-      input?.destroy();
+      session?.input.destroy();
       session?.close().catch(() => {});
     };
     try {
@@ -64,12 +88,8 @@ export function createGraphQLFetchHandler({
         }
         body = operation;
       } else if (type === "multipart/form-data" && limits) {
-        if (!request.body || request.signal.aborted) {
-          throw new UploadError("Missing multipart body");
-        }
-        input = Readable.fromWeb(request.body);
         session = startMultipart(
-          input,
+          () => multipartInput(request, contentType),
           contentType,
           request.headers.get("content-length") ?? undefined,
           request.headers.get("apollo-require-preflight") ?? undefined,
@@ -112,10 +132,10 @@ export function createGraphQLFetchHandler({
       }
       throw error;
     } finally {
-      if (input) {
+      if (session) {
         request.signal.removeEventListener("abort", abort);
-        input.destroy();
-        await session?.close();
+        session.input.destroy();
+        await session.close();
       }
     }
   };

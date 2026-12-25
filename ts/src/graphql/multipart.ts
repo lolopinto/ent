@@ -42,7 +42,7 @@ class Pending<T> {
 export class Upload extends Pending<FileUpload> {}
 
 export function startMultipart(
-  input: Readable,
+  getInput: () => Readable,
   contentType: string,
   contentLength: string | undefined,
   preflight: string | undefined,
@@ -76,6 +76,8 @@ export function startMultipart(
     throw new UploadError("Invalid multipart content type");
   }
 
+  // Validate all headers before taking ownership of the request stream.
+  const input = getInput();
   const ready = new Pending<GraphQLOperation>();
   const complete = new Pending<void>();
   const pending = new Map<string, Upload>();
@@ -221,6 +223,7 @@ export function startMultipart(
   input.pipe(parser);
 
   return {
+    input,
     operation: ready.promise,
     completed: complete.promise,
     get error() {

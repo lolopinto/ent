@@ -53,7 +53,7 @@ export function graphqlUploadExpress(
         throw new UploadError("Expected POST", 405);
       }
       const session = startMultipart(
-        req,
+        () => req,
         type,
         req.headers["content-length"],
         req.headers["apollo-require-preflight"] as string | undefined,

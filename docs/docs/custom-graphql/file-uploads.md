@@ -72,7 +72,7 @@ example `variables.input.files.0`. Each variable containing uploads can appear
 only once in the selected operation, including through fragments. Use a
 different file part and path for each entry in a list.
 
-## Read the upload in a resolver
+## gqlFileUpload
 
 Declare the argument with `gqlFileUpload` from `@snowtop/ent/graphql`. Codegen
 uses the `Upload` scalar and passes the resolver a `Promise<FileUpload>`.

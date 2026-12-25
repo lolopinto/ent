@@ -1,5 +1,7 @@
+import { spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { request } from "node:http";
+import { resolve } from "node:path";
 import express from "express";
 import supertest from "supertest";
 import { Readable, Writable } from "node:stream";
@@ -18,7 +20,9 @@ import { createGraphQLFetchHandler } from "./fetch";
 import { UploadFile } from "./upload_file";
 import { GraphQLUpload, graphqlUploadExpress, type FileUpload } from "./upload";
 
-const boundary = "ent-test-boundary";
+// A live client can use the same boundary format as Node’s FormData.
+// The unfinished-request tests must still see upstream cancellation.
+const boundary = "----formdata-undici-012345678901";
 const headers = {
   "Content-Type": "multipart/form-data; boundary=" + boundary,
   "Apollo-Require-Preflight": "true",
@@ -131,6 +135,142 @@ test("multipart is opt-in and requires a preflight header", async () => {
   expect(await res.json()).toEqual({ data: { save: "csv" } });
 });
 
+test("early native FormData rejections leave the caller alive", () => {
+  // An encoder failure can surface *after* the response, outside of the
+  // handler's promise. Let a separate process run through normal shutdown.
+  const script = `
+    const assert = require("node:assert/strict");
+    const { GraphQLSchema, GraphQLObjectType, GraphQLString } = require("graphql");
+    const { createGraphQLFetchHandler } = require("./src/graphql/fetch");
+    const { GraphQLUpload } = require("./src/graphql/upload");
+    const schema = new GraphQLSchema({
+      query: new GraphQLObjectType({
+        name: "Query",
+        fields: {
+          save: {
+            type: GraphQLString,
+            args: { file: { type: GraphQLUpload } },
+            resolve() { throw new Error("denied"); },
+          },
+        },
+      }),
+    });
+    const handle = createGraphQLFetchHandler({ schema, uploads: {} });
+    async function run(preflight, quoted = false) {
+      const form = new FormData();
+      form.append("operations", JSON.stringify({
+        query: "query($file: Upload!) { save(file: $file) }",
+        variables: { file: null },
+      }));
+      form.append("map", JSON.stringify({ 0: ["variables.file"] }));
+      form.append("0", new Blob(["data"]), "file.csv");
+      const request = new Request("http://localhost/graphql", {
+        method: "POST", body: form,
+        headers: preflight ? { "Apollo-Require-Preflight": "true" } : {},
+      });
+      if (quoted) {
+        const type = request.headers.get("content-type");
+        request.headers.set("content-type", type.replace(/boundary=(.*)/, 'boundary="$1"'));
+      }
+      const response = await handle(request);
+      if (preflight) {
+        assert.equal((await response.json()).errors[0].message, "denied");
+      } else {
+        assert.equal(response.status, 403);
+        assert.equal(request.bodyUsed, false);
+      }
+    }
+    Promise.all([run(false), run(true), run(true, true)]).then(() => console.log("returned"));
+  `;
+  const preload = process.versions.bun
+    ? []
+    : ["-r", "ts-node/register/transpile-only"];
+  const child = spawnSync(process.execPath, [...preload, "-e", script], {
+    cwd: resolve(__dirname, "../.."),
+    encoding: "utf8",
+    timeout: 10000,
+  });
+  expect({ status: child.status, stderr: child.stderr }).toMatchObject({
+    status: 0,
+    stderr: expect.not.stringContaining("ERR_INVALID_STATE"),
+  });
+  expect(child.stdout).toContain("returned");
+});
+
+function expressApp(schema: GraphQLSchema) {
+  const app = express();
+  app.post("/graphql", graphqlUploadExpress({ schema }), async (req, res) => {
+    res.json(
+      await graphql({
+        schema,
+        source: req.body.query,
+        variableValues: req.body.variables,
+      }),
+    );
+  });
+  return app;
+}
+
+test("Fetch and Express defer singleton list coercion to GraphQL", async () => {
+  const list = new GraphQLNonNull(
+    new GraphQLList(new GraphQLNonNull(GraphQLUpload)),
+  );
+  const group = new GraphQLInputObjectType({
+    name: "Group",
+    fields: { files: { type: list } },
+  });
+  const schema = new GraphQLSchema({
+    query: new GraphQLObjectType({
+      name: "Query",
+      fields: {
+        read: {
+          type: GraphQLString,
+          args: { files: { type: list } },
+          resolve: async (_, { files }) =>
+            text((await files[0]).createReadStream()),
+        },
+        grouped: {
+          type: GraphQLString,
+          args: {
+            groups: { type: new GraphQLList(new GraphQLNonNull(group)) },
+          },
+          resolve: async (_, { groups }) =>
+            text((await groups[0].files[0]).createReadStream()),
+        },
+      },
+    }),
+  });
+  const run = createGraphQLFetchHandler({ schema, uploads: {} });
+  const app = expressApp(schema);
+  const query = "query($files: [Upload!]!) { read(files: $files) }";
+  for (const [operation, path, key] of [
+    [{ query, variables: { files: null } }, "variables.files", "read"],
+    [{ query, variables: { files: [null] } }, "variables.files.0", "read"],
+    [
+      {
+        query: "query($groups: [Group!]) { grouped(groups: $groups) }",
+        variables: { groups: { files: null } },
+      },
+      "variables.groups.files",
+      "grouped",
+    ],
+  ] as const) {
+    const body =
+      field("operations", operation) +
+      field("map", { 0: [path] }) +
+      file("0", "hello") +
+      end;
+    const expected = { data: { [key]: "hello" } };
+    expect(await (await run(post(body))).json()).toEqual(expected);
+    const result = await supertest(app)
+      .post("/graphql")
+      .set(headers)
+      .send(body)
+      .expect(200);
+    expect(result.body).toEqual(expected);
+  }
+});
+
 test("rejects forged Upload values", () => {
   expect(() =>
     GraphQLUpload.parseValue({ promise: Promise.resolve({}) }),
@@ -195,6 +335,11 @@ test.each([
     "non-null target",
     field("operations", { ...operation, variables: { file: "already" } }) +
       field("map", map),
+  ],
+  [
+    "array supplied for a scalar",
+    field("operations", { ...operation, variables: { file: [null] } }) +
+      field("map", { 0: ["variables.file.0"] }),
   ],
   [
     "wrong schema type",
@@ -277,6 +422,7 @@ test("limits enforce bytes received, including without content-length", async ()
   const request = post(valid);
   request.headers.set("content-length", "50000000");
   expect((await handle(request)).status).toBe(413);
+  expect(request.bodyUsed).toBe(false);
   expect(() =>
     createGraphQLFetchHandler({ schema, uploads: { maxFiles: Infinity } }),
   ).toThrow();
@@ -471,7 +617,6 @@ test("Express preserves operation extensions while replacing file placeholders",
 });
 
 test("Express reads the first chunk before the client sends the rest", async () => {
-  const app = express();
   const start = prefix + file("0", "x".repeat(100000)).slice(0, -2);
   const tail = "tail\r\n" + end;
   let sendTail!: () => void;
@@ -487,16 +632,7 @@ test("Express reads the first chunk before the client sends the rest", async () 
       return [filename, mimetype, Buffer.concat(chunks).length].join(",");
     },
   );
-  app.post("/graphql", graphqlUploadExpress({ schema }), async (req, res) => {
-    res.json(
-      await graphql({
-        schema,
-        source: req.body.query,
-        variableValues: req.body.variables,
-      }),
-    );
-  });
-  const server = app.listen(0, "127.0.0.1");
+  const server = expressApp(schema).listen(0, "127.0.0.1");
   try {
     if (!server.listening) {
       await once(server, "listening");

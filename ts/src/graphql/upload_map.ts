@@ -3,10 +3,11 @@ import {
   type GraphQLSchema,
   type GraphQLType,
   Kind,
+  getNamedType,
+  getNullableType,
   getOperationAST,
   isInputObjectType,
   isListType,
-  isNonNullType,
   parse,
   typeFromAST,
   visit,
@@ -69,23 +70,22 @@ function setFile(
       invalid,
     );
     if (schema && i > 1) {
-      const input = isNonNullType(variableType)
-        ? variableType.ofType
-        : variableType;
-      variableType =
-        isListType(input) && Array.isArray(parent)
-          ? input.ofType
-          : isInputObjectType(input)
-            ? input.getFields()[key]?.type
-            : undefined;
+      if (Array.isArray(parent)) {
+        const list = getNullableType(variableType);
+        variableType = isListType(list) ? list.ofType : undefined;
+      } else {
+        // GraphQL coerces a non-array value to a singleton at each list level.
+        const input = getNamedType(variableType);
+        variableType = isInputObjectType(input)
+          ? input.getFields()[key]?.type
+          : undefined;
+      }
     }
     const container = parent as Record<string, unknown>;
     if (i === parts.length - 1) {
       check(container[key] === null, invalid);
       if (schema) {
-        const type = isNonNullType(variableType)
-          ? variableType.ofType
-          : variableType;
+        const type = getNamedType(variableType);
         check(type != null && type === schema.getType("Upload"), invalid);
       }
       container[key] = file;
