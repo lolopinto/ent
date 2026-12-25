@@ -56,6 +56,13 @@ type ConvertDataType interface {
 	Convert(s SchemaType) ConvertDataTypeRet
 }
 
+// JSONConverter restores a value inside an already parsed JSON document.
+// Database converters handle column encodings and may depend on the dialect.
+type JSONConverter interface {
+	TSType
+	JSONDecoder(list bool) string
+}
+
 type convertListElemType interface {
 	ConvertDataType
 	convertListWithItem(s SchemaType) ConvertDataTypeRet

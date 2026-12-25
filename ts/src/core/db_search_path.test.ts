@@ -128,9 +128,11 @@ test.each([false, true])(
       );
       process.chdir(app);
       process.env.DB_CONNECTION_STRING = databaseURL().toString();
-      process.env.ENT_POSTGRES_DRIVER = driver;
+      delete process.env.ENT_POSTGRES_DRIVER;
       loadConfig(
         defineConfig({
+          runtime: "Bun" in globalThis ? "bun" : "node",
+          postgresDriver: driver,
           extensions: [{ name: "citext", installSchema: "shared extensions" }],
         }),
       );
@@ -149,6 +151,7 @@ test.each([false, true])(
       }
       const db = DB.getInstance();
       database.trackRuntimeDB(db);
+      expect(db.db.postgresDriver).toBe(driver);
       const query = "INSERT INTO records DEFAULT VALUES RETURNING source";
       const source = withYAML ? "tenant_a" : "branch";
       expect((await db.getPool().query(query)).rows).toEqual([{ source }]);
@@ -169,7 +172,7 @@ test.each([false, true])(
       }
       Reflect.deleteProperty(DB, "instance");
       Reflect.deleteProperty(DB, "dialect");
-      loadConfig({ extensions: [] });
+      DB.configureProject({});
     }
   },
 );

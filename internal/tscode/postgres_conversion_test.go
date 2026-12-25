@@ -131,6 +131,9 @@ func TestStoredStructRead(t *testing.T) {
 						{Name: "id", Type: &input.FieldType{DBType: input.UUID}, PrimaryKey: true},
 						{Name: "details", Type: &input.FieldType{DBType: input.JSONB, Type: "Details", GraphQLType: "Details", SubFields: []*input.Field{
 							{Name: "recorded", Type: &input.FieldType{DBType: input.Timestamptz}},
+							{Name: "events", Nullable: true, Type: &input.FieldType{DBType: input.List, NullableContents: true, ListElemType: &input.FieldType{DBType: input.Timestamp}}},
+							{Name: "day", Nullable: true, Type: &input.FieldType{DBType: input.Date}},
+							{Name: "clock", Nullable: true, Type: &input.FieldType{DBType: input.Time}},
 						}}},
 					},
 				}},
@@ -147,6 +150,9 @@ func TestStoredStructRead(t *testing.T) {
 				const { convertDetails } = require(process.argv[1]);
 				const recorded = "2026-01-01T02:00:00Z";
 				assert.deepEqual(convertDetails(JSON.stringify({ recorded })), { recorded: new Date(recorded) });
+				const value = { recorded, events: [recorded, null], day: "2026-01-01", clock: "02:00:00" };
+				assert.deepEqual(convertDetails(value), { ...value, recorded: new Date(recorded), events: [new Date(recorded), null] });
+				assert.equal(convertDetails({ recorded, events: null }).events, null);
 				assert.throws(() => convertDetails({}), /recorded/);
 				assert.deepEqual(convertDetails({}, "createPrivacy"), {});
 			`, filepath.Join(root, "src/ent/generated/types.ts"))

@@ -30,31 +30,31 @@ function normalizePostgresDriver(
   }
 }
 
-interface RuntimeOptions {
+export interface RuntimeOptions {
   runtime?: RuntimeMode;
   postgresDriver?: PostgresDriver;
 }
 
-// Validate the file before applying overrides, matching the Go launcher.
-// Options passed directly by an application take precedence over the environment.
+// Validate declared targets even if environment variables override them.
+export function validateRuntime(config: RuntimeOptions) {
+  normalizeRuntimeMode(config.runtime);
+  normalizePostgresDriver(config.postgresDriver);
+}
+
+// Explicit connection options take precedence over the environment. Project
+// declarations are defaults, read when the application opens its pool.
 export function resolveRuntime(
-  config: RuntimeOptions = {},
-  source: "object" | "yaml" = "object",
+  options: RuntimeOptions = {},
+  defaults: RuntimeOptions = {},
 ) {
-  if (source === "yaml") {
-    const runtime = normalizeRuntimeMode(config.runtime);
-    const postgresDriver = normalizePostgresDriver(config.postgresDriver);
-    return {
-      runtime: normalizeRuntimeMode(process.env.ENT_RUNTIME ?? runtime),
-      postgresDriver: normalizePostgresDriver(
-        process.env.ENT_POSTGRES_DRIVER ?? postgresDriver,
-      ),
-    };
-  }
   return {
-    runtime: normalizeRuntimeMode(config.runtime ?? process.env.ENT_RUNTIME),
+    runtime: normalizeRuntimeMode(
+      options.runtime ?? process.env.ENT_RUNTIME ?? defaults.runtime,
+    ),
     postgresDriver: normalizePostgresDriver(
-      config.postgresDriver ?? process.env.ENT_POSTGRES_DRIVER,
+      options.postgresDriver ??
+        process.env.ENT_POSTGRES_DRIVER ??
+        defaults.postgresDriver,
     ),
   };
 }
