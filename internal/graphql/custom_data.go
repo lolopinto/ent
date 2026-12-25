@@ -299,8 +299,7 @@ type CustomField struct {
 	// extra imports
 	ExtraImports []*tsimport.ImportPath `json:"extraImports,omitempty"`
 	// To be used instead of calling a function...
-	FunctionContents  string `json:"functionContents,omitempty"`
-	nonConnectionArgs []CustomItem
+	FunctionContents string `json:"functionContents,omitempty"`
 }
 
 func (cf CustomField) getArg() string {
@@ -374,28 +373,12 @@ func (cf *CustomField) UnmarshalJSON(data []byte) error {
 				if m[arg.Name] {
 					return fmt.Errorf("cannot have a connection with arg %s since that's a connection arg", arg.Name)
 				}
-				if !arg.IsContextArg && !arg.GraphQLOnlyArg {
-					cf.nonConnectionArgs = append(cf.nonConnectionArgs, arg)
-				}
 			}
 			cf.Args = append(cf.Args, connArgs...)
 		}
 	}
 
 	return nil
-}
-
-func (cf CustomField) needsRequestContext() bool {
-	// Inline code can use the resolver's context without declaring an argument.
-	if cf.FunctionContents != "" {
-		return true
-	}
-	for _, arg := range cf.Args {
-		if arg.IsContextArg {
-			return true
-		}
-	}
-	return false
 }
 
 func (cf CustomField) hasCustomArgs() bool {
@@ -415,8 +398,21 @@ func (cf CustomField) getResolveMethodArg() string {
 	return "{}"
 }
 
-func (cf CustomField) getNonConnectionArgs() []CustomItem {
-	return cf.nonConnectionArgs
+// Derive method arguments from the declared order, including when reloading
+// a saved schema that already contains GraphQL-only pagination arguments.
+func (cf CustomField) methodArgs() []string {
+	var params []string
+	for _, arg := range cf.Args {
+		if arg.GraphQLOnlyArg {
+			continue
+		}
+		if arg.IsContextArg {
+			params = append(params, "context")
+		} else {
+			params = append(params, arg.defaultArg())
+		}
+	}
+	return params
 }
 
 func getConnectionArgs() []CustomItem {

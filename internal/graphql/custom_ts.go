@@ -619,7 +619,7 @@ func buildFieldConfigFrom(builder fieldConfigBuilder, processor *codegen.Process
 					// input.foo
 					args[idx] = fmt.Sprintf("%s:%s.%s", f.GraphQLName, arg.Name, f.GraphQLName)
 				}
-				argContents = append(argContents, fmt.Sprintf("{%s},", strings.Join(args, ",")))
+				argContents = append(argContents, fmt.Sprintf("{%s}", strings.Join(args, ",")))
 			}
 		}
 		functionCall := fmt.Sprintf("r.%s(%s)", field.FunctionName, strings.Join(argContents, ","))
@@ -643,14 +643,13 @@ func buildFieldConfigFrom(builder fieldConfigBuilder, processor *codegen.Process
 
 	// fieldConfig can have connection
 	result := &fieldConfig{
-		NeedsRequestContext: field.needsRequestContext(),
-		Exported:            true,
-		Name:                builder.getName(),
-		Description:         field.Description,
-		Arg:                 builder.getArg(),
-		ResolveMethodArg:    builder.getResolveMethodArg(),
-		TypeImports:         builder.getTypeImports(processor, cd, s),
-		ArgImports:          argImports,
+		Exported:         true,
+		Name:             builder.getName(),
+		Description:      field.Description,
+		Arg:              builder.getArg(),
+		ResolveMethodArg: builder.getResolveMethodArg(),
+		TypeImports:      builder.getTypeImports(processor, cd, s),
+		ArgImports:       argImports,
 		// reserve and use them. no questions asked
 		ReserveAndUseImports: field.ExtraImports,
 		Args:                 builder.getArgs(s),
@@ -884,20 +883,16 @@ func getCustomGQLField(processor *codegen.Processor, cd *CustomData, field Custo
 		return nil, err
 	}
 	gqlField := &fieldType{
-		NeedsRequestContext: field.needsRequestContext(),
-		Name:                field.GraphQLName,
-		HasResolveFunction:  false,
-		FieldImports:        imports,
-		Description:         field.Description,
+		Name:               field.GraphQLName,
+		HasResolveFunction: false,
+		FieldImports:       imports,
+		Description:        field.Description,
 	}
 
-	var args []string
 	for _, arg := range field.Args {
 		if arg.IsContextArg {
-			args = append(args, "context")
 			continue
 		}
-		args = append(args, fmt.Sprintf("args.%s", arg.Name))
 
 		cfgArg := &fieldConfigArg{
 			Name: arg.Name,
@@ -927,7 +922,7 @@ func getCustomGQLField(processor *codegen.Processor, cd *CustomData, field Custo
 		gqlField.HasAsyncModifier = field.FieldType == AsyncFunction
 		gqlField.HasResolveFunction = true
 		gqlField.FunctionContents = []string{
-			fmt.Sprintf("return %s.%s(%s);", instance, field.FunctionName, strings.Join(args, ",")),
+			fmt.Sprintf("return %s.%s(%s);", instance, field.FunctionName, strings.Join(field.methodArgs(), ",")),
 		}
 	}
 

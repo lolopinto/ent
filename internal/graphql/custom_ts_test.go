@@ -1689,6 +1689,34 @@ func TestCustomResolverContext(t *testing.T) {
 	assert.Contains(t, string(b), "return obj.nameForViewer(context);")
 }
 
+func TestCustomResolverContextFieldMaps(t *testing.T) {
+	dir := t.TempDir()
+	processor := &codegen.Processor{Config: getConfig(t, dir)}
+	for _, name := range []string{"Query", "Mutation"} {
+		path := filepath.Join(dir, name+".ts")
+		require.NoError(t, writeRootDataFile(processor, &gqlRootData{
+			Node: name, Type: name + "Type", FilePath: path,
+			RootFields: []rootField{{Name: "profile", Type: "ProfileField", ImportPath: "./profile"}},
+		}))
+		b, err := os.ReadFile(path)
+		require.NoError(t, err)
+		assert.Regexp(t, `GraphQLFieldConfigMap<undefined,\s*Context<Viewer>>`, string(b))
+	}
+
+	path := filepath.Join(dir, "named.ts")
+	obj := newObjectType(&objectType{
+		Type: "NamedType", Node: "Named", GQLType: "GraphQLInterfaceType",
+		Fields: []*fieldType{{Name: "name", FieldImports: []*tsimport.ImportPath{tsimport.NewGQLImportPath("GraphQLString")}}},
+	})
+	require.NoError(t, writeFile(processor, &gqlNode{
+		FilePath: path,
+		ObjData:  &gqlobjectData{Package: processor.Config.GetImportPackage(), GQLNodes: []*objectType{obj}},
+	}))
+	b, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Regexp(t, `GraphQLFieldConfigMap<unknown,\s*Context<Viewer>>`, string(b))
+}
+
 func TestCustomConnectionResolverContext(t *testing.T) {
 	cfg := getConfig(t, t.TempDir())
 	processor := &codegen.Processor{Config: cfg}

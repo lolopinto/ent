@@ -1,4 +1,4 @@
-import { IncomingMessage, ServerResponse } from "http";
+import { IncomingMessage, ServerResponse } from "node:http";
 import { Data, Loader, LoaderWithLoadMany, QueryOptions, Viewer } from "./base";
 
 import { Context } from "./base";
@@ -32,6 +32,25 @@ export interface RequestContext<TViewer extends Viewer = Viewer>
   logout(): Promise<void>;
   request: IncomingMessage;
   response: ServerResponse;
+}
+
+/**
+ * Check for Node HTTP and request authentication, including custom
+ * RequestContext implementations. Express-specific fields require a separate check.
+ */
+export function isRequestContext<TViewer extends Viewer>(
+  context: Context<TViewer>,
+): context is RequestContext<TViewer> {
+  return (
+    "request" in context &&
+    context.request instanceof IncomingMessage &&
+    "response" in context &&
+    context.response instanceof ServerResponse &&
+    "authViewer" in context &&
+    typeof context.authViewer === "function" &&
+    "logout" in context &&
+    typeof context.logout === "function"
+  );
 }
 
 export function getContextCacheKey(options: QueryOptions): string {

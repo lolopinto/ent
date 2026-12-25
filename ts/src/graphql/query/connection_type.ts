@@ -7,38 +7,32 @@ import {
   GraphQLInterfaceType,
   GraphQLString,
 } from "graphql";
-import { RequestContext } from "../../core/context";
 import { GraphQLEdge, GraphQLEdgeConnection } from "./edge_connection";
 import { GraphQLPageInfo } from "./page_info";
 import { GraphQLEdgeInterface } from "../builtins/edge";
 import { GraphQLConnectionInterface } from "../builtins/connection";
-import { Data, Ent, Viewer } from "../../core/base";
+import type { Context, Data, Ent, Viewer } from "../../core/base";
 
 type nodeType = GraphQLObjectType | GraphQLInterfaceType;
 export class GraphQLEdgeType<
   TNode extends nodeType,
   TEdge extends Data,
   TViewer extends Viewer,
-> extends GraphQLObjectType {
+> extends GraphQLObjectType<GraphQLEdge<TEdge>, Context<TViewer>> {
   constructor(
     name: string,
     nodeType: TNode,
     optionalFields?: () => GraphQLFieldConfigMap<
       GraphQLEdge<TEdge>,
-      RequestContext<TViewer>
+      Context<TViewer>
     >,
   ) {
-    let optional:
-      | GraphQLFieldConfigMap<GraphQLEdge<TEdge>, RequestContext<TViewer>>
-      | undefined;
-    if (optionalFields) {
-      optional = optionalFields();
-    }
+    const optional = optionalFields?.();
     super({
       name: `${name}Edge`,
       fields: (): GraphQLFieldConfigMap<
         GraphQLEdge<TEdge>,
-        RequestContext<TViewer>
+        Context<TViewer>
       > => ({
         node: {
           type: new GraphQLNonNull(nodeType),
@@ -54,14 +48,17 @@ export class GraphQLEdgeType<
 }
 
 interface connectionOptions<T extends Data, TViewer extends Viewer> {
-  fields?(): GraphQLFieldConfigMap<GraphQLEdge<T>, RequestContext<TViewer>>;
+  fields?(): GraphQLFieldConfigMap<GraphQLEdge<T>, Context<TViewer>>;
 }
 
 export class GraphQLConnectionType<
   TNode extends nodeType,
   TEdge extends Data,
   TViewer extends Viewer,
-> extends GraphQLObjectType {
+> extends GraphQLObjectType<
+  GraphQLEdgeConnection<Ent, TEdge, TViewer>,
+  Context<TViewer>
+> {
   edgeType: GraphQLEdgeType<TNode, TEdge, TViewer>;
   constructor(
     name: string,
@@ -74,7 +71,7 @@ export class GraphQLConnectionType<
       name: `${name}Connection`,
       fields: (): GraphQLFieldConfigMap<
         GraphQLEdgeConnection<Ent, TEdge, TViewer>,
-        RequestContext<TViewer>
+        Context<TViewer>
       > => ({
         edges: {
           type: new GraphQLNonNull(

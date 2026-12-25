@@ -68,7 +68,7 @@ jobs:
         bun-version: 1.4.4
     - name: Check SQLite and Fetch under Bun
       if: startsWith(matrix.node-version, '24.')
-      run: bun test ./src/core/sqlite_contract.test.ts ./src/graphql/fetch.test.ts
+      run: bun test ./src/core/sqlite_contract.test.ts ./src/core/request_context.test.ts ./src/graphql/fetch.test.ts
     - name: Check pg and native SQL under Bun
       if: startsWith(matrix.node-version, '24.')
       run: |
