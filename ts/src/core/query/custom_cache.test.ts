@@ -7,7 +7,7 @@ import {
   tempDBTables,
 } from "../../testutils/fake_data/test_helpers";
 import DB from "../db";
-import { Eq } from "../clause";
+import { Eq, TextIn } from "../clause";
 import { QueryLoaderFactory, RawCountLoaderFactory } from "../loaders";
 import { CustomEdgeQueryBase } from "./custom_query";
 
@@ -21,6 +21,25 @@ class Contacts extends CustomEdgeQueryBase<FakeUser, FakeContact> {
     return null;
   }
 }
+
+test("a comma in one filter value cannot match two separate IDs", async () => {
+  const ctx = new TestContext();
+  const [user, [a, b]] = await createAllContacts({ ctx, slice: 2 });
+  const read = async (ids: string[], name = "contacts") => {
+    const query = new Contacts(user.viewer, {
+      src: user,
+      name,
+      groupCol: "user_id",
+      loadEntOptions: FakeContact.loaderOptions(),
+      clause: TextIn("id", ids),
+    });
+    return [await query.queryRawCount(), (await query.queryEdges()).length];
+  };
+  const ids = [String(a.id), String(b.id)];
+  expect(await read([ids.join(",")])).toEqual([0, 0]);
+  expect(await read(ids)).toEqual([2, 2]);
+  expect(await read(ids, "alsoContacts")).toEqual([2, 2]);
+});
 
 test("grouped loaders and reused query names isolate different base filters", async () => {
   const ctx = new TestContext();
