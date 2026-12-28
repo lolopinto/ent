@@ -56,6 +56,7 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 
 ### Fixed
 
+- Generated entity classes now cache schema fields in a separate statement so they pass Biome's `noAssignInExpressions` rule (#2089).
 - Generated entities preserve omitted fields and explicit nulls during create privacy checks and nested JSON reads. Mixin fields honor each entity’s nullability and storage key overrides. Nullable nested structs and lists can be saved again (#2068).
 - PostgreSQL actions preserve JSON and struct values on Bun SQL, including JSONB upserts. Cached lookups distinguish JSON documents and generated unique struct lookups honor field formatting. Connections honor explicit URL targets, dev schema isolation and session timeouts (#2067).
 

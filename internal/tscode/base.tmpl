@@ -461,7 +461,8 @@ implements {{useTypeImport "Ent"}}<{{$viewerType}}>
     if ({{$baseClass}}.schemaFields != null) {
       return {{$baseClass}}.schemaFields;
     }
-    return {{$baseClass}}.schemaFields = {{useImport "getFields"}}({{useImport "schema"}});
+    {{$baseClass}}.schemaFields = {{useImport "getFields"}}({{useImport "schema"}});
+    return {{$baseClass}}.schemaFields;
   }
 
   static getField(key: string): {{useTypeImport "Field"}} | undefined{
