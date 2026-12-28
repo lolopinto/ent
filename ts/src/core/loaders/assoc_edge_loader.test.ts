@@ -44,6 +44,7 @@ import {
 } from "../../testutils/fake_data/index";
 import {
   createAllContacts,
+  createPostgresFilterContacts,
   setupTempDB,
   tempDBTables,
   verifyUserToContactEdges,
@@ -119,6 +120,28 @@ describe("postgres", () => {
     // reset context for each test
     ctx = new TestContext();
   });
+
+  for (const filter of ["jsonPath", "array"] as const) {
+    test(`point lookups isolate ${filter} filters in either order`, async () => {
+      const [a, b] = await createPostgresFilterContacts(ctx, "edges");
+      const read = async (source: typeof a, predicate = source[filter]) => {
+        const loader = getConfigurableContactsLoader(true, { clause: predicate });
+        const edge = await loader.loadEdgeForID2(source.user.id, source.contact.id);
+        return edge?.id2;
+      };
+      for (const [first, second] of [[a, b], [b, a]]) {
+        for (const concurrent of [false, true]) {
+          ctx.cache.reset();
+          const hits = concurrent
+            ? await Promise.all([read(first), read(second)])
+            : [await read(first), await read(second)];
+          expect(hits).toEqual([first.contact.id, second.contact.id]);
+          expect(await read(first, second[filter])).toBeUndefined();
+          expect(await read(second, first[filter])).toBeUndefined();
+        }
+      }
+    });
+  }
 
   afterEach(() => {
     ml.clear();

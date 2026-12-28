@@ -755,6 +755,16 @@ describe("postgres", () => {
         spy.mockRestore();
       });
 
+      test("different VALUES casts cannot reuse the same result", () => {
+        const values = Array(5).fill("abcd");
+        for (const build of [clause.DBTypeIn, clause.DBTypeNotIn]) {
+          const unbounded = build("code", values, "text");
+          const truncated = build("code", values, "varchar(3)");
+          expect(unbounded.clause(1)).not.toBe(truncated.clause(1));
+          expect(unbounded.instanceKey()).not.toBe(truncated.instanceKey());
+        }
+      });
+
       test("uuid implicit", () => {
         const ids = [1, 2, 3, 4, 5].map((_) => v1());
 
@@ -768,7 +778,7 @@ describe("postgres", () => {
         expect(cls.columns()).toStrictEqual(["id"]);
         expect(cls.values()).toStrictEqual(ids);
         expect(cls.logValues()).toStrictEqual(ids);
-        expect(cls.instanceKey()).toEqual(`in:id:${JSON.stringify(ids)}`);
+        expect(cls.instanceKey()).toEqual(`in:id::uuid:${JSON.stringify(ids)}`);
       });
 
       test("integer", () => {
@@ -784,7 +794,7 @@ describe("postgres", () => {
         expect(cls.columns()).toStrictEqual(["id"]);
         expect(cls.values()).toStrictEqual(ids);
         expect(cls.logValues()).toStrictEqual(ids);
-        expect(cls.instanceKey()).toEqual(`in:id:${JSON.stringify(ids)}`);
+        expect(cls.instanceKey()).toEqual(`in:id::integer:${JSON.stringify(ids)}`);
 
         const cls2 = clause.IntegerIn<ExampleData>("id", ids, "t2");
         expect(cls2.clause(1)).toBe(
@@ -796,7 +806,7 @@ describe("postgres", () => {
         expect(cls2.columns()).toStrictEqual(["id"]);
         expect(cls2.values()).toStrictEqual(ids);
         expect(cls2.logValues()).toStrictEqual(ids);
-        expect(cls2.instanceKey()).toEqual(`in:t2.id:${JSON.stringify(ids)}`);
+        expect(cls2.instanceKey()).toEqual(`in:t2.id::integer:${JSON.stringify(ids)}`);
       });
 
       test("uuid explicit", () => {
@@ -812,7 +822,7 @@ describe("postgres", () => {
         expect(cls.columns()).toStrictEqual(["id"]);
         expect(cls.values()).toStrictEqual(ids);
         expect(cls.logValues()).toStrictEqual(ids);
-        expect(cls.instanceKey()).toEqual(`in:id:${JSON.stringify(ids)}`);
+        expect(cls.instanceKey()).toEqual(`in:id::uuid:${JSON.stringify(ids)}`);
 
         const cls2 = clause.UuidIn<ExampleData>("id", ids, "t2");
         expect(cls2.clause(1)).toBe(
@@ -824,7 +834,7 @@ describe("postgres", () => {
         expect(cls2.columns()).toStrictEqual(["id"]);
         expect(cls2.values()).toStrictEqual(ids);
         expect(cls2.logValues()).toStrictEqual(ids);
-        expect(cls2.instanceKey()).toEqual(`in:t2.id:${JSON.stringify(ids)}`);
+        expect(cls2.instanceKey()).toEqual(`in:t2.id::uuid:${JSON.stringify(ids)}`);
       });
 
       test("not in uuid", () => {
@@ -840,7 +850,7 @@ describe("postgres", () => {
         expect(cls.columns()).toStrictEqual(["id"]);
         expect(cls.values()).toStrictEqual(ids);
         expect(cls.logValues()).toStrictEqual(ids);
-        expect(cls.instanceKey()).toEqual(`not in:id:${JSON.stringify(ids)}`);
+        expect(cls.instanceKey()).toEqual(`not in:id::uuid:${JSON.stringify(ids)}`);
 
         const cls2 = clause.UuidNotIn<ExampleData>("id", ids, "t2");
         expect(cls2.clause(1)).toBe(
@@ -852,7 +862,7 @@ describe("postgres", () => {
         expect(cls2.columns()).toStrictEqual(["id"]);
         expect(cls2.values()).toStrictEqual(ids);
         expect(cls2.logValues()).toStrictEqual(ids);
-        expect(cls2.instanceKey()).toEqual(`not in:t2.id:${JSON.stringify(ids)}`);
+        expect(cls2.instanceKey()).toEqual(`not in:t2.id::uuid:${JSON.stringify(ids)}`);
       });
 
       test("not in text", () => {
@@ -868,7 +878,7 @@ describe("postgres", () => {
         expect(cls.columns()).toStrictEqual(["id"]);
         expect(cls.values()).toStrictEqual(ids);
         expect(cls.logValues()).toStrictEqual(ids);
-        expect(cls.instanceKey()).toEqual(`not in:id:${JSON.stringify(ids)}`);
+        expect(cls.instanceKey()).toEqual(`not in:id::text:${JSON.stringify(ids)}`);
 
         const cls2 = clause.DBTypeNotIn<ExampleData>("id", ids, "text", "t2");
         expect(cls2.clause(1)).toBe(
@@ -880,9 +890,76 @@ describe("postgres", () => {
         expect(cls2.columns()).toStrictEqual(["id"]);
         expect(cls2.values()).toStrictEqual(ids);
         expect(cls2.logValues()).toStrictEqual(ids);
-        expect(cls2.instanceKey()).toEqual(`not in:t2.id:${JSON.stringify(ids)}`);
+        expect(cls2.instanceKey()).toEqual(`not in:t2.id::text:${JSON.stringify(ids)}`);
       });
     });
+  });
+
+  test("full-text input cannot impersonate another clause", () => {
+    const search = clause.PlainToTsQuery("doc", "garden AND rank=1");
+    const ranked = clause.And(
+      clause.PlainToTsQuery("doc", "garden"),
+      clause.Eq("rank", 1),
+    );
+    expect(search.instanceKey()).not.toBe(ranked.instanceKey());
+  });
+
+  test("JSONPath keys preserve the JSON literal and ignore redaction", () => {
+    const predicate = (value: unknown) =>
+      clause.JSONPathValuePredicate("data", "$.value", value, "==");
+    for (const value of [1, true, null]) {
+      const typed = predicate(value);
+      const text = predicate(String(value));
+      expect(typed.values()).not.toEqual(text.values());
+      expect(typed.instanceKey()).not.toBe(text.instanceKey());
+      expect(predicate(clause.sensitiveValue(value)).instanceKey()).toBe(
+        typed.instanceKey(),
+      );
+    }
+  });
+
+  test("array keys use each binding even when the logs are identical", () => {
+    for (const build of [
+      clause.PostgresArrayContains,
+      clause.PostgresArrayNotContains,
+      clause.PostgresArrayOverlaps,
+      clause.PostgresArrayNotOverlaps,
+    ]) {
+      const a = build("ids", ["one", clause.sensitiveValue("two")]);
+      const b = build("ids", ["one", clause.sensitiveValue("ten")]);
+      expect(a.logValues()).toEqual(b.logValues());
+      expect(a.values()).toEqual(["{one, two}"]);
+      expect(a.instanceKey()).not.toBe(b.instanceKey());
+      expect(a.instanceKey()).toBe(build("ids", ["one", "two"]).instanceKey());
+      expect(a.instanceKey()).not.toBe(build("ids", ["one,two"]).instanceKey());
+    }
+  });
+
+  test("ANY is distinct from scalar equality", () => {
+    expect(clause.ArrayEq("ids", 1).instanceKey()).not.toBe(
+      clause.Eq("ids", 1).instanceKey(),
+    );
+    expect(clause.ArrayNotEq("ids", 1).instanceKey()).not.toBe(
+      clause.ArrayNotEq("ids", "1").instanceKey(),
+    );
+  });
+
+  test("null checks separate the alias from the column", () => {
+    for (const build of [clause.Eq, clause.NotEq]) {
+      expect(build("id", null, "t").instanceKey()).not.toBe(
+        build("idt", null).instanceKey(),
+      );
+    }
+  });
+
+  test("pagination keys use the typed, unwrapped cursor", () => {
+    const cursor = (value: unknown) =>
+      clause.PaginationMultipleColsSubQuery("time", ">", "events", "id", value);
+    expect(cursor(1).instanceKey()).not.toBe(cursor("1").instanceKey());
+    const wrapped = cursor(clause.sensitiveValue("1"));
+    expect(wrapped.instanceKey()).toBe(cursor("1").instanceKey());
+    expect(wrapped.values()).toEqual(["1", "1", "1"]);
+    expect(wrapped.logValues()).toEqual(["*", "*", "*"]);
   });
 
   describe("array", () => {
@@ -893,7 +970,7 @@ describe("postgres", () => {
       expect(cls.columns()).toStrictEqual(["ids"]);
       expect(cls.values()).toStrictEqual([3]);
       expect(cls.logValues()).toStrictEqual([3]);
-      expect(cls.instanceKey()).toEqual("ids=3");
+      expect(cls.instanceKey()).toEqual("any:ids=3");
     });
 
     test("ne", () => {
@@ -903,7 +980,7 @@ describe("postgres", () => {
       expect(cls.columns()).toStrictEqual(["ids"]);
       expect(cls.values()).toStrictEqual([3]);
       expect(cls.logValues()).toStrictEqual([3]);
-      expect(cls.instanceKey()).toEqual("ids!=3");
+      expect(cls.instanceKey()).toEqual("any:ids!=3");
     });
 
     test("contains val", () => {
@@ -935,7 +1012,7 @@ describe("postgres", () => {
       expect(cls.columns()).toStrictEqual(["ids"]);
       expect(cls.values()).toStrictEqual([`{foo}`]);
       expect(cls.logValues()).toStrictEqual([`{foo}`]);
-      expect(cls.instanceKey()).toEqual("ids@>foo");
+      expect(cls.instanceKey()).toEqual('ids@>"foo"');
 
       const cls2 = clause.PostgresArrayContainsValue<ExampleData>(
         "ids",
@@ -947,7 +1024,7 @@ describe("postgres", () => {
       expect(cls2.columns()).toStrictEqual(["ids"]);
       expect(cls2.values()).toStrictEqual([`{foo}`]);
       expect(cls2.logValues()).toStrictEqual([`{foo}`]);
-      expect(cls2.instanceKey()).toEqual("t2.ids@>foo");
+      expect(cls2.instanceKey()).toEqual('t2.ids@>"foo"');
     });
 
     test("contains list", () => {
@@ -957,7 +1034,7 @@ describe("postgres", () => {
       expect(cls.columns()).toStrictEqual(["ids"]);
       expect(cls.values()).toStrictEqual([`{3, 4}`]);
       expect(cls.logValues()).toStrictEqual([`{3, 4}`]);
-      expect(cls.instanceKey()).toEqual("ids@>3,4");
+      expect(cls.instanceKey()).toEqual('ids@>["array",[3,4]]');
 
       const cls2 = clause.PostgresArrayContains<ExampleData>(
         "ids",
@@ -969,7 +1046,7 @@ describe("postgres", () => {
       expect(cls2.columns()).toStrictEqual(["ids"]);
       expect(cls2.values()).toStrictEqual([`{3, 4}`]);
       expect(cls2.logValues()).toStrictEqual([`{3, 4}`]);
-      expect(cls2.instanceKey()).toEqual("t2.ids@>3,4");
+      expect(cls2.instanceKey()).toEqual('t2.ids@>["array",[3,4]]');
     });
 
     test("contains list string", () => {
@@ -982,7 +1059,7 @@ describe("postgres", () => {
       expect(cls.columns()).toStrictEqual(["ids"]);
       expect(cls.values()).toStrictEqual([`{foo, bar}`]);
       expect(cls.logValues()).toStrictEqual([`{foo, bar}`]);
-      expect(cls.instanceKey()).toEqual("ids@>foo,bar");
+      expect(cls.instanceKey()).toEqual('ids@>["array",["foo","bar"]]');
 
       const cls2 = clause.PostgresArrayContains<ExampleData>(
         "ids",
@@ -994,7 +1071,7 @@ describe("postgres", () => {
       expect(cls2.columns()).toStrictEqual(["ids"]);
       expect(cls2.values()).toStrictEqual([`{foo, bar}`]);
       expect(cls2.logValues()).toStrictEqual([`{foo, bar}`]);
-      expect(cls2.instanceKey()).toEqual("t2.ids@>foo,bar");
+      expect(cls2.instanceKey()).toEqual('t2.ids@>["array",["foo","bar"]]');
     });
 
     test("not contains val", () => {
@@ -1026,7 +1103,7 @@ describe("postgres", () => {
       expect(cls.columns()).toStrictEqual(["ids"]);
       expect(cls.values()).toStrictEqual([`{3, 4}`]);
       expect(cls.logValues()).toStrictEqual([`{3, 4}`]);
-      expect(cls.instanceKey()).toEqual("NOT:ids@>3,4");
+      expect(cls.instanceKey()).toEqual('NOT:ids@>["array",[3,4]]');
 
       const cls2 = clause.PostgresArrayNotContains<ExampleData>(
         "ids",
@@ -1038,7 +1115,7 @@ describe("postgres", () => {
       expect(cls2.columns()).toStrictEqual(["ids"]);
       expect(cls2.values()).toStrictEqual([`{3, 4}`]);
       expect(cls2.logValues()).toStrictEqual([`{3, 4}`]);
-      expect(cls2.instanceKey()).toEqual("NOT:t2.ids@>3,4");
+      expect(cls2.instanceKey()).toEqual('NOT:t2.ids@>["array",[3,4]]');
     });
 
     test("overlaps", () => {
@@ -1048,7 +1125,7 @@ describe("postgres", () => {
       expect(cls.columns()).toStrictEqual(["ids"]);
       expect(cls.values()).toStrictEqual([`{3, 4}`]);
       expect(cls.logValues()).toStrictEqual([`{3, 4}`]);
-      expect(cls.instanceKey()).toEqual("ids&&3,4");
+      expect(cls.instanceKey()).toEqual('ids&&["array",[3,4]]');
 
       const cls2 = clause.PostgresArrayOverlaps<ExampleData>(
         "ids",
@@ -1060,7 +1137,7 @@ describe("postgres", () => {
       expect(cls2.columns()).toStrictEqual(["ids"]);
       expect(cls2.values()).toStrictEqual([`{3, 4}`]);
       expect(cls2.logValues()).toStrictEqual([`{3, 4}`]);
-      expect(cls2.instanceKey()).toEqual("t2.ids&&3,4");
+      expect(cls2.instanceKey()).toEqual('t2.ids&&["array",[3,4]]');
     });
 
     test("not overlaps", () => {
@@ -1070,7 +1147,7 @@ describe("postgres", () => {
       expect(cls.columns()).toStrictEqual(["ids"]);
       expect(cls.values()).toStrictEqual([`{3, 4}`]);
       expect(cls.logValues()).toStrictEqual([`{3, 4}`]);
-      expect(cls.instanceKey()).toEqual("NOT:ids&&3,4");
+      expect(cls.instanceKey()).toEqual('NOT:ids&&["array",[3,4]]');
 
       const cls2 = clause.PostgresArrayNotOverlaps<ExampleData>(
         "ids",
@@ -1082,7 +1159,7 @@ describe("postgres", () => {
       expect(cls2.columns()).toStrictEqual(["ids"]);
       expect(cls2.values()).toStrictEqual([`{3, 4}`]);
       expect(cls2.logValues()).toStrictEqual([`{3, 4}`]);
-      expect(cls2.instanceKey()).toEqual("NOT:t2.ids&&3,4");
+      expect(cls2.instanceKey()).toEqual('NOT:t2.ids&&["array",[3,4]]');
     });
   });
 
@@ -1148,7 +1225,7 @@ describe("postgres", () => {
       expect(cls.columns()).toStrictEqual(["jsonb"]);
       expect(cls.values()).toStrictEqual(["$.* == 3"]);
       expect(cls.logValues()).toStrictEqual(["$.* == 3"]);
-      expect(cls.instanceKey()).toEqual("jsonb$.*3==");
+      expect(cls.instanceKey()).toEqual('jsonpath:jsonb:"$.* == 3"');
 
       const cls2 = clause.JSONPathValuePredicate<JSONData>(
         "jsonb",
@@ -1162,7 +1239,7 @@ describe("postgres", () => {
       expect(cls2.columns()).toStrictEqual(["jsonb"]);
       expect(cls2.values()).toStrictEqual(["$.* == 3"]);
       expect(cls2.logValues()).toStrictEqual(["$.* == 3"]);
-      expect(cls2.instanceKey()).toEqual("t2.jsonb$.*3==");
+      expect(cls2.instanceKey()).toEqual('jsonpath:t2.jsonb:"$.* == 3"');
     });
 
     test("eq string", () => {
@@ -1177,7 +1254,7 @@ describe("postgres", () => {
       expect(cls.columns()).toStrictEqual(["jsonb"]);
       expect(cls.values()).toStrictEqual(['$.* == "hello"']);
       expect(cls.logValues()).toStrictEqual(['$.* == "hello"']);
-      expect(cls.instanceKey()).toEqual("jsonb$.*hello==");
+      expect(cls.instanceKey()).toEqual('jsonpath:jsonb:"$.* == \\"hello\\""');
 
       const cls2 = clause.JSONPathValuePredicate<JSONData>(
         "jsonb",
@@ -1191,7 +1268,7 @@ describe("postgres", () => {
       expect(cls2.columns()).toStrictEqual(["jsonb"]);
       expect(cls2.values()).toStrictEqual(['$.* == "hello"']);
       expect(cls2.logValues()).toStrictEqual(['$.* == "hello"']);
-      expect(cls2.instanceKey()).toEqual("t2.jsonb$.*hello==");
+      expect(cls2.instanceKey()).toEqual('jsonpath:t2.jsonb:"$.* == \\"hello\\""');
     });
 
     test("ge", () => {
@@ -1206,7 +1283,7 @@ describe("postgres", () => {
       expect(cls.columns()).toStrictEqual(["jsonb"]);
       expect(cls.values()).toStrictEqual(["$.* > 3"]);
       expect(cls.logValues()).toStrictEqual(["$.* > 3"]);
-      expect(cls.instanceKey()).toEqual("jsonb$.*3>");
+      expect(cls.instanceKey()).toEqual('jsonpath:jsonb:"$.* > 3"');
 
       const cls2 = clause.JSONPathValuePredicate<JSONData>(
         "jsonb",
@@ -1220,7 +1297,7 @@ describe("postgres", () => {
       expect(cls2.columns()).toStrictEqual(["jsonb"]);
       expect(cls2.values()).toStrictEqual(["$.* > 3"]);
       expect(cls2.logValues()).toStrictEqual(["$.* > 3"]);
-      expect(cls2.instanceKey()).toEqual("t2.jsonb$.*3>");
+      expect(cls2.instanceKey()).toEqual('jsonpath:t2.jsonb:"$.* > 3"');
     });
 
     test("ne", () => {
@@ -1235,7 +1312,7 @@ describe("postgres", () => {
       expect(cls.columns()).toStrictEqual(["jsonb"]);
       expect(cls.values()).toStrictEqual(["$.* != 3"]);
       expect(cls.logValues()).toStrictEqual(["$.* != 3"]);
-      expect(cls.instanceKey()).toEqual("jsonb$.*3!=");
+      expect(cls.instanceKey()).toEqual('jsonpath:jsonb:"$.* != 3"');
 
       const cls2 = clause.JSONPathValuePredicate<JSONData>(
         "jsonb",
@@ -1249,7 +1326,7 @@ describe("postgres", () => {
       expect(cls2.columns()).toStrictEqual(["jsonb"]);
       expect(cls2.values()).toStrictEqual(["$.* != 3"]);
       expect(cls2.logValues()).toStrictEqual(["$.* != 3"]);
-      expect(cls2.instanceKey()).toEqual("t2.jsonb$.*3!=");
+      expect(cls2.instanceKey()).toEqual('jsonpath:t2.jsonb:"$.* != 3"');
     });
 
     test("specific path", () => {
@@ -1264,7 +1341,7 @@ describe("postgres", () => {
       expect(cls.columns()).toStrictEqual(["jsonb"]);
       expect(cls.values()).toStrictEqual(["$.col != 3"]);
       expect(cls.logValues()).toStrictEqual(["$.col != 3"]);
-      expect(cls.instanceKey()).toEqual("jsonb$.col3!=");
+      expect(cls.instanceKey()).toEqual('jsonpath:jsonb:"$.col != 3"');
 
       const cls2 = clause.JSONPathValuePredicate<JSONData>(
         "jsonb",
@@ -1278,7 +1355,7 @@ describe("postgres", () => {
       expect(cls2.columns()).toStrictEqual(["jsonb"]);
       expect(cls2.values()).toStrictEqual(["$.col != 3"]);
       expect(cls2.logValues()).toStrictEqual(["$.col != 3"]);
-      expect(cls2.instanceKey()).toEqual("t2.jsonb$.col3!=");
+      expect(cls2.instanceKey()).toEqual('jsonpath:t2.jsonb:"$.col != 3"');
     });
 
     test("specific path arr idx", () => {
@@ -1293,7 +1370,7 @@ describe("postgres", () => {
       expect(cls.columns()).toStrictEqual(["jsonb"]);
       expect(cls.values()).toStrictEqual(["$.col[*] != 3"]);
       expect(cls.logValues()).toStrictEqual(["$.col[*] != 3"]);
-      expect(cls.instanceKey()).toEqual("jsonb$.col[*]3!=");
+      expect(cls.instanceKey()).toEqual('jsonpath:jsonb:"$.col[*] != 3"');
 
       const cls2 = clause.JSONPathValuePredicate<JSONData>(
         "jsonb",
@@ -1307,7 +1384,7 @@ describe("postgres", () => {
       expect(cls2.columns()).toStrictEqual(["jsonb"]);
       expect(cls2.values()).toStrictEqual(["$.col[*] != 3"]);
       expect(cls2.logValues()).toStrictEqual(["$.col[*] != 3"]);
-      expect(cls2.instanceKey()).toEqual("t2.jsonb$.col[*]3!=");
+      expect(cls2.instanceKey()).toEqual('jsonpath:t2.jsonb:"$.col[*] != 3"');
     });
   });
 
@@ -1321,7 +1398,7 @@ describe("postgres", () => {
       expect(cls.columns()).toStrictEqual(["name_idx"]);
       expect(cls.values()).toStrictEqual(["value"]);
       expect(cls.logValues()).toStrictEqual(["value"]);
-      expect(cls.instanceKey()).toEqual("name_idx@@to_tsquery:english:value");
+      expect(cls.instanceKey()).toEqual('name_idx@@to_tsquery:english:"value"');
 
       const cls2 = clause.TsQuery<FullTextData>("name_idx", "value", "t2");
       expect(cls2.clause(1)).toBe("t2.name_idx @@ to_tsquery('english', $1)");
@@ -1332,7 +1409,7 @@ describe("postgres", () => {
       expect(cls2.values()).toStrictEqual(["value"]);
       expect(cls2.logValues()).toStrictEqual(["value"]);
       expect(cls2.instanceKey()).toEqual(
-        "t2.name_idx@@to_tsquery:english:value",
+        't2.name_idx@@to_tsquery:english:"value"',
       );
     });
 
@@ -1346,7 +1423,7 @@ describe("postgres", () => {
       expect(cls.columns()).toStrictEqual(["name_idx"]);
       expect(cls.values()).toStrictEqual(["value"]);
       expect(cls.logValues()).toStrictEqual(["value"]);
-      expect(cls.instanceKey()).toEqual("name_idx@@to_tsquery:simple:value");
+      expect(cls.instanceKey()).toEqual('name_idx@@to_tsquery:simple:"value"');
 
       const cls2 = clause.TsQuery<FullTextData>(
         "name_idx",
@@ -1364,7 +1441,7 @@ describe("postgres", () => {
       expect(cls2.values()).toStrictEqual(["value"]);
       expect(cls2.logValues()).toStrictEqual(["value"]);
       expect(cls2.instanceKey()).toEqual(
-        "t2.name_idx@@to_tsquery:simple:value",
+        't2.name_idx@@to_tsquery:simple:"value"',
       );
     });
 
@@ -1378,7 +1455,7 @@ describe("postgres", () => {
       expect(cls.values()).toStrictEqual(["value"]);
       expect(cls.logValues()).toStrictEqual(["value"]);
       expect(cls.instanceKey()).toEqual(
-        "name_idx@@plainto_tsquery:english:value",
+        'name_idx@@plainto_tsquery:english:"value"',
       );
 
       const cls2 = clause.PlainToTsQuery<FullTextData>(
@@ -1396,7 +1473,7 @@ describe("postgres", () => {
       expect(cls2.values()).toStrictEqual(["value"]);
       expect(cls2.logValues()).toStrictEqual(["value"]);
       expect(cls2.instanceKey()).toEqual(
-        "t2.name_idx@@plainto_tsquery:english:value",
+        't2.name_idx@@plainto_tsquery:english:"value"',
       );
     });
 
@@ -1413,7 +1490,7 @@ describe("postgres", () => {
       expect(cls.values()).toStrictEqual(["value"]);
       expect(cls.logValues()).toStrictEqual(["value"]);
       expect(cls.instanceKey()).toEqual(
-        "name_idx@@plainto_tsquery:simple:value",
+        'name_idx@@plainto_tsquery:simple:"value"',
       );
 
       const cls2 = clause.PlainToTsQuery<FullTextData>(
@@ -1434,7 +1511,7 @@ describe("postgres", () => {
       expect(cls2.values()).toStrictEqual(["value"]);
       expect(cls2.logValues()).toStrictEqual(["value"]);
       expect(cls2.instanceKey()).toEqual(
-        "t2.name_idx@@plainto_tsquery:simple:value",
+        't2.name_idx@@plainto_tsquery:simple:"value"',
       );
     });
 
@@ -1448,7 +1525,7 @@ describe("postgres", () => {
       expect(cls.values()).toStrictEqual(["value"]);
       expect(cls.logValues()).toStrictEqual(["value"]);
       expect(cls.instanceKey()).toEqual(
-        "name_idx@@phraseto_tsquery:english:value",
+        'name_idx@@phraseto_tsquery:english:"value"',
       );
 
       const cls2 = clause.PhraseToTsQuery<FullTextData>(
@@ -1466,7 +1543,7 @@ describe("postgres", () => {
       expect(cls2.values()).toStrictEqual(["value"]);
       expect(cls2.logValues()).toStrictEqual(["value"]);
       expect(cls2.instanceKey()).toEqual(
-        "t2.name_idx@@phraseto_tsquery:english:value",
+        't2.name_idx@@phraseto_tsquery:english:"value"',
       );
     });
 
@@ -1483,7 +1560,7 @@ describe("postgres", () => {
       expect(cls.values()).toStrictEqual(["value"]);
       expect(cls.logValues()).toStrictEqual(["value"]);
       expect(cls.instanceKey()).toEqual(
-        "name_idx@@phraseto_tsquery:simple:value",
+        'name_idx@@phraseto_tsquery:simple:"value"',
       );
 
       const cls2 = clause.PhraseToTsQuery<FullTextData>(
@@ -1504,7 +1581,7 @@ describe("postgres", () => {
       expect(cls2.values()).toStrictEqual(["value"]);
       expect(cls2.logValues()).toStrictEqual(["value"]);
       expect(cls2.instanceKey()).toEqual(
-        "t2.name_idx@@phraseto_tsquery:simple:value",
+        't2.name_idx@@phraseto_tsquery:simple:"value"',
       );
     });
 
@@ -1520,7 +1597,7 @@ describe("postgres", () => {
       expect(cls.values()).toStrictEqual(["value"]);
       expect(cls.logValues()).toStrictEqual(["value"]);
       expect(cls.instanceKey()).toEqual(
-        "name_idx@@websearch_to_tsquery:english:value",
+        'name_idx@@websearch_to_tsquery:english:"value"',
       );
 
       const cls2 = clause.WebsearchToTsQuery<FullTextData>(
@@ -1538,7 +1615,7 @@ describe("postgres", () => {
       expect(cls2.values()).toStrictEqual(["value"]);
       expect(cls2.logValues()).toStrictEqual(["value"]);
       expect(cls2.instanceKey()).toEqual(
-        "t2.name_idx@@websearch_to_tsquery:english:value",
+        't2.name_idx@@websearch_to_tsquery:english:"value"',
       );
     });
 
@@ -1557,7 +1634,7 @@ describe("postgres", () => {
       expect(cls.values()).toStrictEqual(["value"]);
       expect(cls.logValues()).toStrictEqual(["value"]);
       expect(cls.instanceKey()).toEqual(
-        "name_idx@@websearch_to_tsquery:simple:value",
+        'name_idx@@websearch_to_tsquery:simple:"value"',
       );
 
       const cls2 = clause.WebsearchToTsQuery<FullTextData>(
@@ -1578,7 +1655,7 @@ describe("postgres", () => {
       expect(cls2.values()).toStrictEqual(["value"]);
       expect(cls2.logValues()).toStrictEqual(["value"]);
       expect(cls2.instanceKey()).toEqual(
-        "t2.name_idx@@websearch_to_tsquery:simple:value",
+        't2.name_idx@@websearch_to_tsquery:simple:"value"',
       );
     });
 
@@ -1594,7 +1671,7 @@ describe("postgres", () => {
       expect(cls.values()).toStrictEqual(["value"]);
       expect(cls.logValues()).toStrictEqual(["value"]);
       expect(cls.instanceKey()).toEqual(
-        "to_tsvector(name_idx)@@to_tsquery:english:value",
+        'to_tsvector(name_idx)@@to_tsquery:english:"value"',
       );
 
       const cls2 = clause.TsVectorColTsQuery<FullTextData>(
@@ -1612,7 +1689,7 @@ describe("postgres", () => {
       expect(cls2.values()).toStrictEqual(["value"]);
       expect(cls2.logValues()).toStrictEqual(["value"]);
       expect(cls2.instanceKey()).toEqual(
-        "to_tsvector(t2.name_idx)@@to_tsquery:english:value",
+        'to_tsvector(t2.name_idx)@@to_tsquery:english:"value"',
       );
     });
 
@@ -1631,7 +1708,7 @@ describe("postgres", () => {
       expect(cls.values()).toStrictEqual(["value"]);
       expect(cls.logValues()).toStrictEqual(["value"]);
       expect(cls.instanceKey()).toEqual(
-        "to_tsvector(name_idx)@@to_tsquery:simple:value",
+        'to_tsvector(name_idx)@@to_tsquery:simple:"value"',
       );
 
       const cls2 = clause.TsVectorColTsQuery<FullTextData>(
@@ -1652,7 +1729,7 @@ describe("postgres", () => {
       expect(cls2.values()).toStrictEqual(["value"]);
       expect(cls2.logValues()).toStrictEqual(["value"]);
       expect(cls2.instanceKey()).toEqual(
-        "to_tsvector(t2.name_idx)@@to_tsquery:simple:value",
+        'to_tsvector(t2.name_idx)@@to_tsquery:simple:"value"',
       );
     });
 
@@ -1671,7 +1748,7 @@ describe("postgres", () => {
       expect(cls.values()).toStrictEqual(["value"]);
       expect(cls.logValues()).toStrictEqual(["value"]);
       expect(cls.instanceKey()).toEqual(
-        "to_tsvector(name_idx)@@plainto_tsquery:english:value",
+        'to_tsvector(name_idx)@@plainto_tsquery:english:"value"',
       );
 
       const cls2 = clause.TsVectorPlainToTsQuery<FullTextData>(
@@ -1689,7 +1766,7 @@ describe("postgres", () => {
       expect(cls2.values()).toStrictEqual(["value"]);
       expect(cls2.logValues()).toStrictEqual(["value"]);
       expect(cls2.instanceKey()).toEqual(
-        "to_tsvector(t2.name_idx)@@plainto_tsquery:english:value",
+        'to_tsvector(t2.name_idx)@@plainto_tsquery:english:"value"',
       );
     });
 
@@ -1708,7 +1785,7 @@ describe("postgres", () => {
       expect(cls.values()).toStrictEqual(["value"]);
       expect(cls.logValues()).toStrictEqual(["value"]);
       expect(cls.instanceKey()).toEqual(
-        "to_tsvector(name_idx)@@plainto_tsquery:simple:value",
+        'to_tsvector(name_idx)@@plainto_tsquery:simple:"value"',
       );
 
       const cls2 = clause.TsVectorPlainToTsQuery<FullTextData>(
@@ -1729,7 +1806,7 @@ describe("postgres", () => {
       expect(cls2.values()).toStrictEqual(["value"]);
       expect(cls2.logValues()).toStrictEqual(["value"]);
       expect(cls2.instanceKey()).toEqual(
-        "to_tsvector(t2.name_idx)@@plainto_tsquery:simple:value",
+        'to_tsvector(t2.name_idx)@@plainto_tsquery:simple:"value"',
       );
     });
 
@@ -1748,7 +1825,7 @@ describe("postgres", () => {
       expect(cls.values()).toStrictEqual(["value"]);
       expect(cls.logValues()).toStrictEqual(["value"]);
       expect(cls.instanceKey()).toEqual(
-        "to_tsvector(name_idx)@@phraseto_tsquery:english:value",
+        'to_tsvector(name_idx)@@phraseto_tsquery:english:"value"',
       );
 
       const cls2 = clause.TsVectorPhraseToTsQuery<FullTextData>(
@@ -1766,7 +1843,7 @@ describe("postgres", () => {
       expect(cls2.values()).toStrictEqual(["value"]);
       expect(cls2.logValues()).toStrictEqual(["value"]);
       expect(cls2.instanceKey()).toEqual(
-        "to_tsvector(t2.name_idx)@@phraseto_tsquery:english:value",
+        'to_tsvector(t2.name_idx)@@phraseto_tsquery:english:"value"',
       );
     });
 
@@ -1785,7 +1862,7 @@ describe("postgres", () => {
       expect(cls.values()).toStrictEqual(["value"]);
       expect(cls.logValues()).toStrictEqual(["value"]);
       expect(cls.instanceKey()).toEqual(
-        "to_tsvector(name_idx)@@phraseto_tsquery:simple:value",
+        'to_tsvector(name_idx)@@phraseto_tsquery:simple:"value"',
       );
 
       const cls2 = clause.TsVectorPhraseToTsQuery(
@@ -1806,7 +1883,7 @@ describe("postgres", () => {
       expect(cls2.values()).toStrictEqual(["value"]);
       expect(cls2.logValues()).toStrictEqual(["value"]);
       expect(cls2.instanceKey()).toEqual(
-        "to_tsvector(t2.name_idx)@@phraseto_tsquery:simple:value",
+        'to_tsvector(t2.name_idx)@@phraseto_tsquery:simple:"value"',
       );
     });
 
@@ -1825,7 +1902,7 @@ describe("postgres", () => {
       expect(cls.values()).toStrictEqual(["value"]);
       expect(cls.logValues()).toStrictEqual(["value"]);
       expect(cls.instanceKey()).toEqual(
-        "to_tsvector(name_idx)@@websearch_to_tsquery:english:value",
+        'to_tsvector(name_idx)@@websearch_to_tsquery:english:"value"',
       );
 
       const cls2 = clause.TsVectorWebsearchToTsQuery<FullTextData>(
@@ -1843,7 +1920,7 @@ describe("postgres", () => {
       expect(cls2.values()).toStrictEqual(["value"]);
       expect(cls2.logValues()).toStrictEqual(["value"]);
       expect(cls2.instanceKey()).toEqual(
-        "to_tsvector(t2.name_idx)@@websearch_to_tsquery:english:value",
+        'to_tsvector(t2.name_idx)@@websearch_to_tsquery:english:"value"',
       );
     });
 
@@ -1862,7 +1939,7 @@ describe("postgres", () => {
       expect(cls.values()).toStrictEqual(["value"]);
       expect(cls.logValues()).toStrictEqual(["value"]);
       expect(cls.instanceKey()).toEqual(
-        "to_tsvector(name_idx)@@websearch_to_tsquery:simple:value",
+        'to_tsvector(name_idx)@@websearch_to_tsquery:simple:"value"',
       );
 
       const cls2 = clause.TsVectorWebsearchToTsQuery<FullTextData>(
@@ -1883,7 +1960,7 @@ describe("postgres", () => {
       expect(cls2.values()).toStrictEqual(["value"]);
       expect(cls2.logValues()).toStrictEqual(["value"]);
       expect(cls2.instanceKey()).toEqual(
-        "to_tsvector(t2.name_idx)@@websearch_to_tsquery:simple:value",
+        'to_tsvector(t2.name_idx)@@websearch_to_tsquery:simple:"value"',
       );
     });
   });
@@ -1906,7 +1983,9 @@ describe("postgres", () => {
       expect(cls.columns()).toStrictEqual(["start_time"]);
       expect(cls.values()).toStrictEqual(["fooo", "fooo", "fooo"]);
       expect(cls.logValues()).toStrictEqual(["fooo", "fooo", "fooo"]);
-      expect(cls.instanceKey()).toEqual("start_time->-events-id-fooo");
+      expect(cls.instanceKey()).toEqual(
+        '["pagination","start_time",">","events","id","fooo"]',
+      );
 
       const cls2 = clause.PaginationMultipleColsSubQuery<EventData>(
         "start_time",
@@ -1925,7 +2004,9 @@ describe("postgres", () => {
       expect(cls2.columns()).toStrictEqual(["start_time"]);
       expect(cls2.values()).toStrictEqual(["fooo", "fooo", "fooo"]);
       expect(cls2.logValues()).toStrictEqual(["fooo", "fooo", "fooo"]);
-      expect(cls2.instanceKey()).toEqual("t2.start_time->-events-t2.id-fooo");
+      expect(cls2.instanceKey()).toEqual(
+        '["pagination","t2.start_time",">","events","t2.id","fooo"]',
+      );
     });
 
     test("> clause 3", () => {
@@ -1945,7 +2026,9 @@ describe("postgres", () => {
       expect(cls.columns()).toStrictEqual(["start_time"]);
       expect(cls.values()).toStrictEqual(["fooo", "fooo", "fooo"]);
       expect(cls.logValues()).toStrictEqual(["fooo", "fooo", "fooo"]);
-      expect(cls.instanceKey()).toEqual("start_time->-events-id-fooo");
+      expect(cls.instanceKey()).toEqual(
+        '["pagination","start_time",">","events","id","fooo"]',
+      );
 
       const cls2 = clause.PaginationMultipleColsSubQuery<EventData>(
         "start_time",
@@ -1964,7 +2047,9 @@ describe("postgres", () => {
       expect(cls2.columns()).toStrictEqual(["start_time"]);
       expect(cls2.values()).toStrictEqual(["fooo", "fooo", "fooo"]);
       expect(cls2.logValues()).toStrictEqual(["fooo", "fooo", "fooo"]);
-      expect(cls2.instanceKey()).toEqual("t2.start_time->-events-t2.id-fooo");
+      expect(cls2.instanceKey()).toEqual(
+        '["pagination","t2.start_time",">","events","t2.id","fooo"]',
+      );
     });
 
     test("<", () => {
@@ -1984,7 +2069,9 @@ describe("postgres", () => {
       expect(cls.columns()).toStrictEqual(["start_time"]);
       expect(cls.values()).toStrictEqual(["fooo", "fooo", "fooo"]);
       expect(cls.logValues()).toStrictEqual(["fooo", "fooo", "fooo"]);
-      expect(cls.instanceKey()).toEqual("start_time-<-events-id-fooo");
+      expect(cls.instanceKey()).toEqual(
+        '["pagination","start_time","<","events","id","fooo"]',
+      );
 
       const cls2 = clause.PaginationMultipleColsSubQuery<EventData>(
         "start_time",
@@ -2003,7 +2090,9 @@ describe("postgres", () => {
       expect(cls2.columns()).toStrictEqual(["start_time"]);
       expect(cls2.values()).toStrictEqual(["fooo", "fooo", "fooo"]);
       expect(cls2.logValues()).toStrictEqual(["fooo", "fooo", "fooo"]);
-      expect(cls2.instanceKey()).toEqual("t2.start_time-<-events-t2.id-fooo");
+      expect(cls2.instanceKey()).toEqual(
+        '["pagination","t2.start_time","<","events","t2.id","fooo"]',
+      );
     });
   });
 
@@ -2082,7 +2171,7 @@ describe("postgres", () => {
         "idValue",
       ]);
       expect(cls2.instanceKey()).toEqual(
-        '(t2.start_time<"timeValue" AND start_timet2 IS NOT NULL) OR (t2.start_time="timeValue" AND t2.id<"idValue" AND idt2 IS NOT NULL)',
+        '(t2.start_time<"timeValue" AND t2.start_time IS NOT NULL) OR (t2.start_time="timeValue" AND t2.id<"idValue" AND t2.id IS NOT NULL)',
       );
     });
 
@@ -2160,7 +2249,7 @@ describe("postgres", () => {
         "idValue",
       ]);
       expect(cls2.instanceKey()).toEqual(
-        '(t2.start_time<"timeValue" AND start_timet2 IS NOT NULL) OR (t2.start_time="timeValue" AND t2.id<"idValue" AND idt2 IS NOT NULL)',
+        '(t2.start_time<"timeValue" AND t2.start_time IS NOT NULL) OR (t2.start_time="timeValue" AND t2.id<"idValue" AND t2.id IS NOT NULL)',
       );
     });
 
@@ -2238,7 +2327,7 @@ describe("postgres", () => {
         "idValue",
       ]);
       expect(cls2.instanceKey()).toEqual(
-        't2.start_time>"timeValue" OR start_timet2 IS NULL OR (t2.start_time="timeValue" AND (t2.id>"idValue" OR idt2 IS NULL))',
+        't2.start_time>"timeValue" OR t2.start_time IS NULL OR (t2.start_time="timeValue" AND (t2.id>"idValue" OR t2.id IS NULL))',
       );
     });
 
@@ -2320,7 +2409,7 @@ describe("postgres", () => {
         "idValue",
       ]);
       expect(cls2.instanceKey()).toEqual(
-        't2.start_time<"timeValue" OR start_timet2 IS NULL OR (t2.start_time="timeValue" AND (t2.id<"idValue" OR idt2 IS NULL))',
+        't2.start_time<"timeValue" OR t2.start_time IS NULL OR (t2.start_time="timeValue" AND (t2.id<"idValue" OR t2.id IS NULL))',
       );
     });
 
@@ -2402,7 +2491,7 @@ describe("postgres", () => {
         "idValue",
       ]);
       expect(cls2.instanceKey()).toEqual(
-        '(t2.start_time>"timeValue" AND start_timet2 IS NOT NULL) OR (t2.start_time="timeValue" AND t2.id>"idValue" AND idt2 IS NOT NULL)',
+        '(t2.start_time>"timeValue" AND t2.start_time IS NOT NULL) OR (t2.start_time="timeValue" AND t2.id>"idValue" AND t2.id IS NOT NULL)',
       );
     });
 
@@ -3418,7 +3507,9 @@ describe("sqlite", () => {
       expect(cls.columns()).toStrictEqual(["start_time"]);
       expect(cls.values()).toStrictEqual(["fooo", "fooo", "fooo"]);
       expect(cls.logValues()).toStrictEqual(["fooo", "fooo", "fooo"]);
-      expect(cls.instanceKey()).toEqual("start_time->-events-id-fooo");
+      expect(cls.instanceKey()).toEqual(
+        '["pagination","start_time",">","events","id","fooo"]',
+      );
     });
 
     test("> clause 3", () => {
@@ -3438,7 +3529,9 @@ describe("sqlite", () => {
       expect(cls.columns()).toStrictEqual(["start_time"]);
       expect(cls.values()).toStrictEqual(["fooo", "fooo", "fooo"]);
       expect(cls.logValues()).toStrictEqual(["fooo", "fooo", "fooo"]);
-      expect(cls.instanceKey()).toEqual("start_time->-events-id-fooo");
+      expect(cls.instanceKey()).toEqual(
+        '["pagination","start_time",">","events","id","fooo"]',
+      );
     });
 
     test("<", () => {
@@ -3458,7 +3551,9 @@ describe("sqlite", () => {
       expect(cls.columns()).toStrictEqual(["start_time"]);
       expect(cls.values()).toStrictEqual(["fooo", "fooo", "fooo"]);
       expect(cls.logValues()).toStrictEqual(["fooo", "fooo", "fooo"]);
-      expect(cls.instanceKey()).toEqual("start_time-<-events-id-fooo");
+      expect(cls.instanceKey()).toEqual(
+        '["pagination","start_time","<","events","id","fooo"]',
+      );
     });
   });
 
