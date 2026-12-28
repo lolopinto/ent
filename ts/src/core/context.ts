@@ -81,16 +81,41 @@ export function getContextCacheKey(options: QueryOptions): string {
 }
 
 export class ContextCache {
-  loaders: Map<string, Loader<any, any>> = new Map();
-  // we should eventually combine the two but better for typing to be separate for now
-  loaderWithLoadMany: Map<string, LoaderWithLoadMany<any, any>> = new Map();
+  // A mutation may only ever clear this cache. Keep the public collections
+  // writable, but use their backing fields during invalidation to avoid creating them.
+  private loaderMap?: Map<string, Loader<any, any>>;
+  private loadManyMap?: Map<string, LoaderWithLoadMany<any, any>>;
+  private discarded?: Loader<any, any>[];
 
-  // keep track of discarded loaders in case someone ends up holding onto a reference
-  // so that we can call clearAll() on them
-  discardedLoaders: Loader<any, any>[] = [];
+  get loaders() {
+    this.loaderMap ??= new Map();
+    return this.loaderMap;
+  }
+
+  set loaders(value) {
+    this.loaderMap = value;
+  }
+
+  get loaderWithLoadMany() {
+    this.loadManyMap ??= new Map();
+    return this.loadManyMap;
+  }
+
+  set loaderWithLoadMany(value) {
+    this.loadManyMap = value;
+  }
+
+  get discardedLoaders() {
+    this.discarded ??= [];
+    return this.discarded;
+  }
+
+  set discardedLoaders(value) {
+    this.discarded = value;
+  }
 
   getLoader<K, V>(name: string, create: () => Loader<K, V>): Loader<K, V> {
-    let l = this.loaders.get(name);
+    let l = this.loaderMap?.get(name);
     if (l) {
       return l;
     }
@@ -107,7 +132,7 @@ export class ContextCache {
     name: string,
     create: () => LoaderWithLoadMany<K, V>,
   ): LoaderWithLoadMany<K, V> {
-    let l = this.loaderWithLoadMany.get(name);
+    let l = this.loadManyMap?.get(name);
     if (l) {
       return l;
     }
@@ -120,15 +145,11 @@ export class ContextCache {
     return l;
   }
 
-  // we have a per-table map to make it easier to purge and have less things to compare with
-  private itemMap: Map<string, Map<string, Data>> = new Map();
-  private listMap: Map<string, Map<string, Data[]>> = new Map();
-
-  // tableName is ignored bcos already indexed on that
-  // maybe we just want to store sql queries???
+  private itemMap?: Map<string, Map<string, Data>>;
+  private listMap?: Map<string, Map<string, Data[]>>;
 
   getCachedRows(options: QueryOptions): Data[] | null {
-    let m = this.listMap.get(options.tableName);
+    const m = this.listMap?.get(options.tableName);
     if (!m) {
       return null;
     }
@@ -151,7 +172,7 @@ export class ContextCache {
   }
 
   getCachedRow(options: QueryOptions): Data | null {
-    let m = this.itemMap.get(options.tableName);
+    const m = this.itemMap?.get(options.tableName);
     if (!m) {
       return null;
     }
@@ -176,40 +197,53 @@ export class ContextCache {
   primeCache(options: QueryOptions, rows: Data[]): void;
   primeCache(options: QueryOptions, rows: Data): void;
   primeCache(options: QueryOptions, rows: Data[] | Data): void {
+    const key = getContextCacheKey(options);
     if (Array.isArray(rows)) {
-      let m = this.listMap.get(options.tableName) || new Map();
-      m.set(getContextCacheKey(options), rows);
+      this.listMap ??= new Map();
+      const m = this.listMap.get(options.tableName) ?? new Map();
+      m.set(key, rows);
       this.listMap.set(options.tableName, m);
     } else {
-      let m = this.itemMap.get(options.tableName) || new Map();
-      m.set(getContextCacheKey(options), rows);
+      this.itemMap ??= new Map();
+      const m = this.itemMap.get(options.tableName) ?? new Map();
+      m.set(key, rows);
       this.itemMap.set(options.tableName, m);
     }
   }
 
-  clearCache(): void {
-    this.discardedLoaders.forEach((l) => l.clearAll());
-
-    for (const [_key, loader] of this.loaders) {
-      loader.clearAll();
-      this.discardedLoaders.push(loader);
-    }
-    for (const [_key, loader] of this.loaderWithLoadMany) {
-      loader.clearAll();
-      this.discardedLoaders.push(loader);
-    }
-    this.loaders.clear();
-    this.loaderWithLoadMany.clear();
-    this.itemMap.clear();
-    this.listMap.clear();
-
-    if (maxDiscardedLoaders === 0) {
-      this.discardedLoaders = [];
+  private clearLoaders(
+    loaders: Map<string, Loader<any, any>> | undefined,
+    retain: boolean,
+  ): void {
+    if (!loaders?.size) {
       return;
     }
-    if (this.discardedLoaders.length > maxDiscardedLoaders) {
-      this.discardedLoaders = this.discardedLoaders.slice(-maxDiscardedLoaders);
+    for (const loader of loaders.values()) {
+      loader.clearAll();
+      if (retain) {
+        this.discardedLoaders.push(loader);
+      }
     }
+    loaders.clear();
+  }
+
+  private clear(limit: number): void {
+    // Callers may still hold loaders discarded by an earlier mutation.
+    this.discarded?.forEach((loader) => loader.clearAll());
+    this.clearLoaders(this.loaderMap, limit > 0);
+    this.clearLoaders(this.loadManyMap, limit > 0);
+    this.itemMap?.clear();
+    this.listMap?.clear();
+
+    if (this.discarded && limit === 0) {
+      this.discarded = undefined;
+    } else if (this.discarded && this.discarded.length > limit) {
+      this.discarded = this.discarded.slice(-limit);
+    }
+  }
+
+  clearCache(): void {
+    this.clear(maxDiscardedLoaders);
   }
 
   /**
@@ -217,7 +251,6 @@ export class ContextCache {
    * this is used in long-running things like tests or websocket connections where the same Context or ContextCache is being used repeatedly
    */
   reset(): void {
-    this.clearCache();
-    this.discardedLoaders = [];
+    this.clear(0);
   }
 }
