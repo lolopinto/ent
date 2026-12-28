@@ -8,6 +8,7 @@ import {
   SelectBaseDataOptions,
 } from "../base";
 import { loadRow, loadRows } from "../ent";
+import DB, { Dialect } from "../db";
 import * as clause from "../clause";
 import {
   createLoaderCacheMap,
@@ -89,10 +90,15 @@ export function createCountDataLoader<K extends any>(
         cls = clause.And(cls, options.clause);
       }
 
-      const counts = new Map(keys.map((key) => [key, 0]));
+      const fields = ["count(1) as count", options.groupCol];
+      // A group column need not be the primary key. Identical-looking strings
+      // can be distinct in a text column and equal in a UUID column.
+      if (DB.getDialect() === Dialect.Postgres) {
+        fields.push(`pg_typeof(${options.groupCol})::text as __ent_group_type`);
+      }
       const rowOptions: LoadRowOptions = {
         ...options,
-        fields: ["count(1) as count", options.groupCol],
+        fields,
         groupby: options.groupCol,
         clause: cls,
         context,
@@ -100,8 +106,13 @@ export function createCountDataLoader<K extends any>(
 
       const rows = await loadRows(rowOptions);
 
+      const uuid = rows[0]?.__ent_group_type === "uuid";
+      const groupKey = (key: K) =>
+        uuid ? String(key).replace(/[{}-]/g, "").toLowerCase() : key;
+      const groups = keys.map(groupKey);
+      const counts = new Map(groups.map((key) => [key, 0]));
       for (const row of rows) {
-        const id = row[options.groupCol];
+        const id = groupKey(row[options.groupCol]);
         if (!counts.has(id)) {
           throw new Error(
             `malformed query. got ${id} back but didn't query for it`,
@@ -109,7 +120,7 @@ export function createCountDataLoader<K extends any>(
         }
         counts.set(id, parseInt(row.count, 10));
       }
-      return keys.map((key) => counts.get(key)!);
+      return groups.map((key) => counts.get(key)!);
     },
     loaderOptions,
     {

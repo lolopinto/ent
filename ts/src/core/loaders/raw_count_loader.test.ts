@@ -6,6 +6,7 @@ import { TestContext } from "../../testutils/context/test_context";
 import { setLogLevels } from "../logger";
 import { MockLogs } from "../../testutils/mock_log";
 import { ID } from "../base";
+import DB, { Dialect } from "../db";
 import { buildQuery } from "../query_impl";
 import * as clause from "../clause";
 import { setupSqlite, TempDB } from "../../testutils/db/temp_db";
@@ -51,6 +52,34 @@ describe("postgres", () => {
   afterAll(async () => {
     ml.restore();
     await tdb.afterAll();
+  });
+  test("matches PostgreSQL UUID spellings while keeping text groups case-sensitive", async () => {
+    const id = "a03135b7-9f8d-4b3f-81f1-b968d90f1940";
+    const upper = id.toUpperCase();
+    const pool = DB.getInstance().getPool();
+    await pool.query("CREATE TABLE count_groups (owner_id uuid, label text)");
+    await pool.query(
+      "INSERT INTO count_groups VALUES ($1, $2), ($1, $3), ($1, $3)",
+      [id, id, upper],
+    );
+    const counts = (groupCol: string, keys: string[]) => {
+      const loader = new RawCountLoaderFactory({
+        tableName: "count_groups",
+        groupCol,
+      }).createLoader(new TestContext());
+      return Promise.all(keys.map((key) => loader.load(key)));
+    };
+    ml.clear();
+    expect(await counts("owner_id", [upper, uuidv4()])).toEqual([3, 0]);
+    expect(await counts("owner_id", [id, upper, id.replace(/-/g, "")])).toEqual(
+      [3, 3, 3],
+    );
+    expect(await counts("label", [id, upper, id.replace(/-/g, "")])).toEqual([
+      1, 2, 0,
+    ]);
+    expect(
+      ml.logs.filter((l) => l.query?.includes("FROM count_groups")),
+    ).toHaveLength(3);
   });
   commonTests();
 });
@@ -428,7 +457,13 @@ function verifyGroupedQuery(ids: ID[]) {
   // loader, we combine the query...
   const expQuery = buildQuery({
     tableName: "fake_contacts",
-    fields: ["count(1) as count", "user_id"],
+    fields: [
+      "count(1) as count",
+      "user_id",
+      ...(DB.getDialect() === Dialect.Postgres
+        ? ["pg_typeof(user_id)::text as __ent_group_type"]
+        : []),
+    ],
     clause: clause.UuidIn("user_id", ids),
     groupby: "user_id",
   });

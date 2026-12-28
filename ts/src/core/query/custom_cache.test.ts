@@ -1,13 +1,26 @@
 import { TestContext } from "../../testutils/context/test_context";
 import { setupSqlite } from "../../testutils/db/temp_db";
-import { FakeContact, FakeUser } from "../../testutils/fake_data";
+import {
+  FakeContact,
+  FakeContactSchema,
+  FakeUser,
+} from "../../testutils/fake_data";
 import {
   createAllContacts,
   createEdges,
   tempDBTables,
 } from "../../testutils/fake_data/test_helpers";
+import { SimpleAction } from "../../testutils/builder";
+import { WriteOperation } from "../base";
 import DB from "../db";
-import { Eq } from "../clause";
+import {
+  loadCustomData,
+  loadCustomEnts,
+  loadEntViaKey,
+  loadEntXViaKey,
+} from "../ent";
+import { CustomClauseQuery } from "./custom_clause_query";
+import { Eq, TextIn } from "../clause";
 import { QueryLoaderFactory, RawCountLoaderFactory } from "../loaders";
 import { CustomEdgeQueryBase } from "./custom_query";
 
@@ -21,6 +34,25 @@ class Contacts extends CustomEdgeQueryBase<FakeUser, FakeContact> {
     return null;
   }
 }
+
+test("a comma in one filter value cannot match two separate IDs", async () => {
+  const ctx = new TestContext();
+  const [user, [a, b]] = await createAllContacts({ ctx, slice: 2 });
+  const read = async (ids: string[], name = "contacts") => {
+    const query = new Contacts(user.viewer, {
+      src: user,
+      name,
+      groupCol: "user_id",
+      loadEntOptions: FakeContact.loaderOptions(),
+      clause: TextIn("id", ids),
+    });
+    return [await query.queryRawCount(), (await query.queryEdges()).length];
+  };
+  const ids = [String(a.id), String(b.id)];
+  expect(await read([ids.join(",")])).toEqual([0, 0]);
+  expect(await read(ids)).toEqual([2, 2]);
+  expect(await read(ids, "alsoContacts")).toEqual([2, 2]);
+});
 
 test("grouped loaders and reused query names isolate different base filters", async () => {
   const ctx = new TestContext();
@@ -78,5 +110,79 @@ test("custom counts batch different sources and reuse zero counts", async () => 
   } finally {
     grouped.mockRestore();
     single.mockRestore();
+  }
+});
+
+test.each([
+  "page",
+  "group",
+  "clause",
+  "data",
+  "ents",
+  "unique",
+  "uniqueX",
+])("an overlapping delete prevents late %s reads from priming fresh loaders", async (source) => {
+  const ctx = new TestContext();
+  const [user, contacts] = await createAllContacts({ ctx, slice: 2 });
+  const viewer = user.viewer;
+  const opts = { ...FakeContact.loaderOptions(), prime: true };
+  const query = () =>
+    new Contacts(viewer, {
+      src: user,
+      name: "contacts",
+      groupCol: "user_id",
+      loadEntOptions: opts,
+    });
+  const first = query().first(1);
+  const page = await first.queryPageInfo();
+  const [firstID] = await first.queryIDs();
+  const contact = contacts.find((c) => c.id !== firstID)!;
+  const filter = { clause: Eq("id", contact.id) };
+  const read = () => {
+    switch (source) {
+      case "page":
+        return query().first(1, page.endCursor).queryEnts();
+      case "group":
+        return query().queryEnts();
+      case "clause":
+        return new CustomClauseQuery(viewer, {
+          ...filter,
+          name: "contact",
+          loadEntOptions: opts,
+        }).queryEnts();
+      case "data":
+        return loadCustomData(opts, filter, ctx);
+      case "unique":
+      case "uniqueX": {
+        const load = source === "unique" ? loadEntViaKey : loadEntXViaKey;
+        return load(viewer, contact.id, opts).then((ent) => (ent ? [ent] : []));
+      }
+      default:
+        return loadCustomEnts(viewer, opts, filter);
+    }
+  };
+  ctx.cache.reset();
+  const pool = DB.getInstance().getPool();
+  const queryAll = pool.queryAll.bind(pool);
+  // Invalidate after SQLite has read the row, before Ent sees the result.
+  const delayed = jest
+    .spyOn(pool, "queryAll")
+    .mockImplementationOnce(async (...args) => {
+      const result = await queryAll(...args);
+      await new SimpleAction(
+        viewer,
+        FakeContactSchema,
+        new Map(),
+        WriteOperation.Delete,
+        contact,
+      ).save();
+      return result;
+    });
+  try {
+    expect((await read()).map((r) => r.id)).toContain(contact.id);
+    expect(await FakeContact.loadRawData(contact.id, ctx)).toBeNull();
+    expect(await FakeContact.load(viewer, contact.id)).toBeNull();
+  } finally {
+    delayed.mockRestore();
   }
 });

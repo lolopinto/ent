@@ -11,6 +11,7 @@ import {
   WriteOperation,
 } from "../base";
 import { buildQuery } from "../query_impl";
+import DB, { Dialect } from "../db";
 import {
   clearGlobalSchema,
   setGlobalSchema,
@@ -599,7 +600,13 @@ function verifyGroupedQuery(ids: ID[], disableTransformations?: boolean) {
   // loader, we combine the query...
   const expQuery = buildQuery({
     tableName: "user_to_contacts_table",
-    fields: ["count(1) as count", "id1"],
+    fields: [
+      "count(1) as count",
+      "id1",
+      ...(DB.getDialect() === Dialect.Postgres
+        ? ["pg_typeof(id1)::text as __ent_group_type"]
+        : []),
+    ],
     clause: clause.AndOptional(
       clause.UuidIn("id1", ids),
       clause.Eq("edge_type", EdgeType.UserToContacts),

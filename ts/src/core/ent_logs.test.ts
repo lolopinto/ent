@@ -454,7 +454,7 @@ function commonTests() {
 
       expect(ml.logs.length).toEqual(2);
       expect(ml.logs[1]).toStrictEqual({
-        "cache-hit": cacheDiagnosticKey("fields:col1,col2,clause:in:id:1"),
+        "cache-hit": cacheDiagnosticKey("fields:col1,col2,clause:in:id:[1]"),
         tableName: options.tableName,
       });
     });

@@ -134,6 +134,7 @@ export abstract class CustomEdgeQueryBase<
   implements EdgeQuery<TSource, TDest, Data>
 {
   private id: ID;
+  private rowsVersion?: number;
   private opts: LoadEntOptions<TDest>;
   constructor(
     public viewer: TViewer,
@@ -273,6 +274,7 @@ export abstract class CustomEdgeQueryBase<
       this.edges.set(this.id, []);
       return;
     }
+    this.rowsVersion = this.viewer.context?.cache?.queryCacheVersion;
     const rows = await loader.load(this.id);
 
     this.edges.set(this.id, rows);
@@ -283,6 +285,11 @@ export abstract class CustomEdgeQueryBase<
   }
 
   protected async loadEntsFromEdges(id: ID, rows: Data[]): Promise<TDest[]> {
-    return applyPrivacyPolicyForRows(this.viewer, rows, this.opts);
+    return applyPrivacyPolicyForRows(
+      this.viewer,
+      rows,
+      this.opts,
+      this.rowsVersion,
+    );
   }
 }

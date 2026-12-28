@@ -315,31 +315,27 @@ async function applyPrivacyPolicyForRowAndStoreInEntLoader<
   viewer: TViewer,
   row: Data,
   options: LoadEntOptions<TEnt, TViewer>,
-  // can pass in loader when calling this for multi-id cases...
+  version: number | undefined,
   loader?: EntLoader<TViewer, TEnt>,
 ) {
-  if (!loader) {
-    loader = getEntLoader(viewer, options);
-  }
-  // TODO every row.id needs to be audited...
-  // https://github.com/lolopinto/ent/issues/1064
+  // An old result can finish for its caller, but must neither consult nor
+  // populate a loader created after the read was invalidated.
+  const current =
+    version === viewer.context?.cache?.queryCacheVersion
+      ? (loader ?? getEntLoader(viewer, options))
+      : undefined;
   const id = row.id;
-
-  // we should check the ent loader cache to see if this is already there
-  // TODO hmm... we eventually need a custom data-loader for this too so that it's all done correctly if there's a complicated fetch deep down in graphql
-  const result = loader.getMap().get(id);
-  if (result !== undefined) {
-    return result;
+  const existing = current?.getMap().get(id);
+  if (existing !== undefined) {
+    return existing;
   }
 
   const r = await applyPrivacyPolicyForRowImpl(viewer, options, row);
-  if (rowIsError(r)) {
-    loader.prime(id, new ErrorWrapper(r));
-    return new ErrorWrapper(r);
-  } else {
-    loader.prime(id, r);
-    return r;
+  const result = rowIsError(r) ? new ErrorWrapper(r) : r;
+  if (version === viewer.context?.cache?.queryCacheVersion) {
+    current?.prime(id, result);
   }
+  return result;
 }
 
 // this is the same implementation-wise (right now) as loadEnt. it's just clearer that it's not loaded via ID.
@@ -353,6 +349,7 @@ export async function loadEntViaKey<
   options: LoadEntOptions<TEnt, TViewer>,
   field?: Field,
 ): Promise<TEnt | null> {
+  const version = viewer.context?.cache?.queryCacheVersion;
   const row = await options.loaderFactory
     .createLoader(viewer.context)
     .loadUnique(key, field);
@@ -364,6 +361,7 @@ export async function loadEntViaKey<
     viewer,
     row,
     options,
+    version,
   );
   return r instanceof ErrorWrapper ? null : r;
 }
@@ -399,6 +397,7 @@ export async function loadEntXViaKey<
   options: LoadEntOptions<TEnt, TViewer>,
   field?: Field,
 ): Promise<TEnt> {
+  const version = viewer.context?.cache?.queryCacheVersion;
   const row = await options.loaderFactory
     .createLoader(viewer.context)
     .loadUnique(key, field);
@@ -409,6 +408,7 @@ export async function loadEntXViaKey<
     viewer,
     row,
     options,
+    version,
   );
   if (r instanceof ErrorWrapper) {
     throw r.error;
@@ -536,13 +536,14 @@ export async function loadCustomEnts<
   options: LoadCustomEntOptions<TEnt, TViewer, TResultData>,
   query: CustomQuery<TQueryData, TKey>,
 ) {
+  const version = viewer.context?.cache?.queryCacheVersion;
   const rows = await loadCustomData<TQueryData, TResultData, TKey>(
     options,
     query,
     viewer.context,
   );
 
-  return applyPrivacyPolicyForRows(viewer, rows, options);
+  return applyPrivacyPolicyForRows(viewer, rows, options, version);
 }
 
 export interface parameterizedQueryOptions {
@@ -616,6 +617,7 @@ export async function loadCustomData<
   query: CustomQuery<TQueryData, K>,
   context: Context | undefined,
 ): Promise<TResultData[]> {
+  const version = context?.cache?.queryCacheVersion;
   const rows = await loadCustomDataImpl<TQueryData, TResultData, K>(
     options,
     query,
@@ -623,7 +625,7 @@ export async function loadCustomData<
   );
 
   // prime the data so that subsequent fetches of the row with this id are a cache hit.
-  if (options.prime) {
+  if (options.prime && version === context?.cache?.queryCacheVersion) {
     const loader = options.loaderFactory.createLoader(context);
     if (isPrimableLoader(loader) && loader.primeAll !== undefined) {
       for (const row of rows) {
@@ -1743,14 +1745,22 @@ async function applyPrivacyPolicyForRowsDeprecated<
 export async function applyPrivacyPolicyForRows<
   TEnt extends Ent<TViewer>,
   TViewer extends Viewer,
->(viewer: TViewer, rows: Data[], options: LoadEntOptions<TEnt, TViewer>) {
+>(
+  viewer: TViewer,
+  rows: Data[],
+  options: LoadEntOptions<TEnt, TViewer>,
+  version = viewer.context?.cache?.queryCacheVersion,
+) {
   const result: TEnt[] = new Array(rows.length);
 
   if (!rows.length) {
     return [];
   }
 
-  const entLoader = getEntLoader(viewer, options);
+  const entLoader =
+    version === viewer.context?.cache?.queryCacheVersion
+      ? getEntLoader(viewer, options)
+      : undefined;
 
   await Promise.all(
     rows.map(async (row, idx) => {
@@ -1758,6 +1768,7 @@ export async function applyPrivacyPolicyForRows<
         viewer,
         row,
         options,
+        version,
         entLoader,
       );
       if (r instanceof ErrorWrapper) {
