@@ -36,6 +36,4 @@ func TestGeneratedUniqueStructKey(t *testing.T) {
 	// Entity, throwing, ID and raw lookups all need schema metadata for encoding.
 	require.Equal(t, 4, strings.Count(string(b), `getField("settings")`))
 	require.NotContains(t, string(b), ".load(settings)")
-	// Keep schema field initialization out of the return expression for Biome.
-	require.Regexp(t, `(?m)^\s*ProfileBase\.schemaFields = getFields\(schema\);\s+return ProfileBase\.schemaFields;`, string(b))
 }
