@@ -51,7 +51,7 @@ export function startMultipart(
 ) {
   if (preflight !== "true") {
     throw new UploadError(
-      "Multipart requests require Apollo-Require-Preflight: true",
+      "Multipart requests require GraphQL-Require-Preflight: true",
       403,
     );
   }

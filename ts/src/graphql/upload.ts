@@ -56,7 +56,7 @@ export function graphqlUploadExpress(
         () => req,
         type,
         req.headers["content-length"],
-        req.headers["apollo-require-preflight"] as string | undefined,
+        req.headers["graphql-require-preflight"] as string | undefined,
         limits,
         options.schema,
       );

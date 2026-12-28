@@ -60,10 +60,14 @@ Express middleware and `Bun.serve` need no additional handling.
 
 ## Send a file
 
-Include `Apollo-Require-Preflight: true` on every multipart request. This forces
-a browser to preflight cross-origin uploads. Allow this header only for trusted
-origins in the server's CORS configuration. Authenticate the request and check
-the caller's permissions in the resolver.
+Ent requires `GraphQL-Require-Preflight: true` on every multipart request,
+including same-origin uploads. The [GraphQL over HTTP draft](https://http-spec.graphql.org/draft/#sec-Exercise-caution)
+uses this custom header as an example of how to prevent cross-site request
+forgery (CSRF).
+
+For cross-origin uploads, the header makes the browser check the server's CORS
+policy before sending the file. Allow this header only for trusted origins.
+Authenticate the request and check the caller's permissions in the resolver.
 
 ```ts
 const form = new FormData();
@@ -76,7 +80,7 @@ form.append("0", file);
 
 await fetch("/graphql", {
   method: "POST",
-  headers: { "Apollo-Require-Preflight": "true" },
+  headers: { "GraphQL-Require-Preflight": "true" },
   body: form,
 });
 ```

@@ -92,7 +92,7 @@ export function createGraphQLFetchHandler({
           () => multipartInput(request, contentType),
           contentType,
           request.headers.get("content-length") ?? undefined,
-          request.headers.get("apollo-require-preflight") ?? undefined,
+          request.headers.get("graphql-require-preflight") ?? undefined,
           limits,
           schema,
         );

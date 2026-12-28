@@ -48,7 +48,7 @@ export function createApp(env: NodeJS.ProcessEnv = process.env) {
         "Content-Length",
         "Authorization",
         ...(uploadOrigin && req.headers.origin === uploadOrigin
-          ? ["Apollo-Require-Preflight"]
+          ? ["GraphQL-Require-Preflight"]
           : []),
         "Accept",
         "Accept-Encoding",

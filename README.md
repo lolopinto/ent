@@ -79,7 +79,7 @@ integrate with a different GraphQL transport.
 
 To enable [streaming file uploads](docs/docs/custom-graphql/file-uploads.md),
 pass `uploads: {}` alongside `schema`. Multipart clients must send
-`Apollo-Require-Preflight: true`. JSON requests need no changes.
+`GraphQL-Require-Preflight: true`. JSON requests need no changes.
 
 The generated Express server remains available for Node request middleware
 and Passport sessions. A Fetch endpoint does not invoke

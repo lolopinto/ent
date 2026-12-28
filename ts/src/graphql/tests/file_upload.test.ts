@@ -174,8 +174,8 @@ test("file upload. with buffer", async () => {
 });
 
 test.each([
-  ["Apollo-Require-Preflight", "false"],
-  ["apollo-require-preflight", ""],
+  ["GraphQL-Require-Preflight", "false"],
+  ["graphql-require-preflight", ""],
 ])("file upload preserves an explicit %s header", async (name, value) => {
   await expectMutation(
     {
@@ -186,7 +186,7 @@ test.each([
       headers: { [name]: value },
       customHandlers: [graphqlUploadExpress({ schema })],
       expectedStatus: 403,
-      expectedError: /Apollo-Require-Preflight/,
+      expectedError: /GraphQL-Require-Preflight/,
     },
     [".", true],
   );

@@ -65,7 +65,7 @@ For cross-origin uploads, set `RSVP_WEB_ORIGIN` on the backend to the exact
 origin of your web app, including the scheme and port, without a trailing
 slash. Development defaults to `http://localhost:3000`. In production only
 same-origin uploads work until you configure this value. The Relay client
-sends `Apollo-Require-Preflight: true` on multipart requests.
+sends `GraphQL-Require-Preflight: true` on multipart requests.
 
 ### Guest invitations
 

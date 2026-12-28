@@ -25,7 +25,7 @@ import { GraphQLUpload, graphqlUploadExpress, type FileUpload } from "./upload";
 const boundary = "----formdata-undici-012345678901";
 const headers = {
   "Content-Type": "multipart/form-data; boundary=" + boundary,
-  "Apollo-Require-Preflight": "true",
+  "GraphQL-Require-Preflight": "true",
 };
 const operation = {
   query: "mutation Save($file: Upload!) { save(file: $file) }",
@@ -119,7 +119,7 @@ test("multipart is opt-in and requires a preflight header", async () => {
     (await createGraphQLFetchHandler({ schema })(post(valid))).status,
   ).toBe(415);
   const request = post(valid);
-  request.headers.delete("Apollo-Require-Preflight");
+  request.headers.delete("GraphQL-Require-Preflight");
   expect((await handle(request)).status).toBe(403);
   const form = new FormData();
   form.append("operations", JSON.stringify(operation));
@@ -128,7 +128,7 @@ test("multipart is opt-in and requires a preflight header", async () => {
   const res = await handle(
     new Request("http://localhost/graphql", {
       method: "POST",
-      headers: { "Apollo-Require-Preflight": "true" },
+      headers: { "GraphQL-Require-Preflight": "true" },
       body: form,
     }),
   );
@@ -166,7 +166,7 @@ test("early native FormData rejections leave the caller alive", () => {
       form.append("0", new Blob(["data"]), "file.csv");
       const request = new Request("http://localhost/graphql", {
         method: "POST", body: form,
-        headers: preflight ? { "Apollo-Require-Preflight": "true" } : {},
+        headers: preflight ? { "GraphQL-Require-Preflight": "true" } : {},
       });
       if (quoted) {
         const type = request.headers.get("content-type");
@@ -631,7 +631,7 @@ test("Express preserves operation extensions while replacing file placeholders",
     const client = supertest(server);
     const response = await client
       .post("/graphql")
-      .set("Apollo-Require-Preflight", "true")
+      .set("GraphQL-Require-Preflight", "true")
       .field("operations", JSON.stringify({ ...operation, extensions }))
       .field("map", JSON.stringify(map))
       .attach("0", Buffer.from("hello"), "example.csv")

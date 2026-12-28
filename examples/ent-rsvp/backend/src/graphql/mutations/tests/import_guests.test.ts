@@ -24,10 +24,10 @@ test("only the configured web origin can preflight uploads", async () => {
         .options("/graphql")
         .set("Origin", origin)
         .set("Access-Control-Request-Method", "POST")
-        .set("Access-Control-Request-Headers", "Apollo-Require-Preflight")
+        .set("Access-Control-Request-Headers", "GraphQL-Require-Preflight")
         .expect(204);
       const headers = response.headers["access-control-allow-headers"].split(",");
-      expect(headers.includes("Apollo-Require-Preflight")).toBe(origin === allowed);
+      expect(headers.includes("GraphQL-Require-Preflight")).toBe(origin === allowed);
     }
   } finally {
     await new Promise<void>((resolve, reject) => {
@@ -77,7 +77,7 @@ test("bulk upload. required columns not provided", async () => {
       },
       disableInputWrapping: true,
       expectedError: /required columns emailAddress not provided/,
-      headers: { "Apollo-Require-Preflight": "true" },
+      headers: { "GraphQL-Require-Preflight": "true" },
       customHandlers: [graphqlUploadExpress({ schema })],
     },
     ["id", encodeGQLID(event)],
@@ -143,7 +143,7 @@ async function doTest(headers: guest[], gs: guestGroup[]) {
         file: Buffer.from(csv),
       },
       disableInputWrapping: true,
-      headers: { "Apollo-Require-Preflight": "true" },
+      headers: { "GraphQL-Require-Preflight": "true" },
       customHandlers: [graphqlUploadExpress({ schema })],
     },
     ["id", encodeGQLID(event)],
