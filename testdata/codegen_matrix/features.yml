@@ -41,6 +41,7 @@ fixtures:
       - schema.global_schema
       - runtime.bun
       - postgres_driver.bun
+      - node.schema_field_cache
       - node.table_name
       - node.field_overrides
       - node.assoc_edges
@@ -331,6 +332,9 @@ features:
     mode: explicit
     rationale: Legacy Prettier formatting changes generated output and must stay covered for projects that opt into codegen.prettier.
 
+  - id: node.schema_field_cache
+    mode: representative
+    rationale: Generated entities cache schema fields without triggering Biome's noAssignInExpressions rule.
   - id: node.table_name
     owns: [input.Node.TableName]
     mode: representative

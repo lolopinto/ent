@@ -30,6 +30,8 @@ contains:
   - path: src/graphql/generated/resolvers/enums_type.ts
     text: "POLO1POINT5GOAL:"
 not_contains:
+  - path: src/ent/generated/payment_base.ts
+    text: "return (PaymentBase.schemaFields ="
   - path: .ent/custom_schema.json
     text: '"GraphQLByte"'
   - path: .ent/custom_schema.json
