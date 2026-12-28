@@ -1176,7 +1176,7 @@ function commonTests() {
               qOption,
               {
                 "cache-hit": cacheDiagnosticKey(
-                  "fields:bar,baz,foo,clause:bar=1 AND baz=baz",
+                  'fields:bar,baz,foo,clause:bar=1 AND baz="baz"',
                 ),
                 tableName: options.tableName,
               },
@@ -1221,7 +1221,7 @@ function commonTests() {
               qOption,
               {
                 "cache-hit": cacheDiagnosticKey(
-                  "fields:bar,baz,foo,clause:bar=1 AND baz=baz",
+                  'fields:bar,baz,foo,clause:bar=1 AND baz="baz"',
                 ),
                 tableName: options.tableName,
               },
@@ -1622,7 +1622,7 @@ function commonTests() {
       validateQueries([
         qOption,
         {
-          "cache-hit": cacheDiagnosticKey("fields:bar,baz,foo,clause:baz=baz"),
+          "cache-hit": cacheDiagnosticKey('fields:bar,baz,foo,clause:baz="baz"'),
           tableName: options.tableName,
         },
       ]);
@@ -1710,7 +1710,7 @@ function commonTests() {
       validateQueries([
         qOption,
         {
-          "cache-hit": cacheDiagnosticKey("fields:bar,baz,foo,clause:baz=baz"),
+          "cache-hit": cacheDiagnosticKey('fields:bar,baz,foo,clause:baz="baz"'),
           tableName: options.tableName,
         },
       ]);

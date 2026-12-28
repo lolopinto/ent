@@ -18,6 +18,7 @@ import {
   loadCustomEnts,
   loadEntViaKey,
   loadEntXViaKey,
+  loadRow,
 } from "../ent";
 import { CustomClauseQuery } from "./custom_clause_query";
 import { Eq, TextIn } from "../clause";
@@ -185,4 +186,23 @@ test.each([
   } finally {
     delayed.mockRestore();
   }
+});
+
+test("a numeric miss and a matching text value have independent row cache entries", async () => {
+  const ctx = new TestContext();
+  const db = DB.getInstance().getSQLiteClient();
+  db.execSync("CREATE TABLE text_keys (id TEXT PRIMARY KEY)");
+  db.execSync("INSERT INTO text_keys VALUES ('1')");
+  const get = (id: number | string) =>
+    loadRow({
+      tableName: "text_keys",
+      fields: ["id"],
+      clause: Eq("id", id),
+      context: ctx,
+    });
+  expect([await get(1), await get("1")]).toEqual([null, { id: "1" }]);
+  ctx.cache.reset();
+  expect([await get("1"), await get(1)]).toEqual([{ id: "1" }, null]);
+  ctx.cache.reset();
+  expect(await Promise.all([get(1), get("1")])).toEqual([null, { id: "1" }]);
 });
