@@ -7,21 +7,32 @@ import schema from "src/graphql/generated/schema";
 import { graphqlUploadExpress } from "@snowtop/ent/graphql/upload";
 import { createEvent } from "src/testutils";
 import type { RequestContext } from "@snowtop/ent";
+import { once } from "node:events";
 import { Readable } from "node:stream";
 import { ImportGuestResolver } from "../import_guests";
 
 test("only the configured web origin can preflight uploads", async () => {
   const allowed = "https://rsvp.example.com";
   const app = createApp({ NODE_ENV: "test", RSVP_WEB_ORIGIN: allowed });
-  for (const origin of [allowed, "https://other.example.com"]) {
-    const response = await supertest(app)
-      .options("/graphql")
-      .set("Origin", origin)
-      .set("Access-Control-Request-Method", "POST")
-      .set("Access-Control-Request-Headers", "Apollo-Require-Preflight")
-      .expect(204);
-    const headers = response.headers["access-control-allow-headers"].split(",");
-    expect(headers.includes("Apollo-Require-Preflight")).toBe(origin === allowed);
+  const server = app.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  try {
+    expect(server.address()).toMatchObject({ address: "127.0.0.1" });
+    const client = supertest(server);
+    for (const origin of [allowed, "https://other.example.com"]) {
+      const response = await client
+        .options("/graphql")
+        .set("Origin", origin)
+        .set("Access-Control-Request-Method", "POST")
+        .set("Access-Control-Request-Headers", "Apollo-Require-Preflight")
+        .expect(204);
+      const headers = response.headers["access-control-allow-headers"].split(",");
+      expect(headers.includes("Apollo-Require-Preflight")).toBe(origin === allowed);
+    }
+  } finally {
+    await new Promise<void>((resolve, reject) => {
+      server.close((err) => (err ? reject(err) : resolve()));
+    });
   }
 });
 

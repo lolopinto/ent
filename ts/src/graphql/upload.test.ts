@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { request } from "node:http";
+import { request, type Server } from "node:http";
 import { resolve } from "node:path";
 import express from "express";
 import supertest from "supertest";
@@ -197,6 +197,24 @@ test("early native FormData rejections leave the caller alive", () => {
   expect(child.stdout).toContain("returned");
 });
 
+async function withLoopbackServer(
+  app: express.Express,
+  run: (server: Server) => Promise<void>,
+) {
+  const server = app.listen(0, "127.0.0.1");
+  if (!server.listening) {
+    await once(server, "listening");
+  }
+  try {
+    expect(server.address()).toMatchObject({ address: "127.0.0.1" });
+    await run(server);
+  } finally {
+    await new Promise<void>((resolve, reject) => {
+      server.close((err) => (err ? reject(err) : resolve()));
+    });
+  }
+}
+
 function expressApp(schema: GraphQLSchema) {
   const app = express();
   app.post("/graphql", graphqlUploadExpress({ schema }), async (req, res) => {
@@ -242,33 +260,36 @@ test("Fetch and Express defer singleton list coercion to GraphQL", async () => {
   });
   const run = createGraphQLFetchHandler({ schema, uploads: {} });
   const app = expressApp(schema);
-  const query = "query($files: [Upload!]!) { read(files: $files) }";
-  for (const [operation, path, key] of [
-    [{ query, variables: { files: null } }, "variables.files", "read"],
-    [{ query, variables: { files: [null] } }, "variables.files.0", "read"],
-    [
-      {
-        query: "query($groups: [Group!]) { grouped(groups: $groups) }",
-        variables: { groups: { files: null } },
-      },
-      "variables.groups.files",
-      "grouped",
-    ],
-  ] as const) {
-    const body =
-      field("operations", operation) +
-      field("map", { 0: [path] }) +
-      file("0", "hello") +
-      end;
-    const expected = { data: { [key]: "hello" } };
-    expect(await (await run(post(body))).json()).toEqual(expected);
-    const result = await supertest(app)
-      .post("/graphql")
-      .set(headers)
-      .send(body)
-      .expect(200);
-    expect(result.body).toEqual(expected);
-  }
+  await withLoopbackServer(app, async (server) => {
+    const client = supertest(server);
+    const query = "query($files: [Upload!]!) { read(files: $files) }";
+    for (const [operation, path, key] of [
+      [{ query, variables: { files: null } }, "variables.files", "read"],
+      [{ query, variables: { files: [null] } }, "variables.files.0", "read"],
+      [
+        {
+          query: "query($groups: [Group!]) { grouped(groups: $groups) }",
+          variables: { groups: { files: null } },
+        },
+        "variables.groups.files",
+        "grouped",
+      ],
+    ] as const) {
+      const body =
+        field("operations", operation) +
+        field("map", { 0: [path] }) +
+        file("0", "hello") +
+        end;
+      const expected = { data: { [key]: "hello" } };
+      expect(await (await run(post(body))).json()).toEqual(expected);
+      const result = await client
+        .post("/graphql")
+        .set(headers)
+        .send(body)
+        .expect(200);
+      expect(result.body).toEqual(expected);
+    }
+  });
 });
 
 test("rejects forged Upload values", () => {
@@ -606,14 +627,17 @@ test("Express preserves operation extensions while replacing file placeholders",
     res.json({ ...result, extensions });
   });
   const extensions = { trace: { id: "123" } };
-  const response = await supertest(app)
-    .post("/graphql")
-    .set("Apollo-Require-Preflight", "true")
-    .field("operations", JSON.stringify({ ...operation, extensions }))
-    .field("map", JSON.stringify(map))
-    .attach("0", Buffer.from("hello"), "example.csv")
-    .expect(200);
-  expect(response.body).toEqual({ data: { save: "hello" }, extensions });
+  await withLoopbackServer(app, async (server) => {
+    const client = supertest(server);
+    const response = await client
+      .post("/graphql")
+      .set("Apollo-Require-Preflight", "true")
+      .field("operations", JSON.stringify({ ...operation, extensions }))
+      .field("map", JSON.stringify(map))
+      .attach("0", Buffer.from("hello"), "example.csv")
+      .expect(200);
+    expect(response.body).toEqual({ data: { save: "hello" }, extensions });
+  });
 });
 
 test("Express reads the first chunk before the client sends the rest", async () => {
@@ -632,11 +656,7 @@ test("Express reads the first chunk before the client sends the rest", async () 
       return [filename, mimetype, Buffer.concat(chunks).length].join(",");
     },
   );
-  const server = expressApp(schema).listen(0, "127.0.0.1");
-  try {
-    if (!server.listening) {
-      await once(server, "listening");
-    }
+  await withLoopbackServer(expressApp(schema), async (server) => {
     const address = server.address();
     if (!address || typeof address === "string") {
       throw new Error("Missing port");
@@ -667,9 +687,7 @@ test("Express reads the first chunk before the client sends the rest", async () 
     expect(JSON.parse(result)).toEqual({
       data: { save: "example.csv,text/csv,100004" },
     });
-  } finally {
-    server.close();
-  }
+  });
 });
 
 test("a short backing file cannot silently truncate a successful read", async () => {
@@ -697,16 +715,19 @@ test("Express gates only multipart POST requests and checks the header before di
   app.use((_req, res) => {
     res.sendStatus(204);
   });
-  await supertest(app).post("/").send({ query: "{ __typename }" }).expect(204);
-  await supertest(app).put("/").set(headers).send(valid).expect(405);
-  await supertest(app)
-    .post("/")
-    .set("Content-Type", headers["Content-Type"])
-    .send(valid)
-    .expect(403);
-  await supertest(app)
-    .post("/")
-    .set(headers)
-    .send(prefix + end)
-    .expect(400);
+  await withLoopbackServer(app, async (server) => {
+    const client = supertest(server);
+    await client.post("/").send({ query: "{ __typename }" }).expect(204);
+    await client.put("/").set(headers).send(valid).expect(405);
+    await client
+      .post("/")
+      .set("Content-Type", headers["Content-Type"])
+      .send(valid)
+      .expect(403);
+    await client
+      .post("/")
+      .set(headers)
+      .send(prefix + end)
+      .expect(400);
+  });
 });
