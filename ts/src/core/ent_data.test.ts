@@ -516,7 +516,7 @@ function commonTests() {
               {
                 // cache hit on 2nd query
                 "cache-hit": cacheDiagnosticKey(
-                  "fields:bar,baz,foo,clause:in:bar:1,2,3",
+                  "fields:bar,baz,foo,clause:in:bar:[1,2,3]",
                 ),
                 tableName: options.tableName,
               },

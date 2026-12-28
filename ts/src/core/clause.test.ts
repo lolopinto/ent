@@ -636,6 +636,19 @@ describe("postgres", () => {
   });
 
   describe("In|NotIn", () => {
+    test("keys retain value boundaries, types and aliases", () => {
+      for (const build of [clause.TextIn, clause.TextNotIn]) {
+        const key = (values: unknown[]) => build("id", values, "t").instanceKey();
+        expect(key(["a,b"])).not.toBe(key(["a", "b"]));
+        expect(key(["a,b", "c"])).not.toBe(key(["a", "b,c"]));
+        expect(key([""])).not.toBe(key([]));
+        expect(key(["1"])).not.toBe(key([1]));
+        expect(key([1n])).not.toBe(key([1]));
+        expect(key([NaN])).not.toBe(key([null]));
+        expect(key([clause.sensitiveValue("a,b")])).toBe(key(["a,b"]));
+      }
+    });
+
     test("In. deprecated. 1 arg", () => {
       const cls = clause.In<ExampleData>("id", 1);
       expect(cls.clause(1)).toBe("id = $1");
@@ -643,7 +656,7 @@ describe("postgres", () => {
       expect(cls.columns()).toStrictEqual(["id"]);
       expect(cls.values()).toStrictEqual([1]);
       expect(cls.logValues()).toStrictEqual([1]);
-      expect(cls.instanceKey()).toEqual("in:id:1");
+      expect(cls.instanceKey()).toEqual("in:id:[1]");
     });
 
     test("in. 1 arg", () => {
@@ -653,7 +666,7 @@ describe("postgres", () => {
       expect(cls.columns()).toStrictEqual(["id"]);
       expect(cls.values()).toStrictEqual([1]);
       expect(cls.logValues()).toStrictEqual([1]);
-      expect(cls.instanceKey()).toEqual("in:id:1");
+      expect(cls.instanceKey()).toEqual("in:id:[1]");
 
       const cls2 = clause.DBTypeIn<ExampleData>("id", [1], "integer", "t2");
       expect(cls2.clause(1)).toBe("t2.id = $1");
@@ -661,7 +674,7 @@ describe("postgres", () => {
       expect(cls2.columns()).toStrictEqual(["id"]);
       expect(cls2.values()).toStrictEqual([1]);
       expect(cls2.logValues()).toStrictEqual([1]);
-      expect(cls2.instanceKey()).toEqual("in:t2.id:1");
+      expect(cls2.instanceKey()).toEqual("in:t2.id:[1]");
     });
 
     test("not in. 1 arg", () => {
@@ -671,7 +684,7 @@ describe("postgres", () => {
       expect(cls.columns()).toStrictEqual(["id"]);
       expect(cls.values()).toStrictEqual([1]);
       expect(cls.logValues()).toStrictEqual([1]);
-      expect(cls.instanceKey()).toEqual("not in:id:1");
+      expect(cls.instanceKey()).toEqual("not in:id:[1]");
 
       const cls2 = clause.DBTypeNotIn<ExampleData>("id", [1], "integer", "t2");
       expect(cls2.clause(1)).toBe("t2.id != $1");
@@ -679,7 +692,7 @@ describe("postgres", () => {
       expect(cls2.columns()).toStrictEqual(["id"]);
       expect(cls2.values()).toStrictEqual([1]);
       expect(cls2.logValues()).toStrictEqual([1]);
-      expect(cls2.instanceKey()).toEqual("not in:t2.id:1");
+      expect(cls2.instanceKey()).toEqual("not in:t2.id:[1]");
     });
 
     test("spread args", () => {
@@ -689,7 +702,7 @@ describe("postgres", () => {
       expect(cls.columns()).toStrictEqual(["id"]);
       expect(cls.values()).toStrictEqual([1, 2, 3]);
       expect(cls.logValues()).toStrictEqual([1, 2, 3]);
-      expect(cls.instanceKey()).toEqual("in:id:1,2,3");
+      expect(cls.instanceKey()).toEqual("in:id:[1,2,3]");
     });
 
     test("spread args with sensitive value", () => {
@@ -699,7 +712,7 @@ describe("postgres", () => {
       expect(cls.columns()).toStrictEqual(["id"]);
       expect(cls.values()).toStrictEqual([1, 2, 3]);
       expect(cls.logValues()).toStrictEqual([1, 2, "*"]);
-      expect(cls.instanceKey()).toEqual("in:id:1,2,3");
+      expect(cls.instanceKey()).toEqual("in:id:[1,2,3]");
     });
 
     test("list", () => {
@@ -709,7 +722,7 @@ describe("postgres", () => {
       expect(cls.columns()).toStrictEqual(["id"]);
       expect(cls.values()).toStrictEqual([1, 2, 3]);
       expect(cls.logValues()).toStrictEqual([1, 2, 3]);
-      expect(cls.instanceKey()).toEqual("in:id:1,2,3");
+      expect(cls.instanceKey()).toEqual("in:id:[1,2,3]");
     });
 
     test("list with sensitive value", () => {
@@ -722,7 +735,7 @@ describe("postgres", () => {
       expect(cls.columns()).toStrictEqual(["id"]);
       expect(cls.values()).toStrictEqual([1, 2, 3]);
       expect(cls.logValues()).toStrictEqual([1, "*", 3]);
-      expect(cls.instanceKey()).toEqual("in:id:1,2,3");
+      expect(cls.instanceKey()).toEqual("in:id:[1,2,3]");
     });
 
     describe("valuesList threshold", () => {
@@ -747,7 +760,7 @@ describe("postgres", () => {
         expect(cls.columns()).toStrictEqual(["id"]);
         expect(cls.values()).toStrictEqual(ids);
         expect(cls.logValues()).toStrictEqual(ids);
-        expect(cls.instanceKey()).toEqual(`in:id:${ids.join(",")}`);
+        expect(cls.instanceKey()).toEqual(`in:id:${JSON.stringify(ids)}`);
       });
 
       test("integer", () => {
@@ -763,7 +776,7 @@ describe("postgres", () => {
         expect(cls.columns()).toStrictEqual(["id"]);
         expect(cls.values()).toStrictEqual(ids);
         expect(cls.logValues()).toStrictEqual(ids);
-        expect(cls.instanceKey()).toEqual(`in:id:${ids.join(",")}`);
+        expect(cls.instanceKey()).toEqual(`in:id:${JSON.stringify(ids)}`);
 
         const cls2 = clause.IntegerIn<ExampleData>("id", ids, "t2");
         expect(cls2.clause(1)).toBe(
@@ -775,7 +788,7 @@ describe("postgres", () => {
         expect(cls2.columns()).toStrictEqual(["id"]);
         expect(cls2.values()).toStrictEqual(ids);
         expect(cls2.logValues()).toStrictEqual(ids);
-        expect(cls2.instanceKey()).toEqual(`in:t2.id:${ids.join(",")}`);
+        expect(cls2.instanceKey()).toEqual(`in:t2.id:${JSON.stringify(ids)}`);
       });
 
       test("uuid explicit", () => {
@@ -791,7 +804,7 @@ describe("postgres", () => {
         expect(cls.columns()).toStrictEqual(["id"]);
         expect(cls.values()).toStrictEqual(ids);
         expect(cls.logValues()).toStrictEqual(ids);
-        expect(cls.instanceKey()).toEqual(`in:id:${ids.join(",")}`);
+        expect(cls.instanceKey()).toEqual(`in:id:${JSON.stringify(ids)}`);
 
         const cls2 = clause.UuidIn<ExampleData>("id", ids, "t2");
         expect(cls2.clause(1)).toBe(
@@ -803,7 +816,7 @@ describe("postgres", () => {
         expect(cls2.columns()).toStrictEqual(["id"]);
         expect(cls2.values()).toStrictEqual(ids);
         expect(cls2.logValues()).toStrictEqual(ids);
-        expect(cls2.instanceKey()).toEqual(`in:t2.id:${ids.join(",")}`);
+        expect(cls2.instanceKey()).toEqual(`in:t2.id:${JSON.stringify(ids)}`);
       });
 
       test("not in uuid", () => {
@@ -819,7 +832,7 @@ describe("postgres", () => {
         expect(cls.columns()).toStrictEqual(["id"]);
         expect(cls.values()).toStrictEqual(ids);
         expect(cls.logValues()).toStrictEqual(ids);
-        expect(cls.instanceKey()).toEqual(`not in:id:${ids.join(",")}`);
+        expect(cls.instanceKey()).toEqual(`not in:id:${JSON.stringify(ids)}`);
 
         const cls2 = clause.UuidNotIn<ExampleData>("id", ids, "t2");
         expect(cls2.clause(1)).toBe(
@@ -831,7 +844,7 @@ describe("postgres", () => {
         expect(cls2.columns()).toStrictEqual(["id"]);
         expect(cls2.values()).toStrictEqual(ids);
         expect(cls2.logValues()).toStrictEqual(ids);
-        expect(cls2.instanceKey()).toEqual(`not in:t2.id:${ids.join(",")}`);
+        expect(cls2.instanceKey()).toEqual(`not in:t2.id:${JSON.stringify(ids)}`);
       });
 
       test("not in text", () => {
@@ -847,7 +860,7 @@ describe("postgres", () => {
         expect(cls.columns()).toStrictEqual(["id"]);
         expect(cls.values()).toStrictEqual(ids);
         expect(cls.logValues()).toStrictEqual(ids);
-        expect(cls.instanceKey()).toEqual(`not in:id:${ids.join(",")}`);
+        expect(cls.instanceKey()).toEqual(`not in:id:${JSON.stringify(ids)}`);
 
         const cls2 = clause.DBTypeNotIn<ExampleData>("id", ids, "text", "t2");
         expect(cls2.clause(1)).toBe(
@@ -859,7 +872,7 @@ describe("postgres", () => {
         expect(cls2.columns()).toStrictEqual(["id"]);
         expect(cls2.values()).toStrictEqual(ids);
         expect(cls2.logValues()).toStrictEqual(ids);
-        expect(cls2.instanceKey()).toEqual(`not in:t2.id:${ids.join(",")}`);
+        expect(cls2.instanceKey()).toEqual(`not in:t2.id:${JSON.stringify(ids)}`);
       });
     });
   });
@@ -3296,7 +3309,7 @@ describe("sqlite", () => {
       expect(cls.columns()).toStrictEqual(["id"]);
       expect(cls.values()).toStrictEqual([1]);
       expect(cls.logValues()).toStrictEqual([1]);
-      expect(cls.instanceKey()).toEqual("in:id:1");
+      expect(cls.instanceKey()).toEqual("in:id:[1]");
     });
 
     test("In. 1 arg", () => {
@@ -3306,7 +3319,7 @@ describe("sqlite", () => {
       expect(cls.columns()).toStrictEqual(["id"]);
       expect(cls.values()).toStrictEqual([1]);
       expect(cls.logValues()).toStrictEqual([1]);
-      expect(cls.instanceKey()).toEqual("in:id:1");
+      expect(cls.instanceKey()).toEqual("in:id:[1]");
 
       const cls2 = clause.DBTypeIn<ExampleData>("id", [1], "integer", "t2");
       expect(cls2.clause(1)).toBe("t2.id = ?");
@@ -3314,7 +3327,7 @@ describe("sqlite", () => {
       expect(cls2.columns()).toStrictEqual(["id"]);
       expect(cls2.values()).toStrictEqual([1]);
       expect(cls2.logValues()).toStrictEqual([1]);
-      expect(cls2.instanceKey()).toEqual("in:t2.id:1");
+      expect(cls2.instanceKey()).toEqual("in:t2.id:[1]");
     });
 
     test("not in. 1 arg", () => {
@@ -3324,7 +3337,7 @@ describe("sqlite", () => {
       expect(cls.columns()).toStrictEqual(["id"]);
       expect(cls.values()).toStrictEqual([1]);
       expect(cls.logValues()).toStrictEqual([1]);
-      expect(cls.instanceKey()).toEqual("not in:id:1");
+      expect(cls.instanceKey()).toEqual("not in:id:[1]");
 
       const cls2 = clause.DBTypeNotIn<ExampleData>("id", [1], "integer", "t2");
       expect(cls2.clause(1)).toBe("t2.id != ?");
@@ -3332,7 +3345,7 @@ describe("sqlite", () => {
       expect(cls2.columns()).toStrictEqual(["id"]);
       expect(cls2.values()).toStrictEqual([1]);
       expect(cls2.logValues()).toStrictEqual([1]);
-      expect(cls2.instanceKey()).toEqual("not in:t2.id:1");
+      expect(cls2.instanceKey()).toEqual("not in:t2.id:[1]");
     });
 
     test("spread args", () => {
@@ -3342,7 +3355,7 @@ describe("sqlite", () => {
       expect(cls.columns()).toStrictEqual(["id"]);
       expect(cls.values()).toStrictEqual([1, 2, 3]);
       expect(cls.logValues()).toStrictEqual([1, 2, 3]);
-      expect(cls.instanceKey()).toEqual("in:id:1,2,3");
+      expect(cls.instanceKey()).toEqual("in:id:[1,2,3]");
     });
 
     test("spread args with sensitive value", () => {
@@ -3352,7 +3365,7 @@ describe("sqlite", () => {
       expect(cls.columns()).toStrictEqual(["id"]);
       expect(cls.values()).toStrictEqual([1, 2, 3]);
       expect(cls.logValues()).toStrictEqual([1, 2, "*"]);
-      expect(cls.instanceKey()).toEqual("in:id:1,2,3");
+      expect(cls.instanceKey()).toEqual("in:id:[1,2,3]");
     });
 
     test("list", () => {
@@ -3362,7 +3375,7 @@ describe("sqlite", () => {
       expect(cls.columns()).toStrictEqual(["id"]);
       expect(cls.values()).toStrictEqual([1, 2, 3]);
       expect(cls.logValues()).toStrictEqual([1, 2, 3]);
-      expect(cls.instanceKey()).toEqual("in:id:1,2,3");
+      expect(cls.instanceKey()).toEqual("in:id:[1,2,3]");
     });
 
     test("list with sensitive value", () => {
@@ -3375,7 +3388,7 @@ describe("sqlite", () => {
       expect(cls.columns()).toStrictEqual(["id"]);
       expect(cls.values()).toStrictEqual([1, 2, 3]);
       expect(cls.logValues()).toStrictEqual([1, "*", 3]);
-      expect(cls.instanceKey()).toEqual("in:id:1,2,3");
+      expect(cls.instanceKey()).toEqual("in:id:[1,2,3]");
     });
   });
 

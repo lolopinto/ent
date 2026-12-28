@@ -1,7 +1,15 @@
 import { Data, ID, QueryableDataOptions, SelectDataOptions } from "./base";
 import DB, { Dialect } from "./db";
 import { buildQuery } from "./query_impl";
-import { SQLParameter, isSensitive, rawValue, type JSONStorage, type QueryExpression, type SensitiveValue } from "./query_expression";
+import {
+  SQLParameter,
+  arrayKey,
+  isSensitive,
+  rawValue,
+  type JSONStorage,
+  type QueryExpression,
+  type SensitiveValue,
+} from "./query_expression";
 
 // NOTE: we use ? for sqlite dialect even though it supports $1 like postgres so that it'll be easier to support different dialects down the line
 
@@ -481,12 +489,9 @@ export class inClause<T extends Data, K = keyof T> implements Clause<T, K> {
   }
 
   instanceKey(): string {
-    if (this.overrideAlias) {
-      return `${this.op.toLowerCase()}:${this.overrideAlias}.${
-        this.col
-      }:${this.values().join(",")}`;
-    }
-    return `${this.op.toLowerCase()}:${this.col}:${this.values().join(",")}`;
+    // Encode the list with value boundaries intact, including commas in text.
+    const values = JSON.stringify(this.values().map(arrayKey));
+    return `${this.op.toLowerCase()}:${renderCol(this.col, this.overrideAlias)}:${values}`;
   }
 }
 

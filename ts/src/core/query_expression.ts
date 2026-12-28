@@ -35,7 +35,7 @@ export function rawValue(val: any) {
 
 // JSON.stringify collapses non-finite numbers to null and rejects bigint.
 // Tag nested arrays too, so their contents cannot impersonate these tags.
-function arrayKey(value: unknown): unknown {
+export function arrayKey(value: unknown): unknown {
   if (Array.isArray(value)) {
     return ["array", value.map(arrayKey)];
   }
