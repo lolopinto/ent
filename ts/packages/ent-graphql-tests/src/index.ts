@@ -397,7 +397,9 @@ function makeGraphQLRequest(
   if (files.size) {
     let ret = request.set(config.headers || {});
 
-    ret.set("Apollo-Require-Preflight", "true");
+    if (ret.get("Apollo-Require-Preflight") === undefined) {
+      ret.set("Apollo-Require-Preflight", "true");
+    }
     ret.field(
       "operations",
       JSON.stringify({

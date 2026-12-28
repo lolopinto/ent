@@ -173,6 +173,25 @@ test("file upload. with buffer", async () => {
   );
 });
 
+test.each([
+  ["Apollo-Require-Preflight", "false"],
+  ["apollo-require-preflight", ""],
+])("file upload preserves an explicit %s header", async (name, value) => {
+  await expectMutation(
+    {
+      schema,
+      mutation: "fileUpload",
+      args: { file: Buffer.from(fileContents) },
+      disableInputWrapping: true,
+      headers: { [name]: value },
+      customHandlers: [graphqlUploadExpress({ schema })],
+      expectedStatus: 403,
+      expectedError: /Apollo-Require-Preflight/,
+    },
+    [".", true],
+  );
+});
+
 test("file upload. no graphqlUploadExpress", async () => {
   const file = createTempFile();
 
