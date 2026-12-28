@@ -18,6 +18,7 @@ import {
 } from "graphql";
 import { createGraphQLFetchHandler } from "./fetch";
 import { UploadFile } from "./upload_file";
+import { mapUploads } from "./upload_map";
 import { GraphQLUpload, graphqlUploadExpress, type FileUpload } from "./upload";
 
 // A live client can use the same boundary format as Node’s FormData.
@@ -321,6 +322,21 @@ test("nested lists read in reverse order using Web and Node streams", async () =
     data: { many: "," + "é".repeat(90000) + "," + "é".repeat(90000) },
   });
 });
+
+test.each(["__proto__", "prototype", "constructor"])(
+  "rejects the reserved upload key %s without a schema",
+  (key) => {
+    // Supply an own null placeholder so only the reserved-name guard rejects it.
+    const body = {
+      query: "mutation($input: FilesInput){many(input:$input)}",
+      variables: { input: { [key]: null } },
+    };
+    const paths = { 0: [`variables.input.${key}`] };
+    expect(() => mapUploads(body, paths, 1, () => ({}))).toThrow(
+      "Invalid upload variable path",
+    );
+  },
+);
 
 test.each([
   ["batch", field("operations", [operation]) + field("map", map)],

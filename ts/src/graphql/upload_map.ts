@@ -61,11 +61,13 @@ function setFile(
   let parent: unknown = variables;
   for (let i = 1; i < parts.length; i++) {
     const key = parts[i];
+    if (key === "__proto__" || key === "prototype" || key === "constructor") {
+      throw new UploadError(invalid);
+    }
     check(
       (Array.isArray(parent)
         ? /^(0|[1-9]\d*)$/.test(key)
         : object(parent) && /^[_A-Za-z][_0-9A-Za-z]*$/.test(key)) &&
-        !["__proto__", "prototype", "constructor"].includes(key) &&
         Object.prototype.hasOwnProperty.call(parent, key),
       invalid,
     );
