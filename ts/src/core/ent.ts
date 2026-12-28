@@ -873,32 +873,33 @@ export async function loadRowX(options: LoadRowOptions): Promise<Data> {
 // primitive data fetching. called by loaders
 export async function loadRow(options: LoadRowOptions): Promise<Data | null> {
   const cache = options.context?.cache;
-  const version = cache?.queryCacheVersion;
-  if (cache) {
-    let row = cache.getCachedRow(options);
-    if (row !== null) {
-      return row;
-    }
+  if (cache?.loadCachedRow) {
+    return (await cache.loadCachedRow(options, () => queryRow(options))) ?? null;
   }
+  // Custom caches implementing the original synchronous interface.
+  const cached = cache?.getCachedRow(options);
+  if (cached != null) {
+    return cached;
+  }
+  const version = cache?.queryCacheVersion;
+  const row = await queryRow(options);
+  if (cache && row && cache.queryCacheVersion === version) {
+    cache.primeCache(options, row);
+  }
+  return row ?? null;
+}
 
+async function queryRow(options: LoadRowOptions) {
   const queryData = buildQueryData(options);
   logQuery(queryData.query, queryData.logValues);
   const pool = DB.getInstance().getPool();
 
   const res = await pool.query(queryData.query, queryData.values);
-  if (res.rowCount != 1) {
-    if (res.rowCount > 1) {
-      log("error", "got more than one row for query " + queryData.query);
-    }
-    return null;
+  if (res.rowCount > 1) {
+    log("error", "got more than one row for query " + queryData.query);
+    return undefined;
   }
-
-  // A read that started before a write must not repopulate the cleared cache.
-  if (cache && cache.queryCacheVersion === version) {
-    cache.primeCache(options, res.rows[0]);
-  }
-
-  return res.rows[0];
+  return res.rowCount === 0 ? null : res.rows[0];
 }
 
 var _logQueryWithError = false;
@@ -930,27 +931,26 @@ export async function performRawQuery(
   }
 }
 
-// TODO this should throw, we can't be hiding errors here
 export async function loadRows(options: LoadRowsOptions): Promise<Data[]> {
   const cache = options.context?.cache;
+  if (cache?.loadCachedRows) {
+    return cache.loadCachedRows(options, () => queryRows(options));
+  }
+  const cached = cache?.getCachedRows(options);
+  if (cached) {
+    return cached;
+  }
   const version = cache?.queryCacheVersion;
-  if (cache) {
-    let rows = cache.getCachedRows(options);
-    if (rows !== null) {
-      return rows;
-    }
-  }
-
-  const queryData = buildQueryData(options);
-  const r = await performRawQuery(
-    queryData.query,
-    queryData.values,
-    queryData.logValues,
-  );
+  const rows = await queryRows(options);
   if (cache && cache.queryCacheVersion === version) {
-    cache.primeCache(options, r);
+    cache.primeCache(options, rows);
   }
-  return r;
+  return rows;
+}
+
+function queryRows(options: LoadRowsOptions) {
+  const {query, values, logValues} = buildQueryData(options);
+  return performRawQuery(query, values, logValues);
 }
 
 interface GroupQueryOptions<T extends Data, K = keyof T> {

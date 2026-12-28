@@ -94,6 +94,16 @@ interface cache {
     name: string,
     create: () => LoaderWithLoadMany<K, V>,
   ): LoaderWithLoadMany<K, V>;
+  // Optional for compatibility with existing custom caches. A single-row
+  // read returns null for no match and undefined for an invalid cardinality.
+  loadCachedRow?(
+    options: QueryOptions,
+    read: () => Promise<Data | null | undefined>,
+  ): Promise<Data | null | undefined>;
+  loadCachedRows?(
+    options: QueryOptions,
+    read: () => Promise<Data[]>,
+  ): Promise<Data[]>;
   getCachedRows(options: QueryOptions): Data[] | null;
   getCachedRow(options: QueryOptions): Data | null;
   primeCache(options: QueryOptions, rows: Data[]): void;

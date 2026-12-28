@@ -401,7 +401,7 @@ export class inClause<T extends Data, K = keyof T> implements Clause<T, K> {
   constructor(
     private col: K,
     private value: any[],
-    private type = "uuid",
+    private type: string | null = "uuid",
     private overrideAlias?: string | null,
   ) {}
 
@@ -422,6 +422,9 @@ export class inClause<T extends Data, K = keyof T> implements Clause<T, K> {
     const postgres = DB.getDialect() === Dialect.Postgres;
     const postgresValuesList =
       postgres &&
+      // Without a known column type, let the typed LHS of IN infer each
+      // parameter. A VALUES table would need an explicit cast.
+      this.type !== null &&
       this.value.length >= inClause.getPostgresInClauseValuesThreshold();
 
     let indices: string[];

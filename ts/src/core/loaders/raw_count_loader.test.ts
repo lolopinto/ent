@@ -78,6 +78,22 @@ describe("sqlite", () => {
 });
 
 function commonTests() {
+  test("large grouped counts infer the type of non-UUID columns", async () => {
+    const [_, [contact]] = await createAllContacts({ slice: 1 });
+    const loader = new RawCountLoaderFactory({
+      tableName: "fake_contacts",
+      groupCol: "email_address",
+    }).createLoader(new TestContext());
+    const emails = Array.from(
+      { length: 80 },
+      (_, i) => `absent-${i}@example.com`,
+    );
+    const counts = await Promise.all(
+      [contact.emailAddress, ...emails].map((key) => loader.load(key)),
+    );
+    expect(counts).toEqual([1, ...emails.map(() => 0)]);
+  });
+
   test("with context. cache hit. single id", async () => {
     const [user, contacts] = await createAllContacts();
     // clear post creation

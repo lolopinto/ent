@@ -23,9 +23,7 @@ interface QueryCountOptions {
   // if groupCol provided, we can do group by queries for multiple
   // if not, can't group. similar philosophy to QueryLoader
   groupCol?: string;
-  // if postgres and using an integer primary key, we need to pass this so that when we do an In query,
-  // we can cast accurately
-  // TODO https://github.com/lolopinto/ent/issues/1431
+  // Enables a typed VALUES list for large PostgreSQL batches.
   groupColType?: string;
   clause?: clause.Clause;
 }
@@ -82,20 +80,16 @@ export function createCountDataLoader<K extends any>(
         return simpleCase(options, keys[0], context);
       }
 
-      let typ = options.groupColType || "uuid";
-      let cls: clause.Clause = clause.DBTypeIn(options.groupCol, keys, typ);
+      let cls: clause.Clause = new clause.inClause(
+        options.groupCol,
+        keys,
+        options.groupColType ?? null,
+      );
       if (options.clause) {
         cls = clause.And(cls, options.clause);
       }
 
-      let m = new Map<K, number>();
-      let result: number[] = [];
-      for (let i = 0; i < keys.length; i++) {
-        result.push(0);
-        // store the index....
-        m.set(keys[i], i);
-      }
-
+      const counts = new Map(keys.map((key) => [key, 0]));
       const rowOptions: LoadRowOptions = {
         ...options,
         fields: ["count(1) as count", options.groupCol],
@@ -108,22 +102,21 @@ export function createCountDataLoader<K extends any>(
 
       for (const row of rows) {
         const id = row[options.groupCol];
-        const idx = m.get(id);
-        if (idx === undefined) {
+        if (!counts.has(id)) {
           throw new Error(
             `malformed query. got ${id} back but didn't query for it`,
           );
         }
-        result[idx] = parseInt(row.count, 10);
+        counts.set(id, parseInt(row.count, 10));
       }
-      return result;
+      return keys.map((key) => counts.get(key)!);
     },
     loaderOptions,
     {
       tableName: options.tableName,
       identity: () => ({
         groupCol: options.groupCol,
-        groupColType: options.groupColType || "uuid",
+        groupColType: options.groupColType,
         clause: options.clause?.instanceKey(),
       }),
     },
@@ -186,7 +179,7 @@ export class RawCountLoaderFactory implements LoaderFactory<ID, number> {
       JSON.stringify([
         this.options.tableName,
         this.options.groupCol,
-        this.options.groupColType ?? "uuid",
+        this.options.groupColType,
         this.options.clause?.instanceKey(),
       ]);
   }

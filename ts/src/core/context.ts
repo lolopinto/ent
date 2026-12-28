@@ -2,6 +2,7 @@ import { IncomingMessage, ServerResponse } from "http";
 import { Data, Loader, LoaderWithLoadMany, QueryOptions, Viewer } from "./base";
 
 import { Context } from "./base";
+import { createBoundedCacheMap } from "./loaders/loader";
 import { logIf } from "./logger";
 import { stableStringify, cacheDiagnosticKey } from "./cache_utils";
 import { getOnQueryCacheHit } from "./metrics";
@@ -80,6 +81,68 @@ export function getContextCacheKey(options: QueryOptions): string {
   return parts.join(",");
 }
 
+// Pending reads stay separate so LRU pressure cannot evict a query in flight.
+// Each cache owns one result shape. Only undefined denotes a cache miss.
+class QueryCache<T> {
+  private values = createBoundedCacheMap(new Map<string, T>());
+  private pending = new Map<string, Promise<T>>();
+
+  private hit(tableName: string, key: string) {
+    getOnQueryCacheHit()?.({ tableName, key: cacheDiagnosticKey(key) });
+    logIf("cache", () => ({ "cache-hit": cacheDiagnosticKey(key), tableName }));
+  }
+
+  get(options: QueryOptions) {
+    const key = getContextCacheKey(options);
+    const value = this.values.get(JSON.stringify([options.tableName, key]));
+    if (value !== undefined) {
+      this.hit(options.tableName, key);
+    }
+    return value;
+  }
+
+  prime(options: QueryOptions, value: T) {
+    const id = JSON.stringify([options.tableName, getContextCacheKey(options)]);
+    this.pending.delete(id);
+    this.values.set(id, value);
+  }
+
+  async load(options: QueryOptions, read: () => Promise<T>): Promise<T> {
+    const key = getContextCacheKey(options);
+    const id = JSON.stringify([options.tableName, key]);
+    const value = this.values.get(id);
+    if (value !== undefined) {
+      this.hit(options.tableName, key);
+      return value;
+    }
+    const existing = this.pending.get(id);
+    if (existing) {
+      this.hit(options.tableName, key);
+      return existing;
+    }
+
+    const work = read();
+    this.pending.set(id, work);
+    try {
+      const result = await work;
+      // A write, reset or explicit prime may have superseded this read.
+      if (result !== undefined && this.pending.get(id) === work) {
+        this.values.set(id, result);
+      }
+      return result;
+    } finally {
+      if (this.pending.get(id) === work) {
+        this.pending.delete(id);
+      }
+    }
+  }
+
+  clear() {
+    this.pending.clear();
+    this.values.clear();
+  }
+}
+
 export class ContextCache {
   private version = 0;
   get queryCacheVersion() {
@@ -125,70 +188,35 @@ export class ContextCache {
     return l;
   }
 
-  // we have a per-table map to make it easier to purge and have less things to compare with
-  private itemMap: Map<string, Map<string, Data>> = new Map();
-  private listMap: Map<string, Map<string, Data[]>> = new Map();
+  private itemMap = new QueryCache<Data | null | undefined>();
+  private listMap = new QueryCache<Data[]>();
 
-  // tableName is ignored bcos already indexed on that
-  // maybe we just want to store sql queries???
+  loadCachedRow(
+    options: QueryOptions,
+    read: () => Promise<Data | null | undefined>,
+  ) {
+    return this.itemMap.load(options, read);
+  }
+
+  loadCachedRows(options: QueryOptions, read: () => Promise<Data[]>) {
+    return this.listMap.load(options, read);
+  }
 
   getCachedRows(options: QueryOptions): Data[] | null {
-    let m = this.listMap.get(options.tableName);
-    if (!m) {
-      return null;
-    }
-    const key = getContextCacheKey(options);
-    let rows = m.get(key);
-    if (rows) {
-      const hook = getOnQueryCacheHit();
-      if (hook) {
-        hook({
-          tableName: options.tableName,
-          key: cacheDiagnosticKey(key),
-        });
-      }
-      logIf("cache", () => ({
-        "cache-hit": cacheDiagnosticKey(key),
-        tableName: options.tableName,
-      }));
-    }
-    return rows || null;
+    return this.listMap.get(options) ?? null;
   }
 
   getCachedRow(options: QueryOptions): Data | null {
-    let m = this.itemMap.get(options.tableName);
-    if (!m) {
-      return null;
-    }
-    const key = getContextCacheKey(options);
-    let row = m.get(key);
-    if (row) {
-      const hook = getOnQueryCacheHit();
-      if (hook) {
-        hook({
-          tableName: options.tableName,
-          key: cacheDiagnosticKey(key),
-        });
-      }
-      logIf("cache", () => ({
-        "cache-hit": cacheDiagnosticKey(key),
-        tableName: options.tableName,
-      }));
-    }
-    return row || null;
+    return this.itemMap.get(options) ?? null;
   }
 
   primeCache(options: QueryOptions, rows: Data[]): void;
   primeCache(options: QueryOptions, rows: Data): void;
   primeCache(options: QueryOptions, rows: Data[] | Data): void {
     if (Array.isArray(rows)) {
-      let m = this.listMap.get(options.tableName) || new Map();
-      m.set(getContextCacheKey(options), rows);
-      this.listMap.set(options.tableName, m);
+      this.listMap.prime(options, rows);
     } else {
-      let m = this.itemMap.get(options.tableName) || new Map();
-      m.set(getContextCacheKey(options), rows);
-      this.itemMap.set(options.tableName, m);
+      this.itemMap.prime(options, rows);
     }
   }
 

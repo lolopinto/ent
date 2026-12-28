@@ -13,19 +13,24 @@ const user = await User.loadX(viewer, id);
 const user2 = await User.loadX(viewer, id);
 ```
 
-For example, in the above, we will only hit the database once to load the data for the id.
+With a shared `ContextCache`, concurrent calls to `loadRow`, `loadRowX` and `loadRows` reuse a pending query for the same table, selected fields, predicates and other query options. Single-row and list reads have separate caches. A missing row and an empty list are cacheable results. `loadRowX` still throws when the row is missing. A failed database request can be retried.
 
-As the request gets a lot more complicated, we see significant savings here since we could end up saving a lot of trips to the database.
+```ts
+const options = {
+  tableName: "users",
+  fields: ["id"],
+  clause: query.Eq("id", id),
+  context: viewer.context,
+};
+const [first, second] = await Promise.all([loadRow(options), loadRow(options)]);
+// One SELECT, including when both results are null.
+```
 
-We use [DataLoader](https://github.com/graphql/dataloader) to batch and cache queries.
+The cache applies the loader entry limit separately to completed single-row and list results. Pending queries are shared until they finish or the cache is cleared. Raw SQL and parameterized SQL passed to `loadCustomData` run on every call. You can also use [DataLoader](https://github.com/graphql/dataloader) to batch reads for different keys.
 
-We'll dive deeper into how we handle queries later.
+## Clearing the cache
 
-By default, all queries have context, learn more [here](/docs/core-concepts/context#new-request).
-
-## clearing the cache
-
-Anytime there's a write to the database, we clear the *entire* cache. It's possible there are clever things we can do to selectively clear the cache but that's not currently happening.
+Ent clears the supplied context cache on writes and at action transaction boundaries. A pending query can still return to its original caller after a clear, but its result cannot replace newer cached data. Use a [fresh context per request](/docs/core-concepts/context#new-request). When writing outside Ent, call `context.cache?.clearCache()` before reusing that context. A context does not select a transaction connection or synchronize caches across requests.
 
 ```ts
 // hits database
@@ -33,13 +38,13 @@ const user = await User.loadX(viewer, id);
 // hits cache
 const user2 = await User.loadX(viewer, id);
 // perform some write
-await CreateFooAction.create(vc, input).saveX()
+await CreateFooAction.create(viewer, input).saveX();
 
-// hits datbase
+// hits database
 const user3 = await User.loadX(viewer, id);
 ```
 
-## no context
+## No context
 
 If the `Viewer` has no context, all queries hit the database.
 

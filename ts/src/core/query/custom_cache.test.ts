@@ -6,6 +6,7 @@ import {
   createEdges,
   tempDBTables,
 } from "../../testutils/fake_data/test_helpers";
+import DB from "../db";
 import { Eq } from "../clause";
 import { QueryLoaderFactory, RawCountLoaderFactory } from "../loaders";
 import { CustomEdgeQueryBase } from "./custom_query";
@@ -50,4 +51,32 @@ test("grouped loaders and reused query names isolate different base filters", as
   };
   expect(await read(contact.id)).toEqual([1, 1, 1, 1]);
   expect(await read(user.id)).toEqual([0, 0, 0, 0]);
+});
+
+test("custom counts batch different sources and reuse zero counts", async () => {
+  const ctx = new TestContext();
+  const [first] = await createAllContacts({ ctx, slice: 1 });
+  const [second] = await createAllContacts({ ctx, slice: 2 });
+  const count = (user: FakeUser) =>
+    new Contacts(first.viewer, {
+      src: user,
+      name: "contacts",
+      groupCol: "user_id",
+      loadEntOptions: FakeContact.loaderOptions(),
+      clause: Eq("user_id", first.id),
+    }).queryRawCount();
+  const pool = DB.getInstance().getPool();
+  const grouped = jest.spyOn(pool, "queryAll");
+  const single = jest.spyOn(pool, "query");
+  try {
+    expect(
+      await Promise.all([count(first), count(first), count(second)]),
+    ).toEqual([1, 1, 0]);
+    expect(await count(second)).toBe(0);
+    expect(grouped).toHaveBeenCalledTimes(1);
+    expect(single).not.toHaveBeenCalled();
+  } finally {
+    grouped.mockRestore();
+    single.mockRestore();
+  }
 });

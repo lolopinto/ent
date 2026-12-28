@@ -13,7 +13,7 @@ import { applyPrivacyPolicyForRows, getDefaultLimit } from "../ent";
 import {
   ObjectLoaderFactory,
   QueryLoaderFactory,
-  RawCountLoader,
+  RawCountLoaderFactory,
 } from "../loaders";
 import { OrderBy } from "../query_impl";
 import { BaseEdgeQuery, EdgeQuery, IDInfo } from "./query";
@@ -77,24 +77,11 @@ function getRawCountLoader<
   TDest extends Ent<TViewer>,
   TViewer extends Viewer = Viewer,
 >(viewer: TViewer, opts: CustomEdgeQueryOptions<TSource, TDest, TViewer>) {
-  const options = {
+  return new RawCountLoaderFactory({
     tableName: opts.loadEntOptions.tableName,
     groupCol: opts.groupCol,
     clause: getClause(opts),
-  };
-  if (!viewer.context?.cache) {
-    return new RawCountLoader(options);
-  }
-  const key = JSON.stringify([
-    opts.name,
-    options.tableName,
-    options.groupCol,
-    options.clause?.instanceKey(),
-  ]);
-  return viewer.context.cache.getLoader(
-    `custom_query_count_loader:${key}`,
-    () => new RawCountLoader(options),
-  ) as RawCountLoader<ID>;
+  }).createLoader(viewer.context);
 }
 
 function getQueryLoader<
