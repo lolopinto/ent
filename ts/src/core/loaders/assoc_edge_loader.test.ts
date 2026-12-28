@@ -209,6 +209,31 @@ describe("sqlite", () => {
     ml.restore();
   });
 
+  test("point batches distinguish numeric filters from text filters", async () => {
+    const [user, [a, b]] = await createAllContacts({ ctx, slice: 2 });
+    DB.getInstance().getSQLiteClient().execSync(
+      "UPDATE user_to_contacts_table SET data = '1' WHERE id1 = ?",
+      [user.id],
+    );
+    const read = (id2: ID, value: string | number) =>
+      getConfigurableContactsLoader(true, {
+        clause: clause.Eq("data", value),
+      }).loadEdgeForID2(user.id, id2);
+    for (const reverse of [false, true]) {
+      ctx.cache.reset();
+      const numeric = () => read(a.id, 1);
+      const text = () => read(b.id, "1");
+      const results = await Promise.all(
+        reverse ? [text(), numeric()] : [numeric(), text()],
+      );
+      expect(results.map((edge) => edge?.id2)).toEqual(
+        reverse ? [b.id, undefined] : [undefined, b.id],
+      );
+      expect(await read(a.id, "1")).toBeDefined();
+      expect(await read(b.id, 1)).toBeUndefined();
+    }
+  });
+
   test("numeric edge IDs preserve SQLite binding for pairs, unique edges and privacy", async () => {
     const edgeType = EdgeType.UserToContacts;
     const db = DB.getInstance().getSQLiteClient();
