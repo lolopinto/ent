@@ -92,6 +92,7 @@ export class CustomClauseQuery<
   private filters: RowQueryFilter<Data>[] = [];
   private pageInfo?: PaginationInfo;
   private limitAdded = false;
+  private rowsVersion?: number;
   private rowsStarted = false;
   private rowsLoaded = false;
   private defaultOptions?: EdgeQueryableDataOptionsConfigureLoader;
@@ -280,6 +281,7 @@ export class CustomClauseQuery<
       }
       options = await filter.query(options);
     }
+    this.rowsVersion = this.viewer.context?.cache?.queryCacheVersion;
     let rows = await this.loadRawData(options);
     for (const filter of this.filters) {
       await filter.fetch?.();
@@ -332,6 +334,7 @@ export class CustomClauseQuery<
       this.viewer,
       rows,
       this.options.loadEntOptions,
+      this.rowsVersion,
     );
   }
 
