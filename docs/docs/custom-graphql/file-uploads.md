@@ -154,14 +154,3 @@ saving. Ent cannot roll back application writes made earlier.
 Treat `filename`, `mimetype` and `encoding` as untrusted metadata. Generate
 storage names on the server and validate the actual contents and any limits
 specific to your file format.
-
-## Migrating from graphql-upload
-
-Remove the `graphql-upload` dependency. Import `GraphQLUpload`,
-`graphqlUploadExpress` and the `FileUpload` type from
-`@snowtop/ent/graphql/upload`. Handwritten fields and generated fields must
-use the same scalar. Existing `gqlFileUpload` declarations still work.
-
-Update clients to send the preflight header. Split batched requests and
-deduplicated uploads into separate operations or file parts. The old custom
-`processRequest` hook and private `capacitor` object are no longer available.
