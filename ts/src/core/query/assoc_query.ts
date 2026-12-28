@@ -219,14 +219,20 @@ export abstract class AssocEdgeQueryBase<
       return;
     }
 
-    const loader = this.dataLoaderFactory.createLoader(this.viewer.context);
+    const loader = this.dataLoaderFactory.createConfigurableLoader(
+      this.getDefaultEdgeQueryOptions() ?? {},
+      this.viewer.context,
+    );
     return loader.loadEdgeForID2(info.id, id2);
   }
 
   async queryAllID2(id2: ID): Promise<Map<ID, TEdge>> {
     const infos = await this.genIDInfosToFetch();
 
-    const loader = this.dataLoaderFactory.createLoader(this.viewer.context);
+    const loader = this.dataLoaderFactory.createConfigurableLoader(
+      this.getDefaultEdgeQueryOptions() ?? {},
+      this.viewer.context,
+    );
 
     const m = new Map<ID, TEdge>();
     await Promise.all(

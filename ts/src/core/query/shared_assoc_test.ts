@@ -1963,6 +1963,20 @@ export function assocTests(ml: MockLogs, global = false) {
       expect(idsFromUser.length).toBe(postDeletedCount);
     });
 
+    test("ID2 lookups respect the query's transformation setting", async () => {
+      await deleteEdges();
+      const id2 = friendRequests[0].id;
+      expect(await getQuery(user.viewer).queryID2(id2)).toBeUndefined();
+      const edge = await getQuery(user.viewer)
+        .withoutTransformations()
+        .queryID2(id2);
+      expect(edge?.id2).toBe(id2);
+      const edges = await getQuery(user.viewer)
+        .withoutTransformations()
+        .queryAllID2(id2);
+      expect(edges.get(user.id)).toEqual(edge);
+    });
+
     test("ids deleted. fetch deleted anyways", async () => {
       await deleteEdges();
       const idsFromUser = await getQuery(user.viewer)

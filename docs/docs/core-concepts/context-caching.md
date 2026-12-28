@@ -28,6 +28,12 @@ const [first, second] = await Promise.all([loadRow(options), loadRow(options)]);
 
 The cache applies the loader entry limit separately to completed single-row and list results. Pending queries are shared until they finish or the cache is cleared. Raw SQL and parameterized SQL passed to `loadCustomData` run on every call. You can also use [DataLoader](https://github.com/graphql/dataloader) to batch reads for different keys.
 
+## Single-edge reads
+
+With a shared context, `loadEdgeForID2`, association loaders, `queryID2`, `queryAllID2` and edge privacy rules reuse the same row for an identical edge lookup. Each caller still constructs its own edge and runs its own privacy checks. DataLoader batches different pairs for the same edge type and effective filters, up to the batch size limit. For example, `queryAllID2` can check several sources against one destination in one SELECT.
+
+Unique edges loaded by `loadUniqueEdge` or `loadUniqueNode` batch separately by source. Missing pairs return `undefined` and missing unique edges return `null`.
+
 ## Clearing the cache
 
 Ent clears the supplied context cache on writes and at action transaction boundaries. A pending query can still return to its original caller after a clear, but its result cannot replace newer cached data. Use a [fresh context per request](/docs/core-concepts/context#new-request). When writing outside Ent, call `context.cache?.clearCache()` before reusing that context. A context does not select a transaction connection or synchronize caches across requests.

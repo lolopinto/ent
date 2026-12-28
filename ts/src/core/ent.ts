@@ -35,6 +35,7 @@ import { applyPrivacyPolicy, applyPrivacyPolicyImpl } from "./privacy";
 import { mapWithConcurrency } from "./async_utils";
 
 import DataLoader from "dataloader";
+import { createEdgePointLoader } from "./loaders/assoc_edge_point_loader";
 import * as clause from "./clause";
 import type { Field } from "../schema/schema";
 import { SQLParameter } from "./query_expression";
@@ -1450,14 +1451,9 @@ export function getDefaultLimit() {
 function defaultEdgeQueryOptions(
   id1: ID,
   edgeType: string,
-  id2?: ID,
 ): Required<Omit<EdgeQueryableDataOptions, "disableTransformations">> {
-  let cls = clause.And(clause.Eq("id1", id1), clause.Eq("edge_type", edgeType));
-  if (id2) {
-    cls = clause.And(cls, clause.Eq("id2", id2));
-  }
   return {
-    clause: cls,
+    clause: clause.And(clause.Eq("id1", id1), clause.Eq("edge_type", edgeType)),
     orderby: [
       {
         column: "time",
@@ -1519,7 +1515,6 @@ export async function loadCustomEdges<T extends AssocEdge>(
 
 async function loadEdgesInfo<T extends AssocEdge>(
   options: loadCustomEdgesOptions<T>,
-  id2?: ID,
 ) {
   const { id1, edgeType } = options;
   const edgeData = await loadEdgeData(edgeType);
@@ -1527,7 +1522,7 @@ async function loadEdgesInfo<T extends AssocEdge>(
     throw new Error(`error loading edge data for ${edgeType}`);
   }
 
-  const defaultOptions = defaultEdgeQueryOptions(id1, edgeType, id2);
+  const defaultOptions = defaultEdgeQueryOptions(id1, edgeType);
   let cls = defaultOptions.clause;
   if (options.queryOptions?.clause) {
     cls = clause.And(cls, options.queryOptions.clause);
@@ -1540,30 +1535,53 @@ async function loadEdgesInfo<T extends AssocEdge>(
   };
 }
 
-export async function loadUniqueEdge(
-  options: loadEdgesOptions,
-): Promise<AssocEdge | null> {
-  const { id1, edgeType, context } = options;
-
+async function loadEdgeRow(options: loadEdgesOptions, id2?: ID) {
+  const { id1, edgeType, context, queryOptions } = options;
   const edgeData = await loadEdgeData(edgeType);
   if (!edgeData) {
     throw new Error(`error loading edge data for ${edgeType}`);
   }
   const { cls, fields } = getEdgeClauseAndFields(
-    clause.And(clause.Eq("id1", id1), clause.Eq("edge_type", edgeType)),
+    clause.AndOptional(clause.Eq("edge_type", edgeType), queryOptions?.clause),
     options,
   );
-
-  const row = await loadRow({
-    tableName: edgeData.edgeTable,
-    fields: fields,
-    clause: cls,
-    context,
-  });
-  if (!row) {
-    return null;
+  const tableName = edgeData.edgeTable;
+  const query = {
+    tableName,
+    fields,
+    clause: clause.AndOptional(
+      clause.Eq("id1", id1),
+      id2 === undefined ? undefined : clause.Eq("id2", id2),
+      cls,
+    ),
+  };
+  const cache = context?.cache;
+  if (!cache?.loadCachedRow) {
+    return loadRow({ ...query, context });
   }
-  return new AssocEdge(row);
+  return cache.loadCachedRow(query, () => {
+    // Only the ID predicates vary within a batch. Keep unique lookups
+    // separate from pairs and construct typed edges after sharing raw rows.
+    const key =
+      "assocEdgePoint:" +
+      JSON.stringify([tableName, fields, cls.instanceKey(), id2 === undefined]);
+    const loader = cache.getLoader(key, () =>
+      createEdgePointLoader(
+        { tableName, fields, clause: cls },
+        key,
+        queryRow,
+        queryRows,
+      ),
+    );
+    return loader.load({ id1, id2 });
+  });
+}
+
+export async function loadUniqueEdge(
+  options: loadEdgesOptions,
+): Promise<AssocEdge | null> {
+  const row = await loadEdgeRow(options);
+  return row ? new AssocEdge(row) : null;
 }
 
 export async function loadUniqueNode<
@@ -1617,18 +1635,7 @@ interface loadEdgeForIDOptions<T extends AssocEdge>
 export async function loadEdgeForID2<T extends AssocEdge>(
   options: loadEdgeForIDOptions<T>,
 ): Promise<T | undefined> {
-  const {
-    cls: actualClause,
-    fields,
-    tableName,
-  } = await loadEdgesInfo(options, options.id2);
-
-  const row = await loadRow({
-    tableName,
-    fields,
-    clause: actualClause,
-    context: options.context,
-  });
+  const row = await loadEdgeRow(options, options.id2);
   if (row) {
     return new options.ctr(row);
   }

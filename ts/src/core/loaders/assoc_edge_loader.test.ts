@@ -4,7 +4,15 @@ import { v4 as uuidv4 } from "uuid";
 import { TestContext } from "../../testutils/context/test_context";
 import { setLogLevels } from "../logger";
 import { MockLogs } from "../../testutils/mock_log";
-import { AssocEdge, getDefaultLimit } from "../ent";
+import {
+  AssocEdge,
+  getDefaultLimit,
+  loadEdgeForID2,
+  loadUniqueEdge,
+} from "../ent";
+import { AllowIfEdgeExistsRule, AlwaysDenyPrivacyPolicy } from "../privacy";
+import { UserToContactsQuery } from "../../testutils/fake_data/user_query";
+import { getLoaderMaxBatchSize, setLoaderMaxBatchSize } from "./loader";
 import { getContextCacheKey } from "../context";
 import { buildQuery, OrderBy } from "../query_impl";
 import {
@@ -15,6 +23,8 @@ import {
 import * as clause from "../clause";
 
 import {
+  Allow,
+  Skip,
   Context,
   EdgeQueryableDataOptions,
   ID,
@@ -115,6 +125,33 @@ describe("postgres", () => {
     ml.restore();
     await tdb.afterAll();
   });
+  test("maps Postgres UUIDs back to the spelling used by each caller", async () => {
+    const [user, [a, b]] = await createAllContacts({ ctx, slice: 2 });
+    const loader = getNewContactsLoader();
+    const [first, second] = await Promise.all([
+      loader.loadEdgeForID2(
+        String(user.id).toUpperCase(),
+        String(a.id).replace(/-/g, ""),
+      ),
+      loader.loadEdgeForID2(user.id, b.id),
+    ]);
+    expect(first?.id2).toBe(a.id);
+    expect(second?.id2).toBe(b.id);
+  });
+
+  test("a non-unique result does not poison other unique lookups or cache a miss", async () => {
+    const [user] = await createAllContacts({ ctx, slice: 2 });
+    const [other, [contact]] = await createAllContacts({ ctx, slice: 1 });
+    const read = (id1: ID) =>
+      loadUniqueEdge({ id1, edgeType: EdgeType.UserToContacts, context: ctx });
+    ml.clear();
+    const [invalid, valid] = await Promise.all([read(user.id), read(other.id)]);
+    expect(invalid).toBeNull();
+    expect(valid?.id2).toBe(contact.id);
+    expect(await read(user.id)).toBeNull();
+    expect(ml.errors).toHaveLength(2);
+  });
+
   commonTests();
 });
 
@@ -204,6 +241,151 @@ describe("sqlite global ", () => {
 });
 
 function commonTests() {
+  describe("single-edge reads", () => {
+    const edgeType = EdgeType.UserToContacts;
+    const selects = () =>
+      ml.logs.filter((l) => l.query?.includes("FROM user_to_contacts_table"));
+
+    test.each([
+      true,
+      false,
+    ])("shares a lookup across public APIs (found = %s)", async (found) => {
+      const [user, [contact]] = await createAllContacts({ ctx, slice: 1 });
+      const id1 = user.id;
+      const id2 = found ? contact.id : uuidv4();
+      const direct = () =>
+        loadEdgeForID2({ id1, id2, edgeType, context: ctx, ctr: AssocEdge });
+      const loader = getConfigurableContactsLoader(true, {});
+      const rule = new AllowIfEdgeExistsRule(id1, id2, edgeType);
+      ml.clear();
+      const [plain, custom, policy] = await Promise.all([
+        direct(),
+        loader.loadEdgeForID2(id1, id2),
+        rule.apply(user.viewer),
+      ]);
+      expect(policy).toEqual(found ? Allow() : Skip());
+      if (found) {
+        expect(plain?.constructor).toBe(AssocEdge);
+        expect(custom?.constructor).toBe(CustomEdge);
+        expect(custom?.id2).toBe(id2);
+      } else {
+        expect(plain).toBeUndefined();
+        expect(custom).toBeUndefined();
+      }
+      expect(
+        await UserToContactsQuery.query(user.viewer, user).queryID2(id2),
+      ).toEqual(plain);
+      expect(await direct()).toEqual(plain);
+      expect(selects()).toHaveLength(1);
+
+      const uncached = getNewContactsLoader(false);
+      await Promise.all([1, 2, 3].map(() => uncached.loadEdgeForID2(id1, id2)));
+      expect(selects()).toHaveLength(4);
+    });
+
+    test("queryAllID2 batches sources and keeps missing edges out of the map", async () => {
+      const [a, [contact]] = await createAllContacts({ ctx, slice: 1 });
+      const b = await createTestUser({}, ctx);
+      const c = await createTestUser({}, ctx);
+      await addEdge(c, FakeUserSchema, edgeType, false, contact);
+      ml.clear();
+      const query = UserToContactsQuery.query(a.viewer, [a, b, c]);
+      const edges = await query.queryAllID2(contact.id);
+      expect(edges.get(a.id)?.id2).toBe(contact.id);
+      expect(edges.get(c.id)?.id2).toBe(contact.id);
+      expect(edges.has(b.id)).toBe(false);
+      expect(
+        await getNewContactsLoader().loadEdgeForID2(b.id, contact.id),
+      ).toBeUndefined();
+      expect(selects()).toHaveLength(1);
+      expect(selects()[0].query).toContain("id1 IN");
+
+      // A warmed row cache must not bypass a new query's source policy.
+      const denied = UserToContactsQuery.query(a.viewer, [a, b, c]);
+      jest
+        .spyOn(denied, "getPrivacyPolicy")
+        .mockReturnValue(AlwaysDenyPrivacyPolicy);
+      expect(await denied.queryAllID2(contact.id)).toEqual(new Map());
+      expect(selects()).toHaveLength(1);
+    });
+
+    test("batches exact pairs and separates predicates and unique reads", async () => {
+      const [a, [x]] = await createAllContacts({ ctx, slice: 1 });
+      const [b, [y]] = await createAllContacts({ ctx, slice: 1 });
+      const loader = getNewContactsLoader();
+      const readUnique = (id1: ID) =>
+        loadUniqueEdge({ id1, edgeType, context: ctx });
+      const filtered = getConfigurableContactsLoader(true, {
+        clause: clause.Eq("id2", y.id),
+      });
+      const missing = uuidv4();
+      ml.clear();
+      const [by, ay, ax, bx, hidden, first, absent, second] = await Promise.all(
+        [
+          loader.loadEdgeForID2(b.id, y.id),
+          loader.loadEdgeForID2(a.id, y.id),
+          loader.loadEdgeForID2(a.id, x.id),
+          loader.loadEdgeForID2(b.id, x.id),
+          filtered.loadEdgeForID2(a.id, x.id),
+          readUnique(a.id),
+          readUnique(missing),
+          readUnique(b.id),
+        ],
+      );
+      expect([by?.id2, ay, ax?.id2, bx, hidden]).toEqual([
+        y.id,
+        undefined,
+        x.id,
+        undefined,
+        undefined,
+      ]);
+      expect([first?.id2, absent, second?.id2]).toEqual([x.id, null, y.id]);
+      expect(await readUnique(missing)).toBeNull();
+      expect(selects()).toHaveLength(3);
+      expect(selects().some((l) => l.query.includes(" OR "))).toBe(true);
+    });
+
+    test("respects the configured batch limit and retries failed batches", async () => {
+      const [user, [contact]] = await createAllContacts({ ctx, slice: 1 });
+      const limit = getLoaderMaxBatchSize();
+      setLoaderMaxBatchSize(2);
+      try {
+        const loader = getNewContactsLoader();
+        ml.clear();
+        await Promise.all(
+          [contact.id, uuidv4(), uuidv4()].map((id) =>
+            loader.loadEdgeForID2(user.id, id),
+          ),
+        );
+        expect(selects()).toHaveLength(2);
+        const broken = getConfigurableContactsLoader(true, {
+          clause: clause.Eq("nonexistent_field", 1),
+        });
+        const missing = uuidv4();
+        const lookup = () =>
+          Promise.all([
+            broken.loadEdgeForID2(user.id, contact.id),
+            broken.loadEdgeForID2(user.id, missing),
+          ]);
+        await expect(lookup()).rejects.toThrow();
+        await expect(lookup()).rejects.toThrow();
+        expect(selects()).toHaveLength(4);
+      } finally {
+        setLoaderMaxBatchSize(limit);
+      }
+    });
+
+    test("a held loader observes a new edge after caching a miss", async () => {
+      const [, [contact]] = await createAllContacts({ ctx, slice: 1 });
+      const user = await createTestUser({}, ctx);
+      const loader = getNewContactsLoader();
+      const read = () => loader.loadEdgeForID2(user.id, contact.id);
+      expect(await read()).toBeUndefined();
+      await addEdge(user, FakeUserSchema, edgeType, false, contact);
+      expect((await read())?.id2).toBe(contact.id);
+    });
+  });
+
   describe("configurable loader cache keys", () => {
     test("defaulted options reuse the same loader", () => {
       const localCtx = new TestContext();
