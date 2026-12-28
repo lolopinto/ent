@@ -107,6 +107,36 @@ describe("sqlite", () => {
 });
 
 function commonTests() {
+  test("grouped counts match input positions using the column's equality", async () => {
+    const postgres = DB.getDialect() === Dialect.Postgres;
+    const pool = DB.getInstance().getPool();
+    if (postgres) {
+      await pool.query("CREATE EXTENSION IF NOT EXISTS citext");
+    }
+    const type = postgres ? "citext" : "TEXT COLLATE NOCASE";
+    await pool.query(`CREATE TABLE roles (id ${type} PRIMARY KEY)`);
+    await pool.query(
+      `CREATE TABLE permissions (role_id ${type} REFERENCES roles(id), active integer)`,
+    );
+    await pool.query("INSERT INTO roles VALUES ('Admin'), ('Editor')");
+    await pool.query(
+      "INSERT INTO permissions VALUES ('admin', 1), ('Admin', 0), ('Editor', 1), ('editor', 1)",
+    );
+    const loader = new RawCountLoaderFactory({
+      tableName: "permissions",
+      groupCol: "role_id",
+      clause: clause.Eq("active", 1),
+    }).createLoader(new TestContext());
+    ml.clear();
+    const keys = ["Admin", "Editor", "ADMIN", "missing", "editor"];
+    expect(await Promise.all(keys.map((key) => loader.load(key)))).toEqual([
+      1, 2, 1, 0, 2,
+    ]);
+    expect(
+      ml.logs.filter((l) => l.query?.includes("FROM permissions")),
+    ).toHaveLength(1);
+  });
+
   test("large grouped counts infer the type of non-UUID columns", async () => {
     const [_, [contact]] = await createAllContacts({ slice: 1 });
     const loader = new RawCountLoaderFactory({
@@ -457,21 +487,19 @@ function verifyGroupedQuery(ids: ID[]) {
   // loader, we combine the query...
   const expQuery = buildQuery({
     tableName: "fake_contacts",
-    fields: [
-      "count(1) as count",
-      "user_id",
-      ...(DB.getDialect() === Dialect.Postgres
-        ? ["pg_typeof(user_id)::text as __ent_group_type"]
-        : []),
-    ],
+    fields: ["count(1) as count", "user_id as group_key"],
     clause: clause.UuidIn("user_id", ids),
     groupby: "user_id",
   });
   expect(ml.logs.length).toBe(1);
-  expect(ml.logs[0]).toEqual({
-    query: expQuery,
-    values: ids,
-  });
+  expect(ml.logs[0].query).toContain(expQuery);
+  expect(ml.logs[0].query).toContain(
+    "JOIN __ent_inputs ON group_key = input_key",
+  );
+  expect(ml.logs[0].values).toEqual([
+    ...ids,
+    ...(DB.getDialect() === Dialect.SQLite ? ids : []),
+  ]);
 }
 
 function verifyGroupedCacheHit(ids: ID[]) {

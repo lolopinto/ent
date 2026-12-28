@@ -1,13 +1,13 @@
 import DataLoader from "dataloader";
 import {
-  LoadRowOptions,
   ID,
   Context,
   Loader,
   LoaderFactory,
   SelectBaseDataOptions,
 } from "../base";
-import { loadRow, loadRows } from "../ent";
+import { loadRow, performRawQuery } from "../ent";
+import { buildQueryData } from "../query_impl";
 import DB, { Dialect } from "../db";
 import * as clause from "../clause";
 import {
@@ -65,7 +65,11 @@ export function createCountDataLoader<K extends any>(
       ? `rawCountLoader:${options.tableName}:clause`
       : `rawCountLoader:${options.tableName}`;
   const loaderOptions: DataLoader.Options<K, number> = {
-    maxBatchSize: getLoaderMaxBatchSize(),
+    // SQLite binds the input keys twice. Leave room for the shared filter.
+    maxBatchSize:
+      DB.getDialect() === Dialect.SQLite
+        ? Math.min(getLoaderMaxBatchSize(), 400)
+        : getLoaderMaxBatchSize(),
     cacheMap: createLoaderCacheMap(options),
   };
 
@@ -90,37 +94,36 @@ export function createCountDataLoader<K extends any>(
         cls = clause.And(cls, options.clause);
       }
 
-      const fields = ["count(1) as count", options.groupCol];
-      // A group column need not be the primary key. Identical-looking strings
-      // can be distinct in a text column and equal in a UUID column.
-      if (DB.getDialect() === Dialect.Postgres) {
-        fields.push(`pg_typeof(${options.groupCol})::text as __ent_group_type`);
-      }
-      const rowOptions: LoadRowOptions = {
-        ...options,
-        fields,
+      // Let the database match each group to every equivalent input. The
+      // returned spelling alone cannot tell us which keys compare equal.
+      const grouped = buildQueryData({
+        tableName: options.tableName,
+        fields: ["count(1) as count", `${options.groupCol} as group_key`],
         groupby: options.groupCol,
         clause: cls,
-        context,
-      };
-
-      const rows = await loadRows(rowOptions);
-
-      const uuid = rows[0]?.__ent_group_type === "uuid";
-      const groupKey = (key: K) =>
-        uuid ? String(key).replace(/[{}-]/g, "").toLowerCase() : key;
-      const groups = keys.map(groupKey);
-      const counts = new Map(groups.map((key) => [key, 0]));
+      });
+      // The IN predicate above gives PostgreSQL the column type before the
+      // same parameters appear in VALUES. SQLite uses positional bindings.
+      const postgres = DB.getDialect() === Dialect.Postgres;
+      const inputs = keys.map(
+        (_, i) => `(${i}, ${postgres ? "$" + (i + 1) : "?"})`,
+      );
+      const sql =
+        `WITH __ent_counts AS (${grouped.query}), ` +
+        `__ent_inputs(pos, input_key) AS (VALUES ${inputs.join(", ")}) ` +
+        "SELECT pos, count FROM __ent_counts JOIN __ent_inputs ON group_key = input_key";
+      const bind = (values: any[]) =>
+        postgres ? values : values.concat(values.slice(0, keys.length));
+      const rows = await performRawQuery(
+        sql,
+        bind(grouped.values),
+        bind(grouped.logValues),
+      );
+      const counts = new Array<number>(keys.length).fill(0);
       for (const row of rows) {
-        const id = groupKey(row[options.groupCol]);
-        if (!counts.has(id)) {
-          throw new Error(
-            `malformed query. got ${id} back but didn't query for it`,
-          );
-        }
-        counts.set(id, parseInt(row.count, 10));
+        counts[row.pos] = parseInt(row.count, 10);
       }
-      return groups.map((key) => counts.get(key)!);
+      return counts;
     },
     loaderOptions,
     {

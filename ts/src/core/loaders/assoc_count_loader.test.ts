@@ -600,13 +600,7 @@ function verifyGroupedQuery(ids: ID[], disableTransformations?: boolean) {
   // loader, we combine the query...
   const expQuery = buildQuery({
     tableName: "user_to_contacts_table",
-    fields: [
-      "count(1) as count",
-      "id1",
-      ...(DB.getDialect() === Dialect.Postgres
-        ? ["pg_typeof(id1)::text as __ent_group_type"]
-        : []),
-    ],
+    fields: ["count(1) as count", "id1 as group_key"],
     clause: clause.AndOptional(
       clause.UuidIn("id1", ids),
       clause.Eq("edge_type", EdgeType.UserToContacts),
@@ -617,10 +611,13 @@ function verifyGroupedQuery(ids: ID[], disableTransformations?: boolean) {
     groupby: "id1",
   });
   expect(ml.logs.length).toBe(1);
-  expect(ml.logs[0]).toEqual({
-    query: expQuery,
-    values: [...ids, EdgeType.UserToContacts],
-  });
+  expect(ml.logs[0].query).toContain(expQuery);
+  expect(ml.logs[0].query).toContain("JOIN __ent_inputs ON group_key = input_key");
+  expect(ml.logs[0].values).toEqual([
+    ...ids,
+    EdgeType.UserToContacts,
+    ...(DB.getDialect() === Dialect.SQLite ? ids : []),
+  ]);
 }
 
 function verifyGroupedCacheHit(ids: ID[]) {
