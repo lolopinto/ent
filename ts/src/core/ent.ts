@@ -1551,9 +1551,11 @@ async function loadEdgeRow(options: loadEdgesOptions, id2?: ID) {
   const query = {
     tableName,
     fields,
+    // A single-element IN renders as equality and keeps the bound type in
+    // the cache key. SQLite distinguishes numeric 1 from the text "1".
     clause: clause.AndOptional(
-      clause.Eq("id1", id1),
-      id2 === undefined ? undefined : clause.Eq("id2", id2),
+      new clause.inClause("id1", [id1], null),
+      id2 === undefined ? undefined : new clause.inClause("id2", [id2], null),
       cls,
     ),
   };
@@ -1572,7 +1574,7 @@ async function loadEdgeRow(options: loadEdgesOptions, id2?: ID) {
         { tableName, fields, clause: cls },
         key,
         queryRow,
-        queryRows,
+        performRawQuery,
       ),
     );
     return loader.load({ id1, id2 });

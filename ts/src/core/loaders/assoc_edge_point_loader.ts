@@ -2,6 +2,7 @@ import { Data, ID, Loader, LoadRowOptions } from "../base";
 import * as clause from "../clause";
 import DB, { Dialect } from "../db";
 import { log } from "../logger";
+import { buildQueryData } from "../query_impl";
 import { getLoaderMaxBatchSize, InstrumentedDataLoader } from "./loader";
 
 interface Point {
@@ -53,27 +54,78 @@ function pointClause(points: readonly Point[]) {
   );
 }
 
+// SQLite applies the TEXT affinity of the edge columns to numeric bindings.
+// Join the original parameters with their positions so that SQLite itself
+// matches e.g. a bound 1 against "1.0", including mixed text/number batches.
+function sqlitePointQuery(base: LoadRowOptions, points: readonly Point[]) {
+  const unique = points[0].id2 === undefined;
+  const values: ID[] = [];
+  const tuples = points.map(({ id1, id2 }, index) => {
+    values.push(id1);
+    if (id2 !== undefined) {
+      values.push(id2);
+    }
+    return unique ? `(${index}, ?)` : `(${index}, ?, ?)`;
+  });
+  const columns = unique
+    ? "__ent_pos, __ent_src"
+    : "__ent_pos, __ent_src, __ent_dst";
+  const match = unique
+    ? "id1 = p.__ent_src"
+    : "id1 = p.__ent_src AND id2 = p.__ent_dst";
+  const select = buildQueryData({
+    ...base,
+    fields: [...base.fields, "p.__ent_pos"],
+    join: [
+      {
+        tableName: "__ent_points",
+        alias: "p",
+        clause: clause.Expression(match),
+      },
+    ],
+  });
+  return {
+    query: `WITH __ent_points(${columns}) AS (VALUES ${tuples.join(", ")}) ${select.query}`,
+    values: [...values, ...select.values],
+    logValues: [...values, ...select.logValues],
+  };
+}
+
 export function createEdgePointLoader(
   base: LoadRowOptions,
   identity: string,
   readOne: (options: LoadRowOptions) => Promise<Result>,
-  readMany: (options: LoadRowOptions) => Promise<Data[]>,
+  readMany: (sql: string, values: any[], logValues: any[]) => Promise<Data[]>,
 ): Loader<Point, Result> {
   const loader = new InstrumentedDataLoader<Point, Result>(
     "assocEdgePointLoader",
     async (points) => {
-      const query = {
+      const query = () => ({
         ...base,
         clause: clause.And(pointClause(points), base.clause),
-      };
+      });
       if (points.length === 1) {
-        return [await readOne(query)];
+        return [await readOne(query())];
       }
 
       const unique = points[0].id2 === undefined;
-      const matches = new Map<string, Result>();
-      for (const row of await readMany(query)) {
-        const key = pointKey(row.id1, unique ? undefined : row.id2);
+      const indexed =
+        DB.getDialect() === Dialect.SQLite &&
+        points.some(
+          ({ id1, id2 }) => typeof id1 === "number" || typeof id2 === "number",
+        );
+      const matches = new Map<string | number, Result>();
+      const batch = indexed
+        ? sqlitePointQuery(base, points)
+        : buildQueryData(query());
+      const rows = await readMany(batch.query, batch.values, batch.logValues);
+      for (const row of rows) {
+        const key = indexed
+          ? row.__ent_pos
+          : pointKey(row.id1, unique ? undefined : row.id2);
+        if (indexed) {
+          delete row.__ent_pos;
+        }
         if (matches.has(key)) {
           // Match loadRow's handling of a violated uniqueness constraint.
           log("error", "got more than one row for edge in " + base.tableName);
@@ -82,8 +134,8 @@ export function createEdgePointLoader(
           matches.set(key, row);
         }
       }
-      return points.map(({ id1, id2 }) => {
-        const key = pointKey(id1, id2);
+      return points.map(({ id1, id2 }, index) => {
+        const key = indexed ? index : pointKey(id1, id2);
         return matches.has(key) ? matches.get(key) : null;
       });
     },

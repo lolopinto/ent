@@ -1,6 +1,8 @@
 import { cacheDiagnosticKey } from "../cache_utils";
 import { v4 as uuidv4 } from "uuid";
 
+import { EdgeOperation } from "../../action/operations";
+import DB from "../db";
 import { TestContext } from "../../testutils/context/test_context";
 import { setLogLevels } from "../logger";
 import { MockLogs } from "../../testutils/mock_log";
@@ -37,6 +39,7 @@ import {
   FakeContact,
   EdgeType,
   FakeUserSchema,
+  NodeType,
   CustomEdge,
 } from "../../testutils/fake_data/index";
 import {
@@ -205,6 +208,85 @@ describe("sqlite", () => {
   afterAll(async () => {
     ml.restore();
   });
+
+  test("numeric edge IDs preserve SQLite binding for pairs, unique edges and privacy", async () => {
+    const edgeType = EdgeType.UserToContacts;
+    const db = DB.getInstance().getSQLiteClient();
+    const add = async (id1: ID, id2: ID) => {
+      const user = new FakeUser(ctx.viewer, {
+        id: id1,
+        created_at: new Date(),
+        updated_at: new Date(),
+      });
+      const action = new SimpleAction(
+        ctx.viewer,
+        FakeUserSchema,
+        new Map(),
+        WriteOperation.Edit,
+        user,
+      );
+      const op = EdgeOperation.outboundEdge(
+        action.builder,
+        edgeType,
+        id2,
+        NodeType.FakeContact,
+      );
+      await op.preFetch(db);
+      op.performWriteSync(db, ctx);
+    };
+    // Generated SQLite edges have TEXT IDs. The shared fake table declares
+    // UUID, to which SQLite gives numeric affinity.
+    db.execSync(`CREATE TEMP TABLE user_to_contacts_table (
+      id1 TEXT, id1_type TEXT, edge_type TEXT, id2 TEXT, id2_type TEXT,
+      time TEXT, data TEXT, PRIMARY KEY (id1, edge_type, id2)
+    )`);
+    try {
+      await add(1, 2);
+      await add(3, 4);
+      await add("1", "other");
+
+      const loader = getNewContactsLoader();
+      const pairs = () =>
+        Promise.all([
+          loader.loadEdgeForID2(1, 2),
+          loader.loadEdgeForID2(3, 4),
+          loader.loadEdgeForID2("1", 2),
+          loader.loadEdgeForID2("1", "other"),
+          loader.loadEdgeForID2(1, "2"),
+        ]);
+      ml.clear();
+      const results = await pairs();
+      expect(results.map((e) => e?.id2)).toEqual([
+        "2.0",
+        "4.0",
+        undefined,
+        "other",
+        undefined,
+      ]);
+      expect(await pairs()).toEqual(results);
+      const unique = await Promise.all(
+        [1, 3, "1"].map((id1) =>
+          loadUniqueEdge({ id1, edgeType, context: ctx }),
+        ),
+      );
+      expect(unique.map((e) => e?.id2)).toEqual(["2.0", "4.0", "other"]);
+      expect(
+        ml.logs.filter((l) => l.query?.includes("FROM user_to_contacts_table")),
+      ).toHaveLength(2);
+
+      ctx.cache.reset();
+      const check = (id1: number, id2: number) =>
+        new AllowIfEdgeExistsRule(id1, id2, edgeType).apply(ctx.viewer);
+      expect(await Promise.all([check(1, 2), check(3, 4)])).toEqual([
+        Allow(),
+        Allow(),
+      ]);
+      expect(await check(1, 2)).toEqual(Allow());
+    } finally {
+      db.execSync("DROP TABLE temp.user_to_contacts_table");
+    }
+  });
+
   commonTests();
 });
 
@@ -367,8 +449,12 @@ function commonTests() {
             broken.loadEdgeForID2(user.id, contact.id),
             broken.loadEdgeForID2(user.id, missing),
           ]);
-        await expect(lookup()).rejects.toThrow();
-        await expect(lookup()).rejects.toThrow();
+        // Native SQLite errors can originate in another Jest environment.
+        const failure = {
+          message: expect.stringContaining("nonexistent_field"),
+        };
+        await expect(lookup()).rejects.toMatchObject(failure);
+        await expect(lookup()).rejects.toMatchObject(failure);
         expect(selects()).toHaveLength(4);
       } finally {
         setLoaderMaxBatchSize(limit);

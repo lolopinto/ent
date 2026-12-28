@@ -1963,6 +1963,20 @@ export function assocTests(ml: MockLogs, global = false) {
       expect(idsFromUser.length).toBe(postDeletedCount);
     });
 
+    test("a page cursor does not change point lookups on a reused query", async () => {
+      const viewer = new IDViewer(user.id, { context: new TestContext() });
+      const start = () => getQuery(viewer).withoutTransformations();
+      const first = start().first(1);
+      const [id2] = await first.queryIDs();
+      const { endCursor } = await first.queryPageInfo();
+      const next = start().first(1, endCursor);
+      const before = await next.queryID2(id2);
+      expect(before?.id2).toBe(id2);
+      expect(await next.queryIDs()).not.toContain(id2);
+      expect(await next.queryID2(id2)).toEqual(before);
+      expect((await next.queryAllID2(id2)).get(user.id)).toEqual(before);
+    });
+
     test("ID2 lookups respect the query's transformation setting", async () => {
       await deleteEdges();
       const id2 = friendRequests[0].id;
