@@ -128,6 +128,7 @@ export class RawQueryOperation<
         logQuery(q.query, q.logValues || []);
         await queryer.query(q.query, q.values);
       }
+      context?.cache?.clearCache();
     }
   }
 
@@ -140,6 +141,7 @@ export class RawQueryOperation<
         logQuery(q.query, q.logValues || []);
         queryer.execSync(q.query, q.values);
       }
+      context?.cache?.clearCache();
     }
   }
 }

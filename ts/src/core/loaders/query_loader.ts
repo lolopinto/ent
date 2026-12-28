@@ -27,7 +27,6 @@ import {
   createLoaderCacheMap,
   InstrumentedDataLoader,
   getCustomLoader,
-  getLoader,
   getLoaderMaxBatchSize,
 } from "./loader";
 import { ObjectLoaderFactory } from "./object_loader";
@@ -326,11 +325,7 @@ export class QueryLoaderFactory<K extends any>
   }
 
   createLoader(context?: Context) {
-    return getLoader(
-      this,
-      () => new QueryLoader(this.options, context, undefined, this.name),
-      context,
-    );
+    return this.createConfigurableLoader({}, context);
   }
 
   createConfigurableLoader(
@@ -355,23 +350,20 @@ export class QueryLoaderFactory<K extends any>
       return new QueryDirectLoader(queryOptions, options, context);
     }
 
+    // A generated query name alone cannot identify the caller's filters.
+    const key = stableStringify({
+      name,
+      table: queryOptions.tableName,
+      groupCol: queryOptions.groupCol,
+      fields: getSelectFieldsKey(queryOptions.fields),
+      baseClause: queryOptions.clause?.instanceKey(),
+      clause: options.clause?.instanceKey(),
+      limit: options.limit || getDefaultLimit(),
+      orderby: getOrderByKey(getOrderByLocal(queryOptions, options)),
+      disableTransformations: options.disableTransformations ?? false,
+      prime: queryOptions.toPrime?.map((factory) => factory.name),
+    });
     if (options.clause) {
-      const effectiveOrderBy = getOrderByLocal(queryOptions, options);
-      const effectiveLimit = options.limit || getDefaultLimit();
-      const disableTransformations = options.disableTransformations ?? false;
-      const keyParts = [
-        name,
-        `clause:${options.clause.instanceKey()}`,
-        queryOptions.clause
-          ? `baseClause:${queryOptions.clause.instanceKey()}`
-          : undefined,
-        `limit:${effectiveLimit}`,
-        `orderby:${getOrderByKey(effectiveOrderBy)}`,
-        `disableTransformations:${disableTransformations}`,
-      ];
-      const key = keyParts
-        .filter((part): part is string => Boolean(part))
-        .join(":");
       return getCustomLoader(
         key,
         () => new QueryDirectLoader(queryOptions, options, context),
@@ -379,12 +371,6 @@ export class QueryLoaderFactory<K extends any>
       );
     }
 
-    const effectiveOrderBy = getOrderByLocal(queryOptions, options);
-    const effectiveLimit = options.limit || getDefaultLimit();
-    const disableTransformations = options.disableTransformations ?? false;
-    const key = `${name}:limit:${effectiveLimit}:orderby:${getOrderByKey(
-      effectiveOrderBy,
-    )}:disableTransformations:${disableTransformations}`;
     return getCustomLoader(
       key,
       () => new QueryLoader(queryOptions, context, options, key),

@@ -414,6 +414,9 @@ export async function executeOperations(
       transactionOpen = false;
     }
 
+    // Reads through the pool may have seen the old state between the last
+    // write and COMMIT. Invalidate before post-fetch hooks and observers.
+    context?.cache?.clearCache();
     if (executor.postFetch) {
       await executor.postFetch(client, context);
     }
@@ -427,6 +430,8 @@ export async function executeOperations(
         log("error", rollbackError);
       }
     }
+    // Discard any values read from the failed transaction.
+    context?.cache?.clearCache();
     log("error", e);
     throw e;
   } finally {

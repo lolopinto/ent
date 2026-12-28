@@ -87,6 +87,8 @@ export type QueryOptions = Required<
   >;
 
 interface cache {
+  // Changes on invalidation. Older custom caches may omit it.
+  readonly queryCacheVersion?: number;
   getLoader<K, V>(name: string, create: () => Loader<K, V>): Loader<K, V>;
   getLoaderWithLoadMany<K, V>(
     name: string,

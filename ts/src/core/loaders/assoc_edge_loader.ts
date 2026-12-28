@@ -20,7 +20,7 @@ import {
   loadTwoWayEdges,
   performRawQuery,
 } from "../ent";
-import { stableStringify } from "../cache_utils";
+import { referenceKey, stableStringify } from "../cache_utils";
 import { memoizeNoArgs } from "../memoize";
 import { getOrderByKey, OrderBy } from "../query_impl";
 import {
@@ -212,6 +212,7 @@ export class AssocDirectEdgeLoader<T extends AssocEdge>
 {
   private loader: DataLoader<ID, T[]> | undefined;
   private loaderFn: (() => Promise<DataLoader<ID, T[]>>) | undefined;
+  private version?: number;
   constructor(
     private edgeType: string,
     private edgeCtr: AssocEdgeConstructor<T>,
@@ -264,6 +265,13 @@ export class AssocDirectEdgeLoader<T extends AssocEdge>
   async load(id: ID) {
     if (this.loaderFn) {
       const loader = await this.loaderFn();
+      // Direct loaders are not in the context registry. A caller may keep
+      // one across a write or reset, including after a filtered read.
+      const version = this.context?.cache?.queryCacheVersion;
+      if (this.version !== version) {
+        loader.clearAll();
+        this.version = version;
+      }
       return loader.load(id);
     }
     return loadCustomEdges({
@@ -338,30 +346,22 @@ export class AssocEdgeLoaderFactory<T extends AssocEdge>
     if (!this.isConstructor(edgeCtr)) {
       edgeCtr = edgeCtr();
     }
-    // rename to make TS happy
-    let ctr: AssocEdgeConstructor<T> = edgeCtr;
-
-    // there's a clause which implies there's an offset or something else complicated
-    // let's be simple for now and just return a regular Loader that does nothing fancy and hits
-    // the db for each query
-    // or no context. just do the simple query
-    if (options?.clause || !context) {
-      return new AssocDirectEdgeLoader(
-        this.edgeType,
-        edgeCtr,
-        options,
-        context,
-      );
+    const ctr = edgeCtr;
+    if (options.clause || !context) {
+      return new AssocDirectEdgeLoader(this.edgeType, ctr, options, context);
     }
 
+    // This loader caches constructed edges, so the constructor matters.
     const effectiveOptions = getEffectiveOptions(options);
-    const key = `${this.name}:limit:${effectiveOptions.limit}:orderby:${getOrderByKey(
-      effectiveOptions.orderby ?? getDefaultOrderBy(),
-    )}:disableTransformations:${effectiveOptions.disableTransformations}`;
+    const key = stableStringify({
+      name: this.name,
+      constructor: referenceKey(ctr),
+      ...getBatchConfiguration(effectiveOptions),
+    });
     return getCustomLoader(
       key,
       () => new AssocEdgeLoader(this.edgeType, ctr, effectiveOptions, context),
       context,
-    ) as AssocEdgeLoader<T>;
+    ) as AssocLoader<T>;
   }
 }

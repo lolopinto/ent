@@ -545,6 +545,35 @@ function commonTests() {
     verifyMultiCountQueryCacheMiss([id]);
   });
 
+  test("a retained filtered loader observes edge deletion", async () => {
+    const [user, [contact]] = await createAllContacts({ ctx, slice: 1 });
+    const loader = getConfigurableContactsLoader(true, {
+      clause: clause.Eq("id2", contact.id),
+    });
+    expect(await loader.load(user.id)).toHaveLength(1);
+    const action = new SimpleAction(
+      user.viewer,
+      FakeUserSchema,
+      new Map(),
+      WriteOperation.Edit,
+      user,
+    );
+    action.builder.orchestrator.removeOutboundEdge(
+      contact.id,
+      EdgeType.UserToContacts,
+    );
+    await action.saveX();
+    expect(await loader.load(user.id)).toEqual([]);
+  });
+
+  test("the same edge type can have different constructors", async () => {
+    const [user] = await createAllContacts({ ctx, slice: 1 });
+    const plain = await getNewContactsLoader().load(user.id);
+    const custom = await getConfigurableContactsLoader(true, {}).load(user.id);
+    expect(plain[0].constructor).toBe(AssocEdge);
+    expect(custom[0].constructor).toBe(CustomEdge);
+  });
+
   test("direct loader with clause memoizes same id", async () => {
     const [user] = await createAllContacts({ ctx });
     const loader = getConfigurableContactsLoader(true, {

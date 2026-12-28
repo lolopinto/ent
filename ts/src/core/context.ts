@@ -81,6 +81,11 @@ export function getContextCacheKey(options: QueryOptions): string {
 }
 
 export class ContextCache {
+  private version = 0;
+  get queryCacheVersion() {
+    return this.version;
+  }
+
   loaders: Map<string, Loader<any, any>> = new Map();
   // we should eventually combine the two but better for typing to be separate for now
   loaderWithLoadMany: Map<string, LoaderWithLoadMany<any, any>> = new Map();
@@ -188,6 +193,7 @@ export class ContextCache {
   }
 
   clearCache(): void {
+    this.version++;
     this.discardedLoaders.forEach((l) => l.clearAll());
 
     for (const [_key, loader] of this.loaders) {
