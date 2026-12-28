@@ -8,6 +8,7 @@
     "example": "examples"
   },
   "dependencies": {
+    "@fastify/busboy": "3.2.7",
     "@types/node": "25.0.3",
     "dataloader": "2.2.3",
     "glob": "14.0.9",
@@ -23,13 +24,9 @@
   "peerDependencies": {
     "@swc-node/register": "1.6.8",
     "better-sqlite3": "12.5.0",
-    "graphql": "16.12.0",
-    "graphql-upload": "15.0.2"
+    "graphql": "16.12.0"
   },
   "peerDependenciesMeta": {
-    "graphql-upload": {
-      "optional": true
-    },
     "better-sqlite3": {
       "optional": true
     },
@@ -57,11 +54,9 @@
     "better-sqlite3": "12.5.0",
     "email-addresses": "5.0.0",
     "express": "5.2.1",
-    "fs-capacitor": "6.2.0",
     "graphql": "16.12.0",
     "graphql-helix": "1.13.0",
     "graphql-type-json": "0.3.2",
-    "graphql-upload": "15.0.2",
     "jest": "30.5.2",
     "jest-date-mock": "1.0.10",
     "jest-each": "30.5.2",

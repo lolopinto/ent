@@ -399,6 +399,9 @@ function makeGraphQLRequest(
   if (files.size) {
     let ret = request.set((config.headers || {}) as IncomingHttpHeaders);
 
+    if (ret.get("GraphQL-Require-Preflight") === undefined) {
+      ret.set("GraphQL-Require-Preflight", "true");
+    }
     ret.field(
       "operations",
       JSON.stringify({

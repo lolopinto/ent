@@ -10,7 +10,6 @@ import {
   GraphQLBoolean,
   GraphQLList,
 } from "graphql";
-import UpstreamGraphQLUpload = require("graphql-upload/GraphQLUpload.js");
 import { GraphQLUpload, graphqlUploadExpress } from "../upload";
 import { expectMutation } from "../../testutils/ent-graphql-tests";
 
@@ -93,12 +92,12 @@ const schema = new GraphQLSchema({
           files: {
             type: new GraphQLNonNull(
               // Hand-written and generated fields must share one Upload type.
-              new GraphQLList(new GraphQLNonNull(UpstreamGraphQLUpload)),
+              new GraphQLList(new GraphQLNonNull(GraphQLUpload)),
             ),
           },
         },
         async resolve(src, args) {
-          // graphql-upload resolves each promise as buffering starts, so consume
+          // Ent resolves each promise as buffering starts, so consume
           // multiple uploads concurrently instead of serializing the reads.
           await Promise.all(
             args.files.map(async (f) => {
@@ -144,7 +143,7 @@ test("file upload. with stream", async () => {
       schema: schema,
       mutation: "fileUpload",
       args: {
-        file,
+        file: fs.createReadStream(file),
       },
       disableInputWrapping: true,
       customHandlers: [
@@ -169,6 +168,25 @@ test("file upload. with buffer", async () => {
       customHandlers: [
         graphqlUploadExpress({ maxFileSize: 10000000, maxFiles: 10 }),
       ],
+    },
+    [".", true],
+  );
+});
+
+test.each([
+  ["GraphQL-Require-Preflight", "false"],
+  ["graphql-require-preflight", ""],
+])("file upload preserves an explicit %s header", async (name, value) => {
+  await expectMutation(
+    {
+      schema,
+      mutation: "fileUpload",
+      args: { file: Buffer.from(fileContents) },
+      disableInputWrapping: true,
+      headers: { [name]: value },
+      customHandlers: [graphqlUploadExpress({ schema })],
+      expectedStatus: 403,
+      expectedError: /GraphQL-Require-Preflight/,
     },
     [".", true],
   );

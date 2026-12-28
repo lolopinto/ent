@@ -34,6 +34,8 @@ test("a failed upload rejects the import without saving contacts", async () => {
     mimetype: "text/csv",
     encoding: "7bit",
     createReadStream: () => Readable.from(chunks()),
+    stream: () => Readable.toWeb(Readable.from(chunks())),
+    completed: Promise.resolve(),
   });
 
   await expect(
@@ -63,9 +65,7 @@ test("bulk upload skips empty records and parses quoted fields", async () => {
         file: Buffer.from(csv),
       },
       disableInputWrapping: true,
-      customHandlers: [
-        graphqlUploadExpress({ maxFileSize: 10000000, maxFiles: 10 }),
-      ],
+      customHandlers: [graphqlUploadExpress({ schema })],
     },
     ["id", encodeGQLID(user)],
     ["contacts.rawCount", 6], // 5 contacts + self contact
