@@ -3,21 +3,128 @@ import {
   getContextCacheMaxDiscardedLoaders,
   setContextCacheMaxDiscardedLoaders,
 } from "./context";
-import { Loader, QueryOptions } from "./base";
+import { QueryOptions } from "./base";
 import * as clause from "./clause";
 
 describe("ContextCache", () => {
+  const options: QueryOptions = {
+    tableName: "users",
+    fields: ["id"],
+    clause: clause.Eq("id", 1),
+  };
+  const makeLoader = () => ({
+    load: async (key: string) => key,
+    loadMany: async (keys: string[]) => keys,
+    clearAll: jest.fn(),
+  });
+
+  // Inspect storage without calling the public getters, which allocate on access.
+  function collections(cache: ContextCache) {
+    return Object.values(cache).filter(
+      (value) => value instanceof Map || Array.isArray(value),
+    );
+  }
+
+  it("allocates no collections for unused caches, misses, or invalidation", () => {
+    const cache = new ContextCache();
+    expect(collections(cache)).toHaveLength(0);
+    const initial = cache.queryCacheVersion;
+    cache.clearCache();
+    expect(cache.queryCacheVersion).toBeGreaterThan(initial);
+    expect(collections(cache)).toHaveLength(0);
+    expect(cache.getCachedRow(options)).toBeNull();
+    expect(cache.getCachedRows(options)).toBeNull();
+    expect(collections(cache)).toHaveLength(0);
+    cache.clearCache();
+    const beforeReset = cache.queryCacheVersion;
+    cache.reset();
+    expect(cache.queryCacheVersion).toBeGreaterThan(beforeReset);
+    expect(collections(cache)).toHaveLength(0);
+  });
+
+  it("allocates row and list caches independently and invalidates both", () => {
+    const cache = new ContextCache();
+    const row = { id: 1 };
+    const rows = [row];
+    cache.primeCache(options, row);
+    expect(cache.getCachedRow(options)).toBe(row);
+    expect(cache.getCachedRows(options)).toBeNull();
+    expect(collections(cache)).toHaveLength(1);
+    cache.primeCache(options, rows);
+    expect(cache.getCachedRows(options)).toBe(rows);
+    expect(collections(cache)).toHaveLength(2);
+
+    cache.clearCache();
+    expect(cache.getCachedRow(options)).toBeNull();
+    expect(cache.getCachedRows(options)).toBeNull();
+    cache.primeCache(options, rows);
+    expect(cache.getCachedRows(options)).toBe(rows);
+  });
+
+  it("clears both kinds of loaders and keeps invalidating held references until reset", () => {
+    const cache = new ContextCache();
+    const single = cache.getLoader("users", makeLoader);
+    expect(cache.getLoader("users", makeLoader)).toBe(single);
+    expect(collections(cache)).toHaveLength(1);
+    const many = cache.getLoaderWithLoadMany("users", makeLoader);
+    expect(cache.getLoaderWithLoadMany("users", makeLoader)).toBe(many);
+    expect(collections(cache)).toHaveLength(2);
+
+    cache.clearCache();
+    expect(cache.loaders.size).toBe(0);
+    expect(cache.loaderWithLoadMany.size).toBe(0);
+    expect(cache.discardedLoaders).toEqual([single, many]);
+    cache.clearCache();
+    cache.reset();
+    cache.clearCache();
+    expect(single.clearAll).toHaveBeenCalledTimes(3);
+    expect(many.clearAll).toHaveBeenCalledTimes(3);
+    expect(cache.discardedLoaders).toHaveLength(0);
+  });
+
+  it("uses and clears caller-supplied loader collections", () => {
+    const cache = new ContextCache();
+    const single = makeLoader();
+    const many = makeLoader();
+    const previous = makeLoader();
+    const loaders = new Map([["users", single]]);
+    const batchLoaders = new Map([["users", many]]);
+    cache.loaders = loaders;
+    cache.loaderWithLoadMany = batchLoaders;
+    cache.discardedLoaders = [previous];
+
+    expect(cache.getLoader("users", makeLoader)).toBe(single);
+    expect(cache.getLoaderWithLoadMany("users", makeLoader)).toBe(many);
+    cache.reset();
+    expect(loaders.size).toBe(0);
+    expect(batchLoaders.size).toBe(0);
+    expect(previous.clearAll).toHaveBeenCalledTimes(1);
+    expect(single.clearAll).toHaveBeenCalledTimes(1);
+    expect(many.clearAll).toHaveBeenCalledTimes(1);
+    expect(collections(cache)).toHaveLength(2);
+  });
+
+  it("skips discarded loader storage when retention is disabled", () => {
+    const previous = getContextCacheMaxDiscardedLoaders();
+    try {
+      setContextCacheMaxDiscardedLoaders(0);
+      const cache = new ContextCache();
+      const loader = cache.getLoader("users", makeLoader);
+      cache.clearCache();
+      cache.clearCache();
+      expect(loader.clearAll).toHaveBeenCalledTimes(1);
+      expect(collections(cache)).toEqual([cache.loaders]);
+    } finally {
+      setContextCacheMaxDiscardedLoaders(previous);
+    }
+  });
+
   it("caps discarded loaders after repeated clearCache calls", () => {
     const previous = getContextCacheMaxDiscardedLoaders();
 
     try {
       setContextCacheMaxDiscardedLoaders(2);
       const cache = new ContextCache();
-      const makeLoader = (): Loader<string, string> => ({
-        load: async (key: string) => key,
-        clearAll: jest.fn(),
-      });
-
       for (let i = 0; i < 5; i++) {
         cache.getLoader(`loader:${i}`, makeLoader);
         cache.clearCache();
