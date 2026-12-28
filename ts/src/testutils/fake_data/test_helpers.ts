@@ -27,7 +27,12 @@ import { MockDate } from "./../mock_date";
 import { BuilderSchema, SimpleAction } from "../builder";
 import { WriteOperation } from "../../action";
 import { FakeTag } from "./fake_tag";
-import { Dialect } from "../../core/db";
+import DB, { Dialect } from "../../core/db";
+import {
+  JSONPathValuePredicate,
+  PostgresArrayContains,
+  sensitiveValue,
+} from "../../core/clause";
 import { toDBColumnOrTable } from "../../names/names";
 
 export function getContactInput(
@@ -161,6 +166,38 @@ export async function createAllContacts(
   );
   expect(contacts.length).toBe(userInputs.length);
   return [userr, contacts];
+}
+
+// Each predicate matches exactly one source, even though the JSON values
+// print alike and both sensitive IDs have the same redacted form.
+export async function createPostgresFilterContacts(
+  ctx: Context,
+  target: "contacts" | "edges",
+) {
+  const edges = target === "edges";
+  const create = async (value: number | string) => {
+    const [user, [contact]] = await createAllContacts({ ctx, slice: 1 });
+    await DB.getInstance().getPool().query(
+      edges
+        ? "UPDATE user_to_contacts_table SET data = $1 WHERE id2 = $2"
+        : "UPDATE fake_contacts SET first_name = $1 WHERE id = $2",
+      [JSON.stringify({ value }), contact.id],
+    );
+    return {
+      user,
+      contact,
+      jsonPath: JSONPathValuePredicate(
+        edges ? "data::jsonb" : "first_name::jsonb",
+        "$.value",
+        value,
+        "==",
+      ),
+      array: PostgresArrayContains(edges ? "ARRAY[id2::text]" : "ARRAY[id::text]", [
+        sensitiveValue(contact.id),
+      ]),
+    };
+  };
+  return [await create(1), await create("1")];
 }
 
 export async function createUserPlusFriendRequests(
