@@ -7,6 +7,7 @@
     "test": "tests"
   },
   "scripts": {
+    "postinstall": "tsc --target es2020 --module commonjs --strictNullChecks --esModuleInterop --skipLibCheck --baseUrl node_modules --declaration --outDir node_modules/@snowtop/ent/graphql ../../ts/src/graphql/upload.ts",
     "build:ent": "npm --prefix ../../ts run compile && cd ../../ts/packages/ent-graphql-tests && ../../node_modules/.bin/tsc -p tsconfig.json && cd ../../../examples/simple && bun scripts/sync_local_ent_packages.ts",
     "test": "npm run build:ent && bun test --preload ./src/testsetup/bun.ts --max-concurrency=1 --timeout 20000",
     "compile": "npm run build:ent && rm -rf dist && bunx ent-custom-compiler",
@@ -38,6 +39,7 @@
     "tsconfig-paths": "3.11.0"
   },
   "dependencies": {
+    "@fastify/busboy": "3.2.7",
     "@snowtop/ent": "0.2.17",
     "@snowtop/ent-email": "0.1.0",
     "@snowtop/ent-password": "0.1.0",
@@ -58,7 +60,6 @@
     "graphql-helix": "1.13.0",
     "graphql-scalars": "1.22.2",
     "graphql-type-json": "0.3.2",
-    "graphql-upload": "15.0.2",
     "jsonwebtoken": "9.0.3",
     "libphonenumber-js": "1.10.37",
     "luxon": "3.7.2",

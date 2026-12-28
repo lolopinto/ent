@@ -12,11 +12,9 @@ import {
   GraphQLInt,
   GraphQLEnumType,
 } from "graphql";
-import GraphQLUpload from "graphql-upload/GraphQLUpload.js";
-import graphqlUploadExpress from "graphql-upload/graphqlUploadExpress.js";
+import { GraphQLUpload, graphqlUploadExpress } from "@snowtop/ent/graphql/upload";
 import * as fs from "fs";
 import { text } from "node:stream/consumers";
-import { finished } from "node:stream/promises";
 import supertest from "supertest";
 
 import {
@@ -1327,9 +1325,6 @@ describe("inline fragments", () => {
 
 describe("file upload", () => {
   async function readStream(file): Promise<string> {
-    // graphql-upload resolves the file when buffering starts. This fixture
-    // compares the complete contents, so wait for the backing write to finish.
-    await finished(file.capacitor, { cleanup: true });
     return text(file.createReadStream());
   }
 
@@ -1455,6 +1450,25 @@ describe("file upload", () => {
         customHandlers: [
           graphqlUploadExpress({ maxFileSize: 10000000, maxFiles: 10 }),
         ],
+      },
+      [".", true],
+    );
+  });
+
+  test.each([
+    ["GraphQL-Require-Preflight", "false"],
+    ["graphql-require-preflight", ""],
+  ])("file upload preserves an explicit %s header", async (name, value) => {
+    await expectMutation(
+      {
+        schema,
+        mutation: "fileUpload",
+        args: { file: Buffer.from(fileContents) },
+        disableInputWrapping: true,
+        headers: { [name]: value },
+        customHandlers: [graphqlUploadExpress({ schema })],
+        expectedStatus: 403,
+        expectedError: /GraphQL-Require-Preflight/,
       },
       [".", true],
     );

@@ -1,11 +1,39 @@
+import supertest from "supertest";
+import { createApp } from "src/graphql/app";
 import { randomEmail } from "src/util/random";
 import { expectMutation } from "@snowtop/ent-graphql-tests";
 import { encodeGQLID } from "@snowtop/ent/graphql";
 import schema from "src/graphql/generated/schema";
 import { graphqlUploadExpress } from "@snowtop/ent/graphql/upload";
 import { createEvent } from "src/testutils";
+import { once } from "node:events";
 import { Readable } from "node:stream";
 import { ImportGuestResolver } from "../import_guests";
+
+test("only the configured web origin can preflight uploads", async () => {
+  const allowed = "https://rsvp.example.com";
+  const app = createApp({ NODE_ENV: "test", RSVP_WEB_ORIGIN: allowed });
+  const server = app.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  try {
+    expect(server.address()).toMatchObject({ address: "127.0.0.1" });
+    const client = supertest(server);
+    for (const origin of [allowed, "https://other.example.com"]) {
+      const response = await client
+        .options("/graphql")
+        .set("Origin", origin)
+        .set("Access-Control-Request-Method", "POST")
+        .set("Access-Control-Request-Headers", "GraphQL-Require-Preflight")
+        .expect(204);
+      const headers = response.headers["access-control-allow-headers"].split(",");
+      expect(headers.includes("GraphQL-Require-Preflight")).toBe(origin === allowed);
+    }
+  } finally {
+    await new Promise<void>((resolve, reject) => {
+      server.close((err) => (err ? reject(err) : resolve()));
+    });
+  }
+});
 
 test("a failed upload rejects the import without saving guest groups", async () => {
   const event = await createEvent();
@@ -20,6 +48,8 @@ test("a failed upload rejects the import without saving guest groups", async () 
     mimetype: "text/csv",
     encoding: "7bit",
     createReadStream: () => Readable.from(chunks()),
+    stream: () => Readable.toWeb(Readable.from(chunks())),
+    completed: Promise.resolve(),
   });
 
   await expect(
@@ -46,12 +76,8 @@ test("bulk upload. required columns not provided", async () => {
       },
       disableInputWrapping: true,
       expectedError: /required columns emailAddress not provided/,
-      customHandlers: [
-        graphqlUploadExpress({
-          maxFileSize: 10000000,
-          maxFiles: 10,
-        }),
-      ],
+      headers: { "GraphQL-Require-Preflight": "true" },
+      customHandlers: [graphqlUploadExpress({ schema })],
     },
     ["id", encodeGQLID(event)],
   );
@@ -116,12 +142,8 @@ async function doTest(headers: guest[], gs: guestGroup[]) {
         file: Buffer.from(csv),
       },
       disableInputWrapping: true,
-      customHandlers: [
-        graphqlUploadExpress({
-          maxFileSize: 10000000,
-          maxFiles: 10,
-        }),
-      ],
+      headers: { "GraphQL-Require-Preflight": "true" },
+      customHandlers: [graphqlUploadExpress({ schema })],
     },
     ["id", encodeGQLID(event)],
     ["guestGroups.rawCount", gs.length],

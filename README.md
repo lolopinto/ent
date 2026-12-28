@@ -77,6 +77,10 @@ append cookies to `context.responseHeaders`. The context and cache are
 created per request. Use `buildFetchContext` from `@snowtop/ent/auth` to
 integrate with a different GraphQL transport.
 
+To enable [streaming file uploads](docs/docs/custom-graphql/file-uploads.md),
+pass `uploads: {}` alongside `schema`. Multipart clients must send
+`GraphQL-Require-Preflight: true`. JSON requests need no changes.
+
 The generated Express server remains available for Node request middleware,
 Passport sessions and multipart uploads. A Fetch endpoint does not invoke
 registered Node authentication handlers.

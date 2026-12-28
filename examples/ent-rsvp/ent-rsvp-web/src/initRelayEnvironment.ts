@@ -33,6 +33,7 @@ async function fetchQuery(operation, variables) {
   const opJSON = JSON.stringify(clone);
 
   if (files.size) {
+    headers["GraphQL-Require-Preflight"] = "true";
     const form = new FormData();
 
     form.append("operations", opJSON);
