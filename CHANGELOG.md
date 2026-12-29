@@ -33,6 +33,7 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 - Bounded DataLoader caches use less memory when query logging is off (#2108).
 - Actions that only change scalar fields use less memory, especially when saving many entities in a transaction (#2094).
 - Regenerated action builders use less memory when hooks never call `storeData()`. Run `tsent codegen --write-all` to update existing builders (#2104).
+- The `pg` driver now allocates less memory when reading PostgreSQL `timestamp without time zone` values as UTC (#2106).
 - **Breaking for file uploads** — Import the scalar and Express middleware from `@snowtop/ent/graphql/upload` and remove `graphql-upload`. Multipart clients must send `GraphQL-Require-Preflight: true`. Both transports enforce finite limits and reject batches, file deduplication and repeated upload variables. See the [file upload guide](docs/docs/custom-graphql/file-uploads.md) (#2088).
 - **Breaking for custom PostgreSQL extension parsers** — Ent now calls the scalar parser only for non-null elements of extension arrays, including nested arrays. Handle SQL `NULL` as `null` in the returned array and move any fallback logic out of the parser (#2083).
 - **Breaking for direct imports of `initializeExtensions`** — `initializeExtensions(pool, extensions)` now returns a map of parsers keyed by PostgreSQL type OID. Remove the driver argument and install the returned parsers on your pool, or use `registerExtensionRuntime` before Ent opens its pool (#2083).

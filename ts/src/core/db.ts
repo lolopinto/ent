@@ -742,13 +742,28 @@ function withCustomParsers(
   };
 }
 
+const pgTimestampPattern =
+  /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d{1,6})?$/;
+
+function parsePgTimestamp(value: string): Date {
+  if (pgTimestampPattern.test(value)) {
+    // pg omits trailing fractional zeros. Match Luxon's truncation to
+    // milliseconds and interpret the timestamp without time zone as UTC.
+    const millis = value.slice(20, 23).padEnd(3, "0");
+    const iso = `${value.slice(0, 10)}T${value.slice(11, 19)}.${millis}Z`;
+    const date = new Date(iso);
+    if (Number.isFinite(date.getTime()) && date.toISOString() === iso) {
+      return date;
+    }
+  }
+  return DateTime.fromSQL(value + "Z").toJSDate();
+}
+
 function createPoolTypes() {
   const types = new pg.TypeOverrides();
   // Preserve pg defaults for the rest of the process. Ent treats timestamps
   // without a timezone as UTC and calendar dates as strings.
-  types.setTypeParser(pg.types.builtins.TIMESTAMP, (val) =>
-    DateTime.fromSQL(val + "Z").toJSDate(),
-  );
+  types.setTypeParser(pg.types.builtins.TIMESTAMP, parsePgTimestamp);
   types.setTypeParser(pg.types.builtins.DATE, (val) => val);
   const TEXT_ARRAY_OID = 1009;
   const DATE_ARRAY_OID = 1182;
