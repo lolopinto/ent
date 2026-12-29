@@ -81,6 +81,11 @@ export function getContextCacheKey(options: QueryOptions): string {
 }
 
 export class ContextCache {
+  private version = 0;
+  get queryCacheVersion() {
+    return this.version;
+  }
+
   // A mutation may only ever clear this cache. Keep the public collections
   // writable, but use their backing fields during invalidation to avoid creating them.
   private loaderMap?: Map<string, Loader<any, any>>;
@@ -228,6 +233,7 @@ export class ContextCache {
   }
 
   private clear(limit: number): void {
+    this.version++;
     // Callers may still hold loaders discarded by an earlier mutation.
     this.discarded?.forEach((loader) => loader.clearAll());
     this.clearLoaders(this.loaderMap, limit > 0);

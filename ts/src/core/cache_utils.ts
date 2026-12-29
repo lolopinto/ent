@@ -37,8 +37,17 @@ export function stableStringify(value: unknown): string {
 // Other primitive keys, including registered symbols, use a random HMAC key
 // to prevent guessing low-entropy secrets from logged digests.
 const diagnosticKey = randomBytes(32);
-const diagnosticReferences = new WeakMap<object | symbol, string>();
-let nextDiagnosticReference = 0n;
+const references = new WeakMap<object | symbol, string>();
+let nextReference = 0n;
+export function referenceKey(value: object | symbol): string {
+  let identity = references.get(value);
+  if (!identity) {
+    identity = `ref:${++nextReference}`;
+    references.set(value, identity);
+  }
+  return identity;
+}
+
 export function cacheDiagnosticKey(value: unknown): string {
   if (
     (typeof value === "object" && value !== null) ||
@@ -47,12 +56,7 @@ export function cacheDiagnosticKey(value: unknown): string {
   ) {
     // This reference-only branch does not serialize objects, inspect unregistered
     // symbol descriptions or call user code.
-    let identity = diagnosticReferences.get(value);
-    if (!identity) {
-      identity = `ref:${++nextDiagnosticReference}`;
-      diagnosticReferences.set(value, identity);
-    }
-    return identity;
+    return referenceKey(value);
   }
   // Registered symbols are hashed from their string representation, including
   // the registry key; the text is not emitted.

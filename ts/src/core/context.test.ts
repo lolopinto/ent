@@ -28,13 +28,17 @@ describe("ContextCache", () => {
   it("allocates no collections for unused caches, misses, or invalidation", () => {
     const cache = new ContextCache();
     expect(collections(cache)).toHaveLength(0);
+    const initial = cache.queryCacheVersion;
     cache.clearCache();
+    expect(cache.queryCacheVersion).toBeGreaterThan(initial);
     expect(collections(cache)).toHaveLength(0);
     expect(cache.getCachedRow(options)).toBeNull();
     expect(cache.getCachedRows(options)).toBeNull();
     expect(collections(cache)).toHaveLength(0);
     cache.clearCache();
+    const beforeReset = cache.queryCacheVersion;
     cache.reset();
+    expect(cache.queryCacheVersion).toBeGreaterThan(beforeReset);
     expect(collections(cache)).toHaveLength(0);
   });
 

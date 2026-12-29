@@ -31,6 +31,7 @@ import {
 } from "../../testutils/fake_data/index";
 import {
   createAllContacts,
+  createPostgresFilterContacts,
   setupTempDB,
   tempDBTables,
   verifyUserToContactEdges,
@@ -106,6 +107,28 @@ describe("postgres", () => {
     // reset context for each test
     ctx = new TestContext();
   });
+
+  for (const filter of ["jsonPath", "array"] as const) {
+    test(`point lookups isolate ${filter} filters in either order`, async () => {
+      const [a, b] = await createPostgresFilterContacts(ctx, "edges");
+      const read = async (source: typeof a, predicate = source[filter]) => {
+        const loader = getConfigurableContactsLoader(true, { clause: predicate });
+        const edge = await loader.loadEdgeForID2(source.user.id, source.contact.id);
+        return edge?.id2;
+      };
+      for (const [first, second] of [[a, b], [b, a]]) {
+        for (const concurrent of [false, true]) {
+          ctx.cache.reset();
+          const hits = concurrent
+            ? await Promise.all([read(first), read(second)])
+            : [await read(first), await read(second)];
+          expect(hits).toEqual([first.contact.id, second.contact.id]);
+          expect(await read(first, second[filter])).toBeUndefined();
+          expect(await read(second, first[filter])).toBeUndefined();
+        }
+      }
+    });
+  }
 
   afterEach(() => {
     ml.clear();
@@ -543,6 +566,35 @@ function commonTests() {
     expect(edges).toStrictEqual(edges2);
 
     verifyMultiCountQueryCacheMiss([id]);
+  });
+
+  test("a retained filtered loader observes edge deletion", async () => {
+    const [user, [contact]] = await createAllContacts({ ctx, slice: 1 });
+    const loader = getConfigurableContactsLoader(true, {
+      clause: clause.Eq("id2", contact.id),
+    });
+    expect(await loader.load(user.id)).toHaveLength(1);
+    const action = new SimpleAction(
+      user.viewer,
+      FakeUserSchema,
+      new Map(),
+      WriteOperation.Edit,
+      user,
+    );
+    action.builder.orchestrator.removeOutboundEdge(
+      contact.id,
+      EdgeType.UserToContacts,
+    );
+    await action.saveX();
+    expect(await loader.load(user.id)).toEqual([]);
+  });
+
+  test("the same edge type can have different constructors", async () => {
+    const [user] = await createAllContacts({ ctx, slice: 1 });
+    const plain = await getNewContactsLoader().load(user.id);
+    const custom = await getConfigurableContactsLoader(true, {}).load(user.id);
+    expect(plain[0].constructor).toBe(AssocEdge);
+    expect(custom[0].constructor).toBe(CustomEdge);
   });
 
   test("direct loader with clause memoizes same id", async () => {

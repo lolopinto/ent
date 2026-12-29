@@ -1,7 +1,15 @@
 import { Data, ID, QueryableDataOptions, SelectDataOptions } from "./base";
 import DB, { Dialect } from "./db";
 import { buildQuery } from "./query_impl";
-import { SQLParameter, isSensitive, rawValue, type JSONStorage, type QueryExpression, type SensitiveValue } from "./query_expression";
+import {
+  SQLParameter,
+  arrayKey,
+  isSensitive,
+  rawValue,
+  type JSONStorage,
+  type QueryExpression,
+  type SensitiveValue,
+} from "./query_expression";
 
 // NOTE: we use ? for sqlite dialect even though it supports $1 like postgres so that it'll be easier to support different dialects down the line
 
@@ -168,17 +176,13 @@ class isNullClause<T extends Data, K = keyof T> implements Clause<T, K> {
   }
 
   instanceKey(): string {
-    return `${this.col}${this.overrideAlias ?? ""} IS NULL`;
+    return this.clause(1);
   }
 }
 
 class isNotNullClause<T extends Data, K = keyof T> extends isNullClause<T, K> {
   clause(idx: number, alias?: string): string {
     return `${renderCol(this.col, this.overrideAlias, alias)} IS NOT NULL`;
-  }
-
-  instanceKey(): string {
-    return `${this.col}${this.overrideAlias ?? ""} IS NOT NULL`;
   }
 }
 
@@ -277,9 +281,8 @@ class arraySimpleClause<T extends Data, K = keyof T> implements Clause<T, K> {
   }
 
   instanceKey(): string {
-    return `${this.col}${this.overrideAlias ?? ""}${this.op}${rawValue(
-      this.value,
-    )}`;
+    const col = renderCol(this.col, this.overrideAlias);
+    return `any:${col}${this.op}${JSON.stringify(arrayKey(rawValue(this.value)))}`;
   }
 }
 
@@ -316,11 +319,12 @@ class postgresArrayOperator<T extends Data, K = keyof T>
     return [this.col];
   }
 
+  protected operand() {
+    return rawValue(this.value);
+  }
+
   values(): any[] {
-    if (isSensitive(this.value)) {
-      return [`{${this.value.value()}}`];
-    }
-    return [`{${this.value}}`];
+    return [`{${this.operand()}}`];
   }
 
   logValues(): any[] {
@@ -331,22 +335,9 @@ class postgresArrayOperator<T extends Data, K = keyof T>
   }
 
   instanceKey(): string {
-    if (this.opts?.not) {
-      if (this.opts.overrideAlias) {
-        return `NOT:${this.opts.overrideAlias}.${this.col}${this.op}${rawValue(
-          this.value,
-        )}`;
-      }
-      return `NOT:${this.col}${this.opts?.overrideAlias ?? ""}${
-        this.op
-      }${rawValue(this.value)}`;
-    }
-    if (this.opts?.overrideAlias) {
-      return `${this.opts.overrideAlias}.${this.col}${this.op}${rawValue(
-        this.value,
-      )}`;
-    }
-    return `${this.col}${this.op}${rawValue(this.value)}`;
+    const col = renderCol(this.col, this.opts?.overrideAlias);
+    const prefix = this.opts?.not ? "NOT:" : "";
+    return `${prefix}${col}${this.op}${JSON.stringify(arrayKey(this.operand()))}`;
   }
 }
 
@@ -363,17 +354,13 @@ class postgresArrayOperatorList<
     super(col, value, op, opts);
   }
 
+  // Use the same unwrapped elements for the binding and the cache key.
+  protected operand(): any[] {
+    return this.value.map(rawValue);
+  }
+
   values(): any[] {
-    return [
-      `{${this.value
-        .map((v: any) => {
-          if (isSensitive(v)) {
-            return v.value();
-          }
-          return v;
-        })
-        .join(", ")}}`,
-    ];
+    return [`{${this.operand().join(", ")}}`];
   }
 
   logValues(): any[] {
@@ -406,6 +393,13 @@ export class inClause<T extends Data, K = keyof T> implements Clause<T, K> {
     private overrideAlias?: string | null,
   ) {}
 
+  private usesPostgresValuesList() {
+    return (
+      DB.getDialect() === Dialect.Postgres &&
+      this.value.length >= inClause.getPostgresInClauseValuesThreshold()
+    );
+  }
+
   clause(idx: number, alias?: string): string {
     // do a simple = when only one item
     if (this.value.length === 1) {
@@ -421,9 +415,7 @@ export class inClause<T extends Data, K = keyof T> implements Clause<T, K> {
     }
 
     const postgres = DB.getDialect() === Dialect.Postgres;
-    const postgresValuesList =
-      postgres &&
-      this.value.length >= inClause.getPostgresInClauseValuesThreshold();
+    const postgresValuesList = this.usesPostgresValuesList();
 
     let indices: string[];
     if (postgres) {
@@ -482,12 +474,12 @@ export class inClause<T extends Data, K = keyof T> implements Clause<T, K> {
   }
 
   instanceKey(): string {
-    if (this.overrideAlias) {
-      return `${this.op.toLowerCase()}:${this.overrideAlias}.${
-        this.col
-      }:${this.values().join(",")}`;
-    }
-    return `${this.op.toLowerCase()}:${this.col}:${this.values().join(",")}`;
+    // Encode the list with value boundaries intact, including commas in text.
+    const values = JSON.stringify(this.values().map(arrayKey));
+    const col = renderCol(this.col, this.overrideAlias);
+    // The VALUES cast can change comparisons, e.g. text vs varchar(3).
+    const cast = this.usesPostgresValuesList() ? `::${this.type}` : "";
+    return `${this.op.toLowerCase()}:${col}${cast}:${values}`;
   }
 }
 
@@ -626,22 +618,9 @@ class tsQueryClause<T extends Data, K = keyof T> implements Clause<T, K> {
 
   instanceKey(): string {
     const { language, value } = this.getInfo();
-    if (this.opts?.tsVectorCol) {
-      if (this.opts.overrideAlias) {
-        return `to_tsvector(${this.opts.overrideAlias}.${
-          this.col
-        })@@${this.getFunction()}:${language}:${value}`;
-      }
-      return `to_tsvector(${
-        this.col
-      })@@${this.getFunction()}:${language}:${value}`;
-    }
-    if (this.opts?.overrideAlias) {
-      return `${this.opts.overrideAlias}.${
-        this.col
-      }@@${this.getFunction()}:${language}:${value}`;
-    }
-    return `${this.col}@@${this.getFunction()}:${language}:${value}`;
+    const col = renderCol(this.col, this.opts?.overrideAlias);
+    const lhs = this.opts?.tsVectorCol ? `to_tsvector(${col})` : col;
+    return `${lhs}@@${this.getFunction()}:${language}:${JSON.stringify(value)}`;
   }
 }
 
@@ -1279,12 +1258,9 @@ class jSONPathValuePredicateClause<T extends Data, K = keyof T>
   }
 
   instanceKey(): string {
-    if (this.overrideAlias) {
-      return `${this.overrideAlias}.${this.col}${this.path}${rawValue(
-        this.value,
-      )}${this.pred}`;
-    }
-    return `${this.col}${this.path}${rawValue(this.value)}${this.pred}`;
+    // The bound JSONPath already includes the path, operator and typed literal.
+    const col = renderCol(this.col, this.overrideAlias);
+    return `jsonpath:${col}:${JSON.stringify(this.values()[0])}`;
   }
 }
 
@@ -1411,7 +1387,8 @@ class paginationMultipleColumnsSubQueryClause<T extends Data, K = keyof T>
   }
 
   values(): any[] {
-    return [this.val, this.val, this.val];
+    const value = rawValue(this.val);
+    return [value, value, value];
   }
 
   logValues(): any[] {
@@ -1420,10 +1397,14 @@ class paginationMultipleColumnsSubQueryClause<T extends Data, K = keyof T>
   }
 
   instanceKey(): string {
-    if (this.overrideAlias) {
-      return `${this.overrideAlias}.${this.col}-${this.op}-${this.tableName}-${this.overrideAlias}.${this.uniqueCol}-${this.val}`;
-    }
-    return `${this.col}-${this.op}-${this.tableName}-${this.uniqueCol}-${this.val}`;
+    return JSON.stringify([
+      "pagination",
+      renderCol(this.col, this.overrideAlias),
+      this.op,
+      this.tableName,
+      renderCol(this.uniqueCol, this.overrideAlias),
+      arrayKey(rawValue(this.val)),
+    ]);
   }
 }
 

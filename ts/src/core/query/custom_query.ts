@@ -77,22 +77,23 @@ function getRawCountLoader<
   TDest extends Ent<TViewer>,
   TViewer extends Viewer = Viewer,
 >(viewer: TViewer, opts: CustomEdgeQueryOptions<TSource, TDest, TViewer>) {
+  const options = {
+    tableName: opts.loadEntOptions.tableName,
+    groupCol: opts.groupCol,
+    clause: getClause(opts),
+  };
   if (!viewer.context?.cache) {
-    return new RawCountLoader({
-      tableName: opts.loadEntOptions.tableName,
-      groupCol: opts.groupCol,
-      clause: getClause(opts),
-    });
+    return new RawCountLoader(options);
   }
-  const name = `custom_query_count_loader:${opts.name}`;
+  const key = JSON.stringify([
+    opts.name,
+    options.tableName,
+    options.groupCol,
+    options.clause?.instanceKey(),
+  ]);
   return viewer.context.cache.getLoader(
-    name,
-    () =>
-      new RawCountLoader({
-        tableName: opts.loadEntOptions.tableName,
-        groupCol: opts.groupCol,
-        clause: getClause(opts),
-      }),
+    `custom_query_count_loader:${key}`,
+    () => new RawCountLoader(options),
   ) as RawCountLoader<ID>;
 }
 

@@ -176,17 +176,19 @@ export class RawCountLoaderFactory implements LoaderFactory<ID, number> {
     } else {
       this.options = options;
     }
-    if (this.options.groupCol) {
-      this.name = `${this.options.tableName}:${this.options.groupCol}`;
-    } else if (this.options.clause) {
-      this.name = `${
-        this.options.tableName
-      }:${this.options.clause.instanceKey()}`;
-    } else {
+    if (!this.options.groupCol && !this.options.clause) {
       throw new Error(
-        `must pass at least one of groupCol and clause to QueryLoaderFactory`,
+        `must pass at least one of groupCol and clause to RawCountLoaderFactory`,
       );
     }
+    this.name =
+      "rawCountLoader:" +
+      JSON.stringify([
+        this.options.tableName,
+        this.options.groupCol,
+        this.options.groupColType ?? "uuid",
+        this.options.clause?.instanceKey(),
+      ]);
   }
 
   createLoader(context?: Context) {

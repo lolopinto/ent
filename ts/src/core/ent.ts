@@ -872,7 +872,8 @@ export async function loadRowX(options: LoadRowOptions): Promise<Data> {
 
 // primitive data fetching. called by loaders
 export async function loadRow(options: LoadRowOptions): Promise<Data | null> {
-  let cache = options.context?.cache;
+  const cache = options.context?.cache;
+  const version = cache?.queryCacheVersion;
   if (cache) {
     let row = cache.getCachedRow(options);
     if (row !== null) {
@@ -892,8 +893,8 @@ export async function loadRow(options: LoadRowOptions): Promise<Data | null> {
     return null;
   }
 
-  // put the row in the cache...
-  if (cache) {
+  // A read that started before a write must not repopulate the cleared cache.
+  if (cache && cache.queryCacheVersion === version) {
     cache.primeCache(options, res.rows[0]);
   }
 
@@ -931,7 +932,8 @@ export async function performRawQuery(
 
 // TODO this should throw, we can't be hiding errors here
 export async function loadRows(options: LoadRowsOptions): Promise<Data[]> {
-  let cache = options.context?.cache;
+  const cache = options.context?.cache;
+  const version = cache?.queryCacheVersion;
   if (cache) {
     let rows = cache.getCachedRows(options);
     if (rows !== null) {
@@ -945,8 +947,7 @@ export async function loadRows(options: LoadRowsOptions): Promise<Data[]> {
     queryData.values,
     queryData.logValues,
   );
-  if (cache) {
-    // put the rows in the cache...
+  if (cache && cache.queryCacheVersion === version) {
     cache.primeCache(options, r);
   }
   return r;
