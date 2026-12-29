@@ -12,6 +12,7 @@ import { ObjectLoaderFactory } from "./loaders";
 import { BooleanType, IntegerType } from "../schema";
 import { WriteOperation } from "../action/action";
 import { AlwaysDenyPrivacyPolicy } from "./privacy";
+import { runWithOverlappingReads } from "../testutils/transaction_sql";
 import { TestContext } from "../testutils/context/test_context";
 import { setupPostgres, getSchemaTable } from "../testutils/db/temp_db";
 import {
@@ -842,14 +843,9 @@ test("a failing final check preserves its error while draining an unawaited read
 
 test("serializable final checks coordinate concurrent administrator removals", async () => {
   const accounts = await Promise.all([make(1).saveX(), make(2).saveX()]);
-  let arrive!: () => void;
-  const bothRead = new Promise<void>((resolve) => {
-    arrive = resolve;
-  });
-  let readers = 0;
   const attempts: number[] = [];
   const outcomes = await Promise.allSettled(
-    accounts.map((account) =>
+    runWithOverlappingReads(accounts, (account, afterRead) =>
       withTransactionScope(
         async (scope) => {
           attempts.push(scope.attempt);
@@ -861,19 +857,14 @@ test("serializable final checks coordinate concurrent administrator removals", a
                   "SELECT count(*)::int AS count FROM final_accounts WHERE admin",
                 )
               ).rows[0].count;
-              if (scope.attempt === 0) {
-                if (++readers === 2) {
-                  arrive();
-                }
-                await bothRead;
-              }
+              await afterRead();
               if (!count) {
                 throw new Error("an administrator must remain");
               }
             },
           ).saveX();
         },
-        { maxRetries: 2 },
+        { maxRetries: 1 },
       ),
     ),
   );
@@ -883,7 +874,7 @@ test("serializable final checks coordinate concurrent administrator removals", a
   expect(outcomes.filter((result) => result.status === "rejected")).toEqual([
     { status: "rejected", reason: new Error("an administrator must remain") },
   ]);
-  expect(attempts).toContain(1);
+  expect(attempts).toEqual([0, 0, 1]);
   expect((await rows()).rows.filter((row) => row.admin)).toHaveLength(1);
 });
 

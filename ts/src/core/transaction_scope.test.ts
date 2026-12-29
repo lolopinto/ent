@@ -1,4 +1,4 @@
-import { captureSQL } from "../testutils/transaction_sql";
+import { captureSQL, runWithOverlappingReads } from "../testutils/transaction_sql";
 import { CustomClauseQuery } from "./query/custom_clause_query";
 import DB, { Dialect } from "./db";
 import { withTransactionScope } from "./transaction";
@@ -309,10 +309,12 @@ describe("transaction-scoped actions (disposable Postgres database)", () => {
 
   test("serializable predicate conflict preserves the last admin and its audit history", async () => {
     const accounts = await Promise.all([create(), create()]);
-    const meet = barrier(2);
-    const removeAdmin = (account: ScopedAccount) =>
+    const removeAdmin = (
+      account: ScopedAccount,
+      afterRead: () => Promise<void>,
+    ) =>
       withTransactionScope(
-        async (tx) => {
+        async () => {
           const current = await load(account.id as string);
           const action = new GuardedEdit(
             viewer,
@@ -329,9 +331,7 @@ describe("transaction-scoped actions (disposable Postgres database)", () => {
                   clause: Eq("admin", true),
                   context,
                 });
-                if (tx.attempt === 0) {
-                  await meet();
-                }
+                await afterRead();
                 if (rows.length <= 1) {
                   throw new Error("last admin");
                 }
@@ -352,9 +352,11 @@ describe("transaction-scoped actions (disposable Postgres database)", () => {
           ];
           await action.saveX();
         },
-        { maxRetries: 3 },
+        { maxRetries: 1 },
       );
-    const results = await Promise.allSettled(accounts.map(removeAdmin));
+    const results = await Promise.allSettled(
+      runWithOverlappingReads(accounts, removeAdmin),
+    );
     expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
     expect(
       results.find((r): r is PromiseRejectedResult => r.status === "rejected")
@@ -805,11 +807,12 @@ describe("transaction-scoped actions (disposable Postgres database)", () => {
     "serializable",
   ] as const)("pair of reciprocal triggers, %s", async (mode) => {
     // Model two reciprocal reads. 1 and 2 are the records, 3 is their join.
-    let arrived = 0,
-      open!: () => void;
-    const both = new Promise<void>((r) => (open = r));
     const attempts: number[] = [];
-    const worker = async (kind: number, attempt: number) => {
+    const worker = async (
+      kind: number,
+      attempt: number,
+      afterRead: () => Promise<void>,
+    ) => {
       attempts.push(attempt);
       const a = insert(kind);
       a.getTriggers = () => [
@@ -820,12 +823,7 @@ describe("transaction-scoped actions (disposable Postgres database)", () => {
               clause: Eq("balance", 3 - kind),
               context,
             });
-            if (attempt === 0) {
-              if (++arrived === 2) {
-                open();
-              }
-              await both;
-            }
+            await afterRead();
             if (existing.length) {
               return insert(3).changeset();
             }
@@ -835,12 +833,12 @@ describe("transaction-scoped actions (disposable Postgres database)", () => {
       await a.saveX();
     };
     await Promise.all(
-      [1, 2].map((kind) =>
+      runWithOverlappingReads([1, 2], (kind, afterRead) =>
         mode === "ordinary"
-          ? worker(kind, 0)
-          : withTransactionScope((tx) => worker(kind, tx.attempt), {
+          ? worker(kind, 0, afterRead)
+          : withTransactionScope((tx) => worker(kind, tx.attempt, afterRead), {
               isolationLevel: mode,
-              maxRetries: 2,
+              maxRetries: 1,
             }),
       ),
     );
@@ -849,9 +847,7 @@ describe("transaction-scoped actions (disposable Postgres database)", () => {
         .getPool()
         .query("SELECT balance FROM scoped_accounts ORDER BY balance")
     ).rows.map((r) => r.balance);
-    if (mode === "serializable") {
-      expect(attempts).toContain(1);
-    }
+    expect(attempts).toEqual(mode === "serializable" ? [0, 0, 1] : [0, 0]);
     expect(stored).toEqual(mode === "serializable" ? [1, 2, 3] : [1, 2]);
   });
 });
