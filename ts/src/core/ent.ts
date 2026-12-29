@@ -15,6 +15,7 @@ import {
   LoadRowsOptions,
   Loader,
   LoaderWithLoadMany,
+  LoadManyResult,
   PrimableLoader,
   PrivacyPolicy,
   QueryDataOptions,
@@ -226,7 +227,7 @@ function createEntLoader<TEnt extends Ent<TViewer>, TViewer extends Viewer>(
 }
 
 class EntLoader<TViewer extends Viewer, TEnt extends Ent<TViewer>>
-  implements LoaderWithLoadMany<ID, TEnt | ErrorWrapper | Error>
+  implements LoaderWithLoadMany<ID, TEnt | ErrorWrapper>
 {
   private loader: DataLoader<ID, TEnt | ErrorWrapper>;
   private map: entCacheMap<TViewer, TEnt>;
@@ -247,7 +248,7 @@ class EntLoader<TViewer extends Viewer, TEnt extends Ent<TViewer>>
     return this.loader.load(id);
   }
 
-  async loadMany(ids: ID[]): Promise<Array<TEnt | ErrorWrapper | Error>> {
+  async loadMany(ids: ID[]): Promise<LoadManyResult<TEnt | ErrorWrapper>> {
     return this.loader.loadMany(ids);
   }
 

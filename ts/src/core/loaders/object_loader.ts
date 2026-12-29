@@ -5,6 +5,7 @@ import { cacheDiagnosticKey } from "../cache_utils";
 import DataLoader from "dataloader";
 import {
   LoadRowOptions,
+  LoadManyResult,
   ID,
   Data,
   SelectDataOptions,
@@ -259,9 +260,12 @@ interface BatchOptions {
   logQueries: boolean;
 }
 
-function createDataLoader(options: ObjectLoaderOptions, batch: BatchOptions) {
+function createDataLoader<TResultData extends Data>(
+  options: ObjectLoaderOptions,
+  batch: BatchOptions,
+) {
   const loaderName = `objectLoader:${options.tableName}:${options.key}`;
-  const loaderOptions: DataLoader.Options<any, any> = {
+  const loaderOptions: DataLoader.Options<ID, TResultData | null> = {
     maxBatchSize: batch.maxBatchSize,
     cacheMap: createLoaderCacheMap(
       options,
@@ -270,7 +274,7 @@ function createDataLoader(options: ObjectLoaderOptions, batch: BatchOptions) {
     ),
   };
 
-  return new InstrumentedDataLoader(
+  return new InstrumentedDataLoader<ID, TResultData | null>(
     loaderName,
     async (ids: ID[]) => {
       if (!ids.length) {
@@ -278,7 +282,7 @@ function createDataLoader(options: ObjectLoaderOptions, batch: BatchOptions) {
       }
 
       // pass context along so ContextCache is primed alongside DataLoader caching
-      return loadRowsForIDLoader(options, ids, batch.context);
+      return loadRowsForIDLoader<ID, TResultData>(options, ids, batch.context);
     },
     loaderOptions,
     {
@@ -417,7 +421,7 @@ export class ObjectLoader<
     Loader<clause.Clause<TQueryData, K>, TResultData[] | null>
 {
   private readonly batch?: BatchOptions;
-  private idBatch?: DataLoader<ID, TResultData>;
+  private idBatch?: DataLoader<ID, TResultData | null>;
   private clauseBatch?: DataLoader<
     clause.Clause<TQueryData, K>,
     TResultData[]
@@ -447,7 +451,7 @@ export class ObjectLoader<
 
   private get idLoader() {
     if (this.batch) {
-      this.idBatch ??= createDataLoader(this.options, this.batch);
+      this.idBatch ??= createDataLoader<TResultData>(this.options, this.batch);
     }
     return this.idBatch;
   }
@@ -573,13 +577,13 @@ export class ObjectLoader<
     this.idBatch?.clearAll();
     this.clauseBatch?.clearAll();
   }
-  async loadMany(keys: ID[]): Promise<Array<TResultData | null>>;
+  async loadMany(keys: ID[]): Promise<LoadManyResult<TResultData | null>>;
   async loadMany(
     keys: clause.Clause<TQueryData, K>[],
-  ): Promise<Array<TResultData[] | null>>;
+  ): Promise<LoadManyResult<TResultData[] | null>>;
   async loadMany(
     keys: ID[] | clause.Clause<TQueryData, K>[],
-  ): Promise<Array<TResultData | TResultData[] | null>> {
+  ): Promise<LoadManyResult<TResultData | TResultData[] | null>> {
     if (!keys.length) {
       return [];
     }
@@ -591,10 +595,9 @@ export class ObjectLoader<
     return this.loadClauseMany(keys as clause.Clause<TQueryData, K>[]);
   }
 
-  private loadIDMany(keys: ID[]): Promise<Array<TResultData | null>> {
+  private loadIDMany(keys: ID[]): Promise<LoadManyResult<TResultData | null>> {
     const loader = this.idLoader;
     if (loader) {
-      // @ts-expect-error TODO?
       return loader.loadMany(keys);
     }
 
@@ -603,10 +606,9 @@ export class ObjectLoader<
 
   private async loadClauseMany(
     keys: clause.Clause<TQueryData, K>[],
-  ): Promise<Array<TResultData[] | null>> {
+  ): Promise<LoadManyResult<TResultData[] | null>> {
     const loader = this.clauseLoader;
     if (loader) {
-      // @ts-expect-error TODO?
       return loader.loadMany(keys);
     }
 
@@ -666,12 +668,11 @@ export class ObjectCountLoader<V extends Data = Data, K = keyof V>
     this.loader && this.loader.clearAll();
   }
 
-  async loadMany(keys: clause.Clause<V, K>[]): Promise<Array<number>> {
+  async loadMany(keys: clause.Clause<V, K>[]): Promise<LoadManyResult<number>> {
     if (!keys.length) {
       return [];
     }
     if (this.loader) {
-      // @ts-expect-error
       return this.loader.loadMany(keys);
     }
 

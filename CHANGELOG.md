@@ -62,6 +62,7 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 - release `auto_schema` 0.0.42 with Mako 1.4.3 to address template path traversal; update example images to Docker v0.3.14 (#2048).
 - redact cache-hit keys and missing-row lookup values, retaining opaque lookup identifiers for diagnostics; metrics cache-hit keys are opaque process-local identities, while batch metrics provide stable structural loader names and optional process-local loader IDs. Dynamic clauses need an explicit instanceKey to correlate configurations across loader instances (#2054).
 - Requests that load entities only by ID or only by filters now use less memory. SQLite writes and PostgreSQL conflict reloads also avoid creating unused loaders (#2095).
+- **Breaking for TypeScript callers of loader-level `loadMany`** — [Loader batch results](docs/docs/loaders/loader.md#handling-batch-results) now include `Error` in the type of each entry. Check for errors before using the value. Generated methods such as `User.loadMany()` still return a map and propagate database errors (#2099).
 
 ### Fixed
 

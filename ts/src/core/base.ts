@@ -3,6 +3,10 @@ import { ObjectLoaderFactory } from "./loaders";
 import { OrderBy } from "./query_impl";
 import type { JSONStorage, QueryExpression } from "./query_expression";
 
+// A batch can resolve with an error at the position of a failed key.
+// Include null in V when the loader represents a missing value that way.
+export type LoadManyResult<V> = Array<V | Error>;
+
 // Loader is the primitive data fetching abstraction in the framework
 // implementation details up to each instance
 // A DataLoader could be used internally or not.
@@ -13,14 +17,12 @@ import type { JSONStorage, QueryExpression } from "./query_expression";
 export interface Loader<K, V> {
   context?: Context;
   load(key: K): Promise<V>;
-  // TODO we need a loadMany() API similar to DataLoaer
-  // what's the plural api to be?
-  loadMany?(keys: K[]): Promise<(V | null)[]>;
+  loadMany?(keys: K[]): Promise<LoadManyResult<V | null>>;
   clearAll(): any;
 }
 
 export interface LoaderWithLoadMany<T, V> extends Loader<T, V> {
-  loadMany(keys: T[]): Promise<V[]>;
+  loadMany(keys: T[]): Promise<LoadManyResult<V>>;
 }
 
 // A LoaderFactory is used to create a Loader
