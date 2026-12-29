@@ -74,7 +74,7 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 
 ### Fixed
 
-- PostgreSQL action observers now see changes made by trigger changesets and database `AFTER` triggers through `builder.editedEnt()` and `builder.editedEntX()`. Ent can call `getObservers()` before commit. Keep side effects in `observe()`, which runs after commit.
+- PostgreSQL action observers now see changes made by trigger changesets and database `AFTER` triggers through `builder.editedEnt()` and `builder.editedEntX()`. Ent can call `getObservers()` before commit. Keep side effects in `observe()`, which runs after commit (#2111).
 - Generated edit actions now preserve relative inputs like `{ balance: { subtract: 30 } }` so a retry applies the debit to the latest balance. Generated `fetchOnDemand` getters reject stale Ents inside transaction scopes so a rolled-back value cannot leak through a retained Ent. Run `tsent codegen --write-all` with the updated generator to refresh existing actions and Ents (#2109).
 - `ObjectLoader.loadMany()` without a context now returns the matching row at every position where an ID repeats, even across batches (#2100).
 - Filtered queries and counts now stay separate in a shared context, and late reads can no longer restore stale rows or edges after a write (#2090).
