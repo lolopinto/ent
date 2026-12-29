@@ -817,38 +817,28 @@ async function doFieldPrivacy<
   if (!options.fieldPrivacy) {
     return ent;
   }
+  // Snapshot before any policy can run. The raw row must stay unredacted.
+  const rawData = { ...data };
+  let redacted: Data | undefined;
   const promises: Promise<void>[] = [];
-  let somethingChanged = false;
-  const clone = { ...data };
-  const origData = {
-    ...data,
-  };
-  for (const [k, policy] of options.fieldPrivacy) {
-    const curr = clone[k];
-    if (curr === null || curr === undefined) {
+  for (const [key, policy] of options.fieldPrivacy) {
+    if (rawData[key] == null) {
       continue;
     }
 
     promises.push(
       (async () => {
-        // don't do anything if key is null or for some reason missing
-        const r = await applyPrivacyPolicy(viewer, policy, ent);
-        if (!r) {
-          clone[k] = null;
-          somethingChanged = true;
+        if (!(await applyPrivacyPolicy(viewer, policy, ent))) {
+          redacted ??= { ...rawData };
+          redacted[key] = null;
         }
       })(),
     );
   }
   await Promise.all(promises);
-  if (somethingChanged) {
-    // have to create new instance
-    const ent = new options.ent(viewer, clone);
-    ent.__setRawDBData(origData);
-    return ent;
-  }
-  ent.__setRawDBData(origData);
-  return ent;
+  const result = redacted ? new options.ent(viewer, redacted) : ent;
+  result.__setRawDBData(rawData);
+  return result;
 }
 
 export function logQuery(query: string, logValues: any[]) {
