@@ -1176,7 +1176,7 @@ function commonTests() {
               qOption,
               {
                 "cache-hit": cacheDiagnosticKey(
-                  "fields:bar,baz,foo,clause:bar=1 AND baz=baz",
+                  'fields:bar,baz,foo,clause:bar=1 AND baz="baz"',
                 ),
                 tableName: options.tableName,
               },
@@ -1221,7 +1221,7 @@ function commonTests() {
               qOption,
               {
                 "cache-hit": cacheDiagnosticKey(
-                  "fields:bar,baz,foo,clause:bar=1 AND baz=baz",
+                  'fields:bar,baz,foo,clause:bar=1 AND baz="baz"',
                 ),
                 tableName: options.tableName,
               },
@@ -1622,7 +1622,7 @@ function commonTests() {
       validateQueries([
         qOption,
         {
-          "cache-hit": cacheDiagnosticKey("fields:bar,baz,foo,clause:baz=baz"),
+          "cache-hit": cacheDiagnosticKey('fields:bar,baz,foo,clause:baz="baz"'),
           tableName: options.tableName,
         },
       ]);
@@ -1710,7 +1710,7 @@ function commonTests() {
       validateQueries([
         qOption,
         {
-          "cache-hit": cacheDiagnosticKey("fields:bar,baz,foo,clause:baz=baz"),
+          "cache-hit": cacheDiagnosticKey('fields:bar,baz,foo,clause:baz="baz"'),
           tableName: options.tableName,
         },
       ]);
@@ -1840,37 +1840,9 @@ function commonTests() {
       }
       validateQueries([query]);
 
-      // this does additional queries
-      await loadTestRow(
-        ent.loadRow,
-        (options) => {
-          const queryOption = {
-            query: buildQuery(options),
-            values: options.clause.values(),
-          };
-
-          const queries = [queryOption];
-          let queries2: Data[] = [];
-          if (query.query.startsWith("DELETE")) {
-            // cache miss so we hit db again
-            // TODO we should cache this in non-dataloader paths...
-            queries2 = [queryOption, queryOption];
-          } else {
-            queries2 = [
-              queryOption,
-              {
-                "cache-hit": cacheDiagnosticKey(
-                  "fields:bar,baz,foo,clause:bar=1",
-                ),
-                tableName: "users",
-              },
-            ];
-          }
-          return [queries, queries2];
-        },
-        true,
-        true,
-      );
+      // The first read after the write hits the DB. The second reuses
+      // even an empty result after DELETE.
+      await loadRowFromCache(true);
     });
 
     each(args).test("without context: %s", async (_name, writeFn, query) => {

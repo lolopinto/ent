@@ -236,7 +236,7 @@ describe("postgres", () => {
       expect(cls.columns()).toStrictEqual(["id1", "id2"]);
       expect(cls.values()).toStrictEqual(["iddd", "foo"]);
       expect(cls.logValues()).toStrictEqual(["iddd", "foo"]);
-      expect(cls.instanceKey()).toEqual("id1=iddd AND id2=foo");
+      expect(cls.instanceKey()).toEqual('id1="iddd" AND id2="foo"');
     });
 
     test("3 items", () => {
@@ -252,7 +252,7 @@ describe("postgres", () => {
       expect(cls.columns()).toStrictEqual(["id1", "id2", "id3"]);
       expect(cls.values()).toStrictEqual(["iddd", "foo", "baz"]);
       expect(cls.logValues()).toStrictEqual(["iddd", "foo", "baz"]);
-      expect(cls.instanceKey()).toEqual("id1=iddd AND id2=foo AND id3=baz");
+      expect(cls.instanceKey()).toEqual('id1="iddd" AND id2="foo" AND id3="baz"');
     });
 
     test("3 items. one sensitive value", () => {
@@ -268,7 +268,7 @@ describe("postgres", () => {
       expect(cls.columns()).toStrictEqual(["id1", "id2", "id3"]);
       expect(cls.values()).toStrictEqual(["iddd", "foo", "baz"]);
       expect(cls.logValues()).toStrictEqual(["iddd", "***", "baz"]);
-      expect(cls.instanceKey()).toEqual("id1=iddd AND id2=foo AND id3=baz");
+      expect(cls.instanceKey()).toEqual('id1="iddd" AND id2="foo" AND id3="baz"');
     });
 
     test("composite And with And first", () => {
@@ -283,7 +283,7 @@ describe("postgres", () => {
       expect(cls.columns()).toStrictEqual(["id1", "id2", "id3"]);
       expect(cls.values()).toStrictEqual(["iddd", "foo", "baz"]);
       expect(cls.logValues()).toStrictEqual(["iddd", "foo", "baz"]);
-      expect(cls.instanceKey()).toEqual("id1=iddd AND id2=foo AND id3=baz");
+      expect(cls.instanceKey()).toEqual('id1="iddd" AND id2="foo" AND id3="baz"');
     });
 
     test("composite And with And after", () => {
@@ -298,7 +298,7 @@ describe("postgres", () => {
       expect(cls.columns()).toStrictEqual(["id1", "id2", "id3"]);
       expect(cls.values()).toStrictEqual(["iddd", "foo", "baz"]);
       expect(cls.logValues()).toStrictEqual(["iddd", "foo", "baz"]);
-      expect(cls.instanceKey()).toEqual("id1=iddd AND id2=foo AND id3=baz");
+      expect(cls.instanceKey()).toEqual('id1="iddd" AND id2="foo" AND id3="baz"');
     });
 
     test("composite And with sensitive value in there", () => {
@@ -316,7 +316,7 @@ describe("postgres", () => {
       expect(cls.columns()).toStrictEqual(["id1", "id2", "id3"]);
       expect(cls.values()).toStrictEqual(["iddd", "foo", "baz"]);
       expect(cls.logValues()).toStrictEqual(["iddd", "foo", "***"]);
-      expect(cls.instanceKey()).toEqual("id1=iddd AND id2=foo AND id3=baz");
+      expect(cls.instanceKey()).toEqual('id1="iddd" AND id2="foo" AND id3="baz"');
     });
   });
 
@@ -331,7 +331,7 @@ describe("postgres", () => {
       expect(cls.columns()).toStrictEqual(["id1", "id2"]);
       expect(cls.values()).toStrictEqual(["iddd", "foo"]);
       expect(cls.logValues()).toStrictEqual(["iddd", "foo"]);
-      expect(cls.instanceKey()).toEqual("id1=iddd OR id2=foo");
+      expect(cls.instanceKey()).toEqual('id1="iddd" OR id2="foo"');
     });
 
     test("3 items", () => {
@@ -345,7 +345,7 @@ describe("postgres", () => {
       expect(cls.columns()).toStrictEqual(["id1", "id2", "id3"]);
       expect(cls.values()).toStrictEqual(["iddd", "foo", "baz"]);
       expect(cls.logValues()).toStrictEqual(["iddd", "foo", "baz"]);
-      expect(cls.instanceKey()).toEqual("id1=iddd OR id2=foo OR id3=baz");
+      expect(cls.instanceKey()).toEqual('id1="iddd" OR id2="foo" OR id3="baz"');
     });
 
     test("3 items. one sensitive value", () => {
@@ -359,7 +359,7 @@ describe("postgres", () => {
       expect(cls.columns()).toStrictEqual(["id1", "id2", "id3"]);
       expect(cls.values()).toStrictEqual(["iddd", "foo", "baz"]);
       expect(cls.logValues()).toStrictEqual(["iddd", "***", "baz"]);
-      expect(cls.instanceKey()).toEqual("id1=iddd OR id2=foo OR id3=baz");
+      expect(cls.instanceKey()).toEqual('id1="iddd" OR id2="foo" OR id3="baz"');
     });
 
     test("composite Or with Or first", () => {
@@ -372,7 +372,7 @@ describe("postgres", () => {
       expect(cls.columns()).toStrictEqual(["id1", "id2", "id3"]);
       expect(cls.values()).toStrictEqual(["iddd", "foo", "baz"]);
       expect(cls.logValues()).toStrictEqual(["iddd", "foo", "baz"]);
-      expect(cls.instanceKey()).toEqual("id1=iddd OR id2=foo OR id3=baz");
+      expect(cls.instanceKey()).toEqual('id1="iddd" OR id2="foo" OR id3="baz"');
     });
 
     test("composite Or with Or after", () => {
@@ -385,7 +385,7 @@ describe("postgres", () => {
       expect(cls.columns()).toStrictEqual(["id1", "id2", "id3"]);
       expect(cls.values()).toStrictEqual(["iddd", "foo", "baz"]);
       expect(cls.logValues()).toStrictEqual(["iddd", "foo", "baz"]);
-      expect(cls.instanceKey()).toEqual("id1=iddd OR id2=foo OR id3=baz");
+      expect(cls.instanceKey()).toEqual('id1="iddd" OR id2="foo" OR id3="baz"');
     });
 
     test("composite or with sensitive value in there", () => {
@@ -401,7 +401,7 @@ describe("postgres", () => {
       expect(cls.columns()).toStrictEqual(["id1", "id2", "id3"]);
       expect(cls.values()).toStrictEqual(["iddd", "foo", "baz"]);
       expect(cls.logValues()).toStrictEqual(["iddd", "foo", "***"]);
-      expect(cls.instanceKey()).toEqual("id1=iddd OR id2=foo OR id3=baz");
+      expect(cls.instanceKey()).toEqual('id1="iddd" OR id2="foo" OR id3="baz"');
     });
   });
 
@@ -418,7 +418,7 @@ describe("postgres", () => {
       expect(cls.columns()).toStrictEqual(["id3", "id1", "id2"]);
       expect(cls.values()).toStrictEqual(["bar", "iddd", "foo"]);
       expect(cls.logValues()).toStrictEqual(["bar", "iddd", "foo"]);
-      expect(cls.instanceKey()).toEqual("id3=bar AND (id1=iddd OR id2=foo)");
+      expect(cls.instanceKey()).toEqual('id3="bar" AND (id1="iddd" OR id2="foo")');
     });
 
     test("AND nested in Or", () => {
@@ -433,7 +433,7 @@ describe("postgres", () => {
       expect(cls.columns()).toStrictEqual(["id3", "id1", "id2"]);
       expect(cls.values()).toStrictEqual(["bar", "iddd", "foo"]);
       expect(cls.logValues()).toStrictEqual(["bar", "iddd", "foo"]);
-      expect(cls.instanceKey()).toEqual("id3=bar OR (id1=iddd AND id2=foo)");
+      expect(cls.instanceKey()).toEqual('id3="bar" OR (id1="iddd" AND id2="foo")');
     });
 
     test("Or nested in AND nested in OR", () => {
@@ -454,7 +454,7 @@ describe("postgres", () => {
       expect(cls.values()).toStrictEqual(["baz", "bar", "iddd", "foo"]);
       expect(cls.logValues()).toStrictEqual(["baz", "bar", "iddd", "foo"]);
       expect(cls.instanceKey()).toBe(
-        "id4=baz OR (id3=bar AND (id1=iddd OR id2=foo))",
+        'id4="baz" OR (id3="bar" AND (id1="iddd" OR id2="foo"))',
       );
     });
 
@@ -476,7 +476,7 @@ describe("postgres", () => {
       expect(cls.values()).toStrictEqual(["baz", "bar", "iddd", "foo"]);
       expect(cls.logValues()).toStrictEqual(["baz", "bar", "iddd", "foo"]);
       expect(cls.instanceKey()).toBe(
-        "id4=baz AND (id3=bar OR (id1=iddd AND id2=foo))",
+        'id4="baz" AND (id3="bar" OR (id1="iddd" AND id2="foo"))',
       );
     });
 
@@ -524,7 +524,7 @@ describe("postgres", () => {
         "indeed",
       ]);
       expect(cls.instanceKey()).toBe(
-        "id4=baz AND (id3=bar OR (id1=iddd AND id2=foo) OR id5=whaa OR id6=indeed)",
+        'id4="baz" AND (id3="bar" OR (id1="iddd" AND id2="foo") OR id5="whaa" OR id6="indeed")',
       );
     });
   });
@@ -564,7 +564,7 @@ describe("postgres", () => {
       expect(cls.values()).toStrictEqual(["foo"]);
       expect(cls.logValues()).toStrictEqual(["foo"]);
       expect(cls.instanceKey()).toEqual(
-        "id3 IS NULL AND (id1 IS NULL OR id2=foo)",
+        'id3 IS NULL AND (id1 IS NULL OR id2="foo")',
       );
     });
 
@@ -581,7 +581,7 @@ describe("postgres", () => {
       expect(cls.values()).toStrictEqual(["foo"]);
       expect(cls.logValues()).toStrictEqual(["foo"]);
       expect(cls.instanceKey()).toEqual(
-        "id3 IS NULL OR (id1 IS NULL AND id2=foo)",
+        'id3 IS NULL OR (id1 IS NULL AND id2="foo")',
       );
     });
 
@@ -603,7 +603,7 @@ describe("postgres", () => {
       expect(cls.values()).toStrictEqual(["baz", "foo"]);
       expect(cls.logValues()).toStrictEqual(["baz", "foo"]);
       expect(cls.instanceKey()).toBe(
-        "id4=baz OR (id3 IS NULL AND (id1 IS NULL OR id2=foo))",
+        'id4="baz" OR (id3 IS NULL AND (id1 IS NULL OR id2="foo"))',
       );
     });
 
@@ -652,9 +652,17 @@ describe("postgres", () => {
         "wheee",
       ]);
       expect(cls.instanceKey()).toBe(
-        "id4=baz AND (id3 IS NULL OR (id1 IS NULL AND id2=foo) OR id5=whaa OR id6=indeed OR id7 IS NULL OR id8=wheee)",
+        'id4="baz" AND (id3 IS NULL OR (id1 IS NULL AND id2="foo") OR id5="whaa" OR id6="indeed" OR id7 IS NULL OR id8="wheee")',
       );
     });
+  });
+
+  test("scalar keys preserve binding types and unwrap sensitive values", () => {
+    const key = (value: unknown) => clause.Eq("id", value).instanceKey();
+    const values = [1, "1", 1n, true, "true", NaN, "NaN", undefined, "undefined"];
+    expect(new Set(values.map(key)).size).toBe(values.length);
+    expect(key(clause.sensitiveValue("1"))).toBe(key("1"));
+    expect(key(clause.sensitiveValue(1))).toBe(key(1));
   });
 
   describe("In|NotIn", () => {
@@ -2144,7 +2152,7 @@ describe("postgres", () => {
         "idValue",
       ]);
       expect(cls.instanceKey()).toEqual(
-        "(start_time<timeValue AND start_time IS NOT NULL) OR (start_time=timeValue AND id<idValue AND id IS NOT NULL)",
+        '(start_time<"timeValue" AND start_time IS NOT NULL) OR (start_time="timeValue" AND id<"idValue" AND id IS NOT NULL)',
       );
 
       const cls2 = clause.PaginationUnboundColsQuery<EventData>([
@@ -2185,7 +2193,7 @@ describe("postgres", () => {
         "idValue",
       ]);
       expect(cls2.instanceKey()).toEqual(
-        "(t2.start_time<timeValue AND t2.start_time IS NOT NULL) OR (t2.start_time=timeValue AND t2.id<idValue AND t2.id IS NOT NULL)",
+        '(t2.start_time<"timeValue" AND t2.start_time IS NOT NULL) OR (t2.start_time="timeValue" AND t2.id<"idValue" AND t2.id IS NOT NULL)',
       );
     });
 
@@ -2222,7 +2230,7 @@ describe("postgres", () => {
         "idValue",
       ]);
       expect(cls.instanceKey()).toEqual(
-        "(start_time<timeValue AND start_time IS NOT NULL) OR (start_time=timeValue AND id<idValue AND id IS NOT NULL)",
+        '(start_time<"timeValue" AND start_time IS NOT NULL) OR (start_time="timeValue" AND id<"idValue" AND id IS NOT NULL)',
       );
 
       const cls2 = clause.PaginationUnboundColsQuery<EventData>([
@@ -2263,7 +2271,7 @@ describe("postgres", () => {
         "idValue",
       ]);
       expect(cls2.instanceKey()).toEqual(
-        "(t2.start_time<timeValue AND t2.start_time IS NOT NULL) OR (t2.start_time=timeValue AND t2.id<idValue AND t2.id IS NOT NULL)",
+        '(t2.start_time<"timeValue" AND t2.start_time IS NOT NULL) OR (t2.start_time="timeValue" AND t2.id<"idValue" AND t2.id IS NOT NULL)',
       );
     });
 
@@ -2300,7 +2308,7 @@ describe("postgres", () => {
         "idValue",
       ]);
       expect(cls.instanceKey()).toEqual(
-        "start_time>timeValue OR start_time IS NULL OR (start_time=timeValue AND (id>idValue OR id IS NULL))",
+        'start_time>"timeValue" OR start_time IS NULL OR (start_time="timeValue" AND (id>"idValue" OR id IS NULL))',
       );
 
       const cls2 = clause.PaginationUnboundColsQuery<EventData>([
@@ -2341,7 +2349,7 @@ describe("postgres", () => {
         "idValue",
       ]);
       expect(cls2.instanceKey()).toEqual(
-        "t2.start_time>timeValue OR t2.start_time IS NULL OR (t2.start_time=timeValue AND (t2.id>idValue OR t2.id IS NULL))",
+        't2.start_time>"timeValue" OR t2.start_time IS NULL OR (t2.start_time="timeValue" AND (t2.id>"idValue" OR t2.id IS NULL))',
       );
     });
 
@@ -2380,7 +2388,7 @@ describe("postgres", () => {
         "idValue",
       ]);
       expect(cls.instanceKey()).toEqual(
-        "start_time<timeValue OR start_time IS NULL OR (start_time=timeValue AND (id<idValue OR id IS NULL))",
+        'start_time<"timeValue" OR start_time IS NULL OR (start_time="timeValue" AND (id<"idValue" OR id IS NULL))',
       );
 
       const cls2 = clause.PaginationUnboundColsQuery<EventData>([
@@ -2423,7 +2431,7 @@ describe("postgres", () => {
         "idValue",
       ]);
       expect(cls2.instanceKey()).toEqual(
-        "t2.start_time<timeValue OR t2.start_time IS NULL OR (t2.start_time=timeValue AND (t2.id<idValue OR t2.id IS NULL))",
+        't2.start_time<"timeValue" OR t2.start_time IS NULL OR (t2.start_time="timeValue" AND (t2.id<"idValue" OR t2.id IS NULL))',
       );
     });
 
@@ -2462,7 +2470,7 @@ describe("postgres", () => {
         "idValue",
       ]);
       expect(cls.instanceKey()).toEqual(
-        "(start_time>timeValue AND start_time IS NOT NULL) OR (start_time=timeValue AND id>idValue AND id IS NOT NULL)",
+        '(start_time>"timeValue" AND start_time IS NOT NULL) OR (start_time="timeValue" AND id>"idValue" AND id IS NOT NULL)',
       );
 
       const cls2 = clause.PaginationUnboundColsQuery<EventData>([
@@ -2505,7 +2513,7 @@ describe("postgres", () => {
         "idValue",
       ]);
       expect(cls2.instanceKey()).toEqual(
-        "(t2.start_time>timeValue AND t2.start_time IS NOT NULL) OR (t2.start_time=timeValue AND t2.id>idValue AND t2.id IS NOT NULL)",
+        '(t2.start_time>"timeValue" AND t2.start_time IS NOT NULL) OR (t2.start_time="timeValue" AND t2.id>"idValue" AND t2.id IS NOT NULL)',
       );
     });
 
@@ -2803,7 +2811,7 @@ describe("postgres", () => {
       expect(cls.columns()).toStrictEqual(["bar"]);
       expect(cls.values()).toStrictEqual(["%foo%"]);
       expect(cls.logValues()).toStrictEqual(["%foo%"]);
-      expect(cls.instanceKey()).toEqual("barLIKE%foo%");
+      expect(cls.instanceKey()).toEqual('barLIKE"%foo%"');
 
       const cls2 = clause.Contains<ExampleData>("bar", "foo", "t2");
       expect(cls2.clause(1)).toBe("t2.bar LIKE $1");
@@ -2813,7 +2821,7 @@ describe("postgres", () => {
       expect(cls2.columns()).toStrictEqual(["bar"]);
       expect(cls2.values()).toStrictEqual(["%foo%"]);
       expect(cls2.logValues()).toStrictEqual(["%foo%"]);
-      expect(cls2.instanceKey()).toEqual("t2.barLIKE%foo%");
+      expect(cls2.instanceKey()).toEqual('t2.barLIKE"%foo%"');
     });
 
     test("contains ignore case", () => {
@@ -2825,7 +2833,7 @@ describe("postgres", () => {
       expect(cls.columns()).toStrictEqual(["bar"]);
       expect(cls.values()).toStrictEqual(["%foo%"]);
       expect(cls.logValues()).toStrictEqual(["%foo%"]);
-      expect(cls.instanceKey()).toEqual("barILIKE%foo%");
+      expect(cls.instanceKey()).toEqual('barILIKE"%foo%"');
 
       const cls2 = clause.ContainsIgnoreCase<ExampleData>("bar", "foo", "t2");
       expect(cls2.clause(1)).toBe("t2.bar ILIKE $1");
@@ -2835,7 +2843,7 @@ describe("postgres", () => {
       expect(cls2.columns()).toStrictEqual(["bar"]);
       expect(cls2.values()).toStrictEqual(["%foo%"]);
       expect(cls2.logValues()).toStrictEqual(["%foo%"]);
-      expect(cls2.instanceKey()).toEqual("t2.barILIKE%foo%");
+      expect(cls2.instanceKey()).toEqual('t2.barILIKE"%foo%"');
     });
 
     test("starts_with", () => {
@@ -2847,7 +2855,7 @@ describe("postgres", () => {
       expect(cls.columns()).toStrictEqual(["bar"]);
       expect(cls.values()).toStrictEqual(["foo%"]);
       expect(cls.logValues()).toStrictEqual(["foo%"]);
-      expect(cls.instanceKey()).toEqual("barLIKEfoo%");
+      expect(cls.instanceKey()).toEqual('barLIKE"foo%"');
 
       const cls2 = clause.StartsWith<ExampleData>("bar", "foo", "t2");
       expect(cls2.clause(1)).toBe("t2.bar LIKE $1");
@@ -2857,7 +2865,7 @@ describe("postgres", () => {
       expect(cls2.columns()).toStrictEqual(["bar"]);
       expect(cls2.values()).toStrictEqual(["foo%"]);
       expect(cls2.logValues()).toStrictEqual(["foo%"]);
-      expect(cls2.instanceKey()).toEqual("t2.barLIKEfoo%");
+      expect(cls2.instanceKey()).toEqual('t2.barLIKE"foo%"');
     });
 
     test("starts_with ignore case", () => {
@@ -2869,7 +2877,7 @@ describe("postgres", () => {
       expect(cls.columns()).toStrictEqual(["bar"]);
       expect(cls.values()).toStrictEqual(["foo%"]);
       expect(cls.logValues()).toStrictEqual(["foo%"]);
-      expect(cls.instanceKey()).toEqual("barILIKEfoo%");
+      expect(cls.instanceKey()).toEqual('barILIKE"foo%"');
 
       const cls2 = clause.StartsWithIgnoreCase<ExampleData>("bar", "foo", "t2");
       expect(cls2.clause(1)).toBe("t2.bar ILIKE $1");
@@ -2879,7 +2887,7 @@ describe("postgres", () => {
       expect(cls2.columns()).toStrictEqual(["bar"]);
       expect(cls2.values()).toStrictEqual(["foo%"]);
       expect(cls2.logValues()).toStrictEqual(["foo%"]);
-      expect(cls2.instanceKey()).toEqual("t2.barILIKEfoo%");
+      expect(cls2.instanceKey()).toEqual('t2.barILIKE"foo%"');
     });
 
     test("ends_with", () => {
@@ -2891,7 +2899,7 @@ describe("postgres", () => {
       expect(cls.columns()).toStrictEqual(["bar"]);
       expect(cls.values()).toStrictEqual(["%foo"]);
       expect(cls.logValues()).toStrictEqual(["%foo"]);
-      expect(cls.instanceKey()).toEqual("barLIKE%foo");
+      expect(cls.instanceKey()).toEqual('barLIKE"%foo"');
 
       const cls2 = clause.EndsWith<ExampleData>("bar", "foo", "t2");
       expect(cls2.clause(1)).toBe("t2.bar LIKE $1");
@@ -2901,7 +2909,7 @@ describe("postgres", () => {
       expect(cls2.columns()).toStrictEqual(["bar"]);
       expect(cls2.values()).toStrictEqual(["%foo"]);
       expect(cls2.logValues()).toStrictEqual(["%foo"]);
-      expect(cls2.instanceKey()).toEqual("t2.barLIKE%foo");
+      expect(cls2.instanceKey()).toEqual('t2.barLIKE"%foo"');
     });
 
     test("ends_with ignore_case", () => {
@@ -2913,7 +2921,7 @@ describe("postgres", () => {
       expect(cls.columns()).toStrictEqual(["bar"]);
       expect(cls.values()).toStrictEqual(["%foo"]);
       expect(cls.logValues()).toStrictEqual(["%foo"]);
-      expect(cls.instanceKey()).toEqual("barILIKE%foo");
+      expect(cls.instanceKey()).toEqual('barILIKE"%foo"');
 
       const cls2 = clause.EndsWithIgnoreCase<ExampleData>("bar", "foo", "t2");
       expect(cls2.clause(1)).toBe("t2.bar ILIKE $1");
@@ -2923,7 +2931,7 @@ describe("postgres", () => {
       expect(cls2.columns()).toStrictEqual(["bar"]);
       expect(cls2.values()).toStrictEqual(["%foo"]);
       expect(cls2.logValues()).toStrictEqual(["%foo"]);
-      expect(cls2.instanceKey()).toEqual("t2.barILIKE%foo");
+      expect(cls2.instanceKey()).toEqual('t2.barILIKE"%foo"');
     });
   });
 });
@@ -3133,7 +3141,7 @@ describe("sqlite", () => {
       expect(cls.columns()).toStrictEqual(["id1", "id2"]);
       expect(cls.values()).toStrictEqual(["iddd", "foo"]);
       expect(cls.logValues()).toStrictEqual(["iddd", "foo"]);
-      expect(cls.instanceKey()).toEqual("id1=iddd AND id2=foo");
+      expect(cls.instanceKey()).toEqual('id1="iddd" AND id2="foo"');
     });
 
     test("3 items", () => {
@@ -3147,7 +3155,7 @@ describe("sqlite", () => {
       expect(cls.columns()).toStrictEqual(["id1", "id2", "id3"]);
       expect(cls.values()).toStrictEqual(["iddd", "foo", "baz"]);
       expect(cls.logValues()).toStrictEqual(["iddd", "foo", "baz"]);
-      expect(cls.instanceKey()).toEqual("id1=iddd AND id2=foo AND id3=baz");
+      expect(cls.instanceKey()).toEqual('id1="iddd" AND id2="foo" AND id3="baz"');
     });
 
     test("3 items. one sensitive value", () => {
@@ -3161,7 +3169,7 @@ describe("sqlite", () => {
       expect(cls.columns()).toStrictEqual(["id1", "id2", "id3"]);
       expect(cls.values()).toStrictEqual(["iddd", "foo", "baz"]);
       expect(cls.logValues()).toStrictEqual(["iddd", "***", "baz"]);
-      expect(cls.instanceKey()).toEqual("id1=iddd AND id2=foo AND id3=baz");
+      expect(cls.instanceKey()).toEqual('id1="iddd" AND id2="foo" AND id3="baz"');
     });
 
     test("composite And with And first", () => {
@@ -3174,7 +3182,7 @@ describe("sqlite", () => {
       expect(cls.columns()).toStrictEqual(["id1", "id2", "id3"]);
       expect(cls.values()).toStrictEqual(["iddd", "foo", "baz"]);
       expect(cls.logValues()).toStrictEqual(["iddd", "foo", "baz"]);
-      expect(cls.instanceKey()).toEqual("id1=iddd AND id2=foo AND id3=baz");
+      expect(cls.instanceKey()).toEqual('id1="iddd" AND id2="foo" AND id3="baz"');
     });
 
     test("composite And with And after", () => {
@@ -3187,7 +3195,7 @@ describe("sqlite", () => {
       expect(cls.columns()).toStrictEqual(["id1", "id2", "id3"]);
       expect(cls.values()).toStrictEqual(["iddd", "foo", "baz"]);
       expect(cls.logValues()).toStrictEqual(["iddd", "foo", "baz"]);
-      expect(cls.instanceKey()).toEqual("id1=iddd AND id2=foo AND id3=baz");
+      expect(cls.instanceKey()).toEqual('id1="iddd" AND id2="foo" AND id3="baz"');
     });
 
     test("composite And with sensitive value in there", () => {
@@ -3203,7 +3211,7 @@ describe("sqlite", () => {
       expect(cls.columns()).toStrictEqual(["id1", "id2", "id3"]);
       expect(cls.values()).toStrictEqual(["iddd", "foo", "baz"]);
       expect(cls.logValues()).toStrictEqual(["iddd", "foo", "***"]);
-      expect(cls.instanceKey()).toEqual("id1=iddd AND id2=foo AND id3=baz");
+      expect(cls.instanceKey()).toEqual('id1="iddd" AND id2="foo" AND id3="baz"');
     });
   });
 
@@ -3218,7 +3226,7 @@ describe("sqlite", () => {
       expect(cls.columns()).toStrictEqual(["id1", "id2"]);
       expect(cls.values()).toStrictEqual(["iddd", "foo"]);
       expect(cls.logValues()).toStrictEqual(["iddd", "foo"]);
-      expect(cls.instanceKey()).toEqual("id1=iddd OR id2=foo");
+      expect(cls.instanceKey()).toEqual('id1="iddd" OR id2="foo"');
     });
 
     test("3 items", () => {
@@ -3232,7 +3240,7 @@ describe("sqlite", () => {
       expect(cls.columns()).toStrictEqual(["id1", "id2", "id3"]);
       expect(cls.values()).toStrictEqual(["iddd", "foo", "baz"]);
       expect(cls.logValues()).toStrictEqual(["iddd", "foo", "baz"]);
-      expect(cls.instanceKey()).toEqual("id1=iddd OR id2=foo OR id3=baz");
+      expect(cls.instanceKey()).toEqual('id1="iddd" OR id2="foo" OR id3="baz"');
     });
 
     test("3 items. one sensitive value", () => {
@@ -3246,7 +3254,7 @@ describe("sqlite", () => {
       expect(cls.columns()).toStrictEqual(["id1", "id2", "id3"]);
       expect(cls.values()).toStrictEqual(["iddd", "foo", "baz"]);
       expect(cls.logValues()).toStrictEqual(["iddd", "***", "baz"]);
-      expect(cls.instanceKey()).toEqual("id1=iddd OR id2=foo OR id3=baz");
+      expect(cls.instanceKey()).toEqual('id1="iddd" OR id2="foo" OR id3="baz"');
     });
 
     test("composite Or with Or first", () => {
@@ -3259,7 +3267,7 @@ describe("sqlite", () => {
       expect(cls.columns()).toStrictEqual(["id1", "id2", "id3"]);
       expect(cls.values()).toStrictEqual(["iddd", "foo", "baz"]);
       expect(cls.logValues()).toStrictEqual(["iddd", "foo", "baz"]);
-      expect(cls.instanceKey()).toEqual("id1=iddd OR id2=foo OR id3=baz");
+      expect(cls.instanceKey()).toEqual('id1="iddd" OR id2="foo" OR id3="baz"');
     });
 
     test("composite Or with Or after", () => {
@@ -3272,7 +3280,7 @@ describe("sqlite", () => {
       expect(cls.columns()).toStrictEqual(["id1", "id2", "id3"]);
       expect(cls.values()).toStrictEqual(["iddd", "foo", "baz"]);
       expect(cls.logValues()).toStrictEqual(["iddd", "foo", "baz"]);
-      expect(cls.instanceKey()).toEqual("id1=iddd OR id2=foo OR id3=baz");
+      expect(cls.instanceKey()).toEqual('id1="iddd" OR id2="foo" OR id3="baz"');
     });
 
     test("composite or with sensitive value in there", () => {
@@ -3288,7 +3296,7 @@ describe("sqlite", () => {
       expect(cls.columns()).toStrictEqual(["id1", "id2", "id3"]);
       expect(cls.values()).toStrictEqual(["iddd", "foo", "baz"]);
       expect(cls.logValues()).toStrictEqual(["iddd", "foo", "***"]);
-      expect(cls.instanceKey()).toEqual("id1=iddd OR id2=foo OR id3=baz");
+      expect(cls.instanceKey()).toEqual('id1="iddd" OR id2="foo" OR id3="baz"');
     });
   });
 
@@ -3303,7 +3311,7 @@ describe("sqlite", () => {
       expect(cls.columns()).toStrictEqual(["id3", "id1", "id2"]);
       expect(cls.values()).toStrictEqual(["bar", "iddd", "foo"]);
       expect(cls.logValues()).toStrictEqual(["bar", "iddd", "foo"]);
-      expect(cls.instanceKey()).toEqual("id3=bar AND (id1=iddd OR id2=foo)");
+      expect(cls.instanceKey()).toEqual('id3="bar" AND (id1="iddd" OR id2="foo")');
     });
 
     test("AND nested in Or", () => {
@@ -3316,7 +3324,7 @@ describe("sqlite", () => {
       expect(cls.columns()).toStrictEqual(["id3", "id1", "id2"]);
       expect(cls.values()).toStrictEqual(["bar", "iddd", "foo"]);
       expect(cls.logValues()).toStrictEqual(["bar", "iddd", "foo"]);
-      expect(cls.instanceKey()).toEqual("id3=bar OR (id1=iddd AND id2=foo)");
+      expect(cls.instanceKey()).toEqual('id3="bar" OR (id1="iddd" AND id2="foo")');
     });
 
     test("Or nested in AND nested in OR", () => {
@@ -3337,7 +3345,7 @@ describe("sqlite", () => {
       expect(cls.values()).toStrictEqual(["baz", "bar", "iddd", "foo"]);
       expect(cls.logValues()).toStrictEqual(["baz", "bar", "iddd", "foo"]);
       expect(cls.instanceKey()).toBe(
-        "id4=baz OR (id3=bar AND (id1=iddd OR id2=foo))",
+        'id4="baz" OR (id3="bar" AND (id1="iddd" OR id2="foo"))',
       );
     });
 
@@ -3359,7 +3367,7 @@ describe("sqlite", () => {
       expect(cls.values()).toStrictEqual(["baz", "bar", "iddd", "foo"]);
       expect(cls.logValues()).toStrictEqual(["baz", "bar", "iddd", "foo"]);
       expect(cls.instanceKey()).toBe(
-        "id4=baz AND (id3=bar OR (id1=iddd AND id2=foo))",
+        'id4="baz" AND (id3="bar" OR (id1="iddd" AND id2="foo"))',
       );
     });
 
@@ -3407,7 +3415,7 @@ describe("sqlite", () => {
         "indeed",
       ]);
       expect(cls.instanceKey()).toBe(
-        "id4=baz AND (id3=bar OR (id1=iddd AND id2=foo) OR id5=whaa OR id6=indeed)",
+        'id4="baz" AND (id3="bar" OR (id1="iddd" AND id2="foo") OR id5="whaa" OR id6="indeed")',
       );
     });
   });

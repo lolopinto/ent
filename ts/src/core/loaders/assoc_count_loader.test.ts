@@ -1,4 +1,5 @@
 import { cacheDiagnosticKey } from "../cache_utils";
+import { isCanonicalUUID } from "./edge_id";
 import { v4 as uuidv4 } from "uuid";
 
 import { TestContext } from "../../testutils/context/test_context";
@@ -11,6 +12,7 @@ import {
   WriteOperation,
 } from "../base";
 import { buildQuery } from "../query_impl";
+import DB from "../db";
 import {
   clearGlobalSchema,
   setGlobalSchema,
@@ -28,6 +30,7 @@ import {
 } from "../../testutils/fake_data/index";
 import {
   createAllContacts,
+  createEdges,
   setupTempDB,
   tempDBTables,
 } from "../../testutils/fake_data/test_helpers";
@@ -60,6 +63,16 @@ const getConfigurableLoader = (
   );
 };
 
+test("canonical edge UUIDs require lowercase hex and standard hyphens", () => {
+  const id = "abcdef01-2345-6789-abcd-ef0123456789";
+  expect(isCanonicalUUID(id)).toBe(true);
+  expect(isCanonicalUUID(id.toUpperCase())).toBe(false);
+  expect(isCanonicalUUID(id.replace("a", "z"))).toBe(false);
+  expect(isCanonicalUUID(id.replace("a", "-"))).toBe(false);
+  expect(isCanonicalUUID(id.replace("-", ""))).toBe(false);
+  expect(isCanonicalUUID(1)).toBe(false);
+});
+
 describe("postgres", () => {
   let tdb: TempDB;
   beforeAll(async () => {
@@ -77,6 +90,19 @@ describe("postgres", () => {
     ml.restore();
     await tdb.afterAll();
   });
+
+  test("maps equivalent UUID spellings and missing IDs in a single batch", async () => {
+    const [user] = await createAllContacts({ slice: 2 });
+    const id = String(user.id);
+    const ids = [id, id.toUpperCase(), uuidv4(), id.replace(/-/g, ""), `{${id}}`];
+    const loader = getNewLoader();
+    ml.clear();
+    expect(await Promise.all(ids.map((key) => loader.load(key)))).toEqual([
+      2, 2, 0, 2, 2,
+    ]);
+    expect(ml.logs.filter((log) => log.query)).toHaveLength(1);
+  });
+
   commonTests();
 });
 
@@ -119,6 +145,33 @@ describe("sqlite", () => {
     ml.restore();
   });
 
+  test.each([1, 997])("SQLite matches mixed IDs around %i misses", async (size) => {
+    await createEdges();
+    const db = DB.getInstance().getSQLiteClient();
+    // Generated SQLite edge IDs are TEXT. The shared UUID fixture has numeric affinity.
+    db.execSync(
+      "CREATE TEMP TABLE user_to_contacts_table (id1 TEXT, edge_type TEXT)",
+    );
+    try {
+      db.execSync("INSERT INTO user_to_contacts_table VALUES (?, ?)", [
+        1,
+        EdgeType.UserToContacts,
+      ]);
+      const loader = getNewLoader();
+      ml.clear();
+      // The largest case binds all 1,000 keys twice in one statement.
+      const missing = Array.from({ length: size }, () => uuidv4());
+      const ids = [1, ...missing, "1.0", "1"];
+      const load = () => Promise.all(ids.map((key) => loader.load(key)));
+      const expected = [1, ...missing.map(() => 0), 1, 0];
+      expect(await load()).toEqual(expected);
+      expect(await load()).toEqual(expected);
+      expect(ml.logs.filter((log) => log.query)).toHaveLength(1);
+    } finally {
+      db.execSync("DROP TABLE temp.user_to_contacts_table");
+    }
+  });
+
   commonTests();
 });
 
@@ -148,6 +201,21 @@ describe("sqlite global", () => {
 });
 
 function commonTests() {
+  test("1,000 canonical UUIDs use one grouped query and reuse cached counts", async () => {
+    const [user] = await createAllContacts({ slice: 1 });
+    const missing = Array.from({ length: 999 }, () => uuidv4());
+    const ids = [user.id, ...missing];
+    const loader = getNewLoader();
+    ml.clear();
+    const load = () => Promise.all(ids.map((key) => loader.load(key)));
+    const expected = [1, ...missing.map(() => 0)];
+    expect(await load()).toEqual(expected);
+    verifyGroupedQuery(ids);
+    ml.clear();
+    expect(await load()).toEqual(expected);
+    verifyGroupedCacheHit(ids);
+  });
+
   test("with context. cache hit. single id", async () => {
     await verifySingleIDHit(
       getNewLoader,

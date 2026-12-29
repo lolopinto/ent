@@ -10,7 +10,7 @@ import { cacheDiagnosticKey } from "./cache_utils";
 import { createCountDataLoader } from "./loaders/raw_count_loader";
 import { ContextCache } from "./context";
 import { DataLoaderBatchMetrics, setMetricsHook } from "./metrics";
-import { loadRows } from "./ent";
+import { loadRows, performRawQuery } from "./ent";
 import * as clause from "./clause";
 import type { QueryOptions } from "./base";
 
@@ -20,6 +20,7 @@ jest.mock("./ent", () => ({
   loadCustomEdges: jest.fn(async () => []),
   loadRow: jest.fn(),
   loadRows: jest.fn(),
+  performRawQuery: jest.fn(),
   getDefaultLimit: () => 1000,
 }));
 
@@ -44,18 +45,18 @@ describe("metrics hooks", () => {
       onQueryCacheHit,
     });
 
-    const loadRowsMock = loadRows as jest.MockedFunction<typeof loadRows>;
-    loadRowsMock.mockResolvedValue([
-      { id: 1, count: "2" },
-      { id: 2, count: "3" },
+    jest.mocked(performRawQuery).mockResolvedValue([
+      { pos: 1, count: "3" },
+      { pos: 0, count: "2" },
     ]);
 
     const loader = createCountDataLoader({
       tableName: "users",
       groupCol: "id",
     });
-    await loader.loadMany([1, 2]);
-    await loader.loadMany([1, 2]);
+    expect(await loader.loadMany([1, 2])).toEqual([2, 3]);
+    expect(await loader.loadMany([1, 2])).toEqual([2, 3]);
+    expect(performRawQuery).toHaveBeenCalledTimes(1);
 
     const contextCache = new ContextCache();
     const queryOptions: QueryOptions = {
@@ -82,6 +83,9 @@ describe("metrics hooks", () => {
       key: cacheDiagnosticKey(2),
     });
     expect(onQueryCacheHit).toHaveBeenCalledTimes(2);
+    for (const [hit] of onQueryCacheHit.mock.calls) {
+      expect(hit.source).toBe("completed");
+    }
   });
 });
 

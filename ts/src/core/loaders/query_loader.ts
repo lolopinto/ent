@@ -203,13 +203,14 @@ class QueryDirectLoader<K extends any> implements Loader<K, Data[]> {
   }
 
   async load(id: K): Promise<Data[]> {
+    const version = this.context?.cache?.queryCacheVersion;
     const rows = await simpleCase(
       this.options,
       id,
       this.queryOptions,
       this.context,
     );
-    if (this.context) {
+    if (this.context && version === this.context.cache?.queryCacheVersion) {
       this.memoizedInitPrime();
       if (this.primedLoaders) {
         for (const row of rows) {
@@ -265,9 +266,13 @@ class QueryLoader<K extends any> implements Loader<K, Data[]> {
 
   async load(id: K): Promise<Data[]> {
     if (this.loader) {
+      const version = this.context?.cache?.queryCacheVersion;
       this.memoizedInitPrime();
       const rows = await this.loader.load(id);
-      if (this.primedLoaders) {
+      if (
+        this.primedLoaders &&
+        version === this.context?.cache?.queryCacheVersion
+      ) {
         for (const row of rows) {
           for (const [key, loader] of this.primedLoaders) {
             const value = row[key];

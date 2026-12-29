@@ -1,14 +1,16 @@
 import DataLoader from "dataloader";
 import {
-  LoadRowOptions,
   ID,
   Context,
   Loader,
   LoaderFactory,
   SelectBaseDataOptions,
 } from "../base";
-import { loadRow, loadRows } from "../ent";
+import { loadRow, loadRows, performRawQuery } from "../ent";
+import { buildQueryData, type BuiltQueryData } from "../query_impl";
+import DB, { Dialect } from "../db";
 import * as clause from "../clause";
+import { isCanonicalUUID } from "./edge_id";
 import {
   createLoaderCacheMap,
   InstrumentedDataLoader,
@@ -23,9 +25,7 @@ interface QueryCountOptions {
   // if groupCol provided, we can do group by queries for multiple
   // if not, can't group. similar philosophy to QueryLoader
   groupCol?: string;
-  // if postgres and using an integer primary key, we need to pass this so that when we do an In query,
-  // we can cast accurately
-  // TODO https://github.com/lolopinto/ent/issues/1431
+  // Enables a typed VALUES list for large PostgreSQL batches.
   groupColType?: string;
   clause?: clause.Clause;
 }
@@ -57,7 +57,7 @@ async function simpleCase<K extends any>(
 }
 
 export function createCountDataLoader<K extends any>(
-  options: QueryCountOptions,
+  options: QueryCountOptions & { isAssocEdge?: boolean },
   context?: Context,
 ) {
   const loaderName = options.groupCol
@@ -82,52 +82,87 @@ export function createCountDataLoader<K extends any>(
         return simpleCase(options, keys[0], context);
       }
 
-      let typ = options.groupColType || "uuid";
-      let cls: clause.Clause = clause.DBTypeIn(options.groupCol, keys, typ);
+      // Generated id1 columns round-trip canonical UUIDs unchanged on both
+      // databases. A custom column can compare UUID-shaped text differently.
+      const byID = options.isAssocEdge && keys.every(isCanonicalUUID);
+      let cls: clause.Clause = new clause.inClause(
+        options.groupCol,
+        keys,
+        byID ? "uuid" : (options.groupColType ?? null),
+      );
       if (options.clause) {
         cls = clause.And(cls, options.clause);
       }
 
-      let m = new Map<K, number>();
-      let result: number[] = [];
-      for (let i = 0; i < keys.length; i++) {
-        result.push(0);
-        // store the index....
-        m.set(keys[i], i);
-      }
-
-      const rowOptions: LoadRowOptions = {
-        ...options,
-        fields: ["count(1) as count", options.groupCol],
+      const grouped = {
+        tableName: options.tableName,
         groupby: options.groupCol,
         clause: cls,
-        context,
       };
-
-      const rows = await loadRows(rowOptions);
-
-      for (const row of rows) {
-        const id = row[options.groupCol];
-        const idx = m.get(id);
-        if (idx === undefined) {
-          throw new Error(
-            `malformed query. got ${id} back but didn't query for it`,
-          );
+      if (byID) {
+        const rows = await loadRows({
+          ...grouped,
+          fields: ["count(1) as count", options.groupCol],
+        });
+        const counts = new Map<K, number>();
+        for (const row of rows) {
+          counts.set(row[options.groupCol], parseInt(row.count, 10));
         }
-        result[idx] = parseInt(row.count, 10);
+        return keys.map((key) => counts.get(key) ?? 0);
       }
-      return result;
+
+      return countsByPosition(
+        buildQueryData({
+          ...grouped,
+          fields: ["count(1) as count", `${options.groupCol} as group_key`],
+        }),
+        keys.length,
+      );
     },
     loaderOptions,
     {
       tableName: options.tableName,
       identity: () => ({
         groupCol: options.groupCol,
-        groupColType: options.groupColType || "uuid",
+        groupColType: options.groupColType,
+        isAssocEdge: options.isAssocEdge,
         clause: options.clause?.instanceKey(),
       }),
     },
   );
+}
+
+async function countsByPosition(grouped: BuiltQueryData, size: number) {
+  // The first `size` parameters belong to IN. PostgreSQL infers their type
+  // from the group column and reuses them in VALUES. SQLite needs a second
+  // binding for each key, so bind() repeats only those parameters.
+  const postgres = DB.getDialect() === Dialect.Postgres;
+  const inputs = Array.from(
+    { length: size },
+    (_, i) => `(${i}, ${postgres ? "$" + (i + 1) : "?"})`,
+  );
+
+  // Count each group before joining it to the original input positions.
+  // This uses the database's equality rules without counting a row twice
+  // when different keys match it. For example, on a case-insensitive column,
+  // ["Admin", "admin", "missing"] with two admin rows produces (0, 2) and
+  // (1, 2). The unmatched position keeps its initial zero, giving [2, 2, 0].
+  const sql =
+    `WITH __ent_counts AS (${grouped.query}), ` +
+    `__ent_inputs(pos, input_key) AS (VALUES ${inputs.join(", ")}) ` +
+    "SELECT pos, count FROM __ent_counts JOIN __ent_inputs ON group_key = input_key";
+  const bind = (values: any[]) =>
+    postgres ? values : values.concat(values.slice(0, size));
+  const rows = await performRawQuery(
+    sql,
+    bind(grouped.values),
+    bind(grouped.logValues),
+  );
+  const counts = new Array<number>(size).fill(0);
+  for (const row of rows) {
+    counts[row.pos] = parseInt(row.count, 10);
+  }
+  return counts;
 }
 
 // for now this only works for single column counts
@@ -186,7 +221,7 @@ export class RawCountLoaderFactory implements LoaderFactory<ID, number> {
       JSON.stringify([
         this.options.tableName,
         this.options.groupCol,
-        this.options.groupColType ?? "uuid",
+        this.options.groupColType,
         this.options.clause?.instanceKey(),
       ]);
   }

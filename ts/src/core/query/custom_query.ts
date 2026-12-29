@@ -13,7 +13,7 @@ import { applyPrivacyPolicyForRows, getDefaultLimit } from "../ent";
 import {
   ObjectLoaderFactory,
   QueryLoaderFactory,
-  RawCountLoader,
+  RawCountLoaderFactory,
 } from "../loaders";
 import { OrderBy } from "../query_impl";
 import { BaseEdgeQuery, EdgeQuery, IDInfo } from "./query";
@@ -77,24 +77,11 @@ function getRawCountLoader<
   TDest extends Ent<TViewer>,
   TViewer extends Viewer = Viewer,
 >(viewer: TViewer, opts: CustomEdgeQueryOptions<TSource, TDest, TViewer>) {
-  const options = {
+  return new RawCountLoaderFactory({
     tableName: opts.loadEntOptions.tableName,
     groupCol: opts.groupCol,
     clause: getClause(opts),
-  };
-  if (!viewer.context?.cache) {
-    return new RawCountLoader(options);
-  }
-  const key = JSON.stringify([
-    opts.name,
-    options.tableName,
-    options.groupCol,
-    options.clause?.instanceKey(),
-  ]);
-  return viewer.context.cache.getLoader(
-    `custom_query_count_loader:${key}`,
-    () => new RawCountLoader(options),
-  ) as RawCountLoader<ID>;
+  }).createLoader(viewer.context);
 }
 
 function getQueryLoader<
@@ -147,6 +134,7 @@ export abstract class CustomEdgeQueryBase<
   implements EdgeQuery<TSource, TDest, Data>
 {
   private id: ID;
+  private rowsVersion?: number;
   private opts: LoadEntOptions<TDest>;
   constructor(
     public viewer: TViewer,
@@ -286,6 +274,7 @@ export abstract class CustomEdgeQueryBase<
       this.edges.set(this.id, []);
       return;
     }
+    this.rowsVersion = this.viewer.context?.cache?.queryCacheVersion;
     const rows = await loader.load(this.id);
 
     this.edges.set(this.id, rows);
@@ -296,6 +285,11 @@ export abstract class CustomEdgeQueryBase<
   }
 
   protected async loadEntsFromEdges(id: ID, rows: Data[]): Promise<TDest[]> {
-    return applyPrivacyPolicyForRows(this.viewer, rows, this.opts);
+    return applyPrivacyPolicyForRows(
+      this.viewer,
+      rows,
+      this.opts,
+      this.rowsVersion,
+    );
   }
 }

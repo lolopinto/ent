@@ -99,7 +99,9 @@ export class SQLParameter {
         arrayKey(value),
       ]);
     }
-    return `${column}${operator}${value}`;
+    // Interpolation alone conflates e.g. a numeric 1 with the text "1".
+    // Keep the binding type even when both values print the same way.
+    return `${column}${operator}${JSON.stringify(arrayKey(value))}`;
   }
 }
 

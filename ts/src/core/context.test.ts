@@ -21,7 +21,8 @@ describe("ContextCache", () => {
   // Inspect storage without calling the public getters, which allocate on access.
   function collections(cache: ContextCache) {
     return Object.values(cache).filter(
-      (value) => value instanceof Map || Array.isArray(value),
+      // Count query cache wrappers as well as the loader maps and arrays.
+      (value) => value !== null && typeof value === "object",
     );
   }
 
@@ -59,6 +60,20 @@ describe("ContextCache", () => {
     expect(cache.getCachedRows(options)).toBeNull();
     cache.primeCache(options, rows);
     expect(cache.getCachedRows(options)).toBe(rows);
+  });
+
+  it("allocates only the requested caches and drops pending results on reset", async () => {
+    const cache = new ContextCache();
+    const row = { id: 1 };
+    const one = cache.loadCachedRow(options, async () => row);
+    expect(collections(cache)).toHaveLength(1);
+    const many = cache.loadCachedRows(options, async () => [row]);
+    expect(collections(cache)).toHaveLength(2);
+    cache.reset();
+    expect(await one).toBe(row);
+    expect(await many).toEqual([row]);
+    expect(cache.getCachedRow(options)).toBeNull();
+    expect(cache.getCachedRows(options)).toBeNull();
   });
 
   it("clears both kinds of loaders and keeps invalidating held references until reset", () => {

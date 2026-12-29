@@ -46,6 +46,7 @@ export class AssocEdgeCountLoader implements Loader<ID, number> {
       {
         tableName: edgeData.edgeTable,
         groupCol: "id1",
+        isAssocEdge: true,
         clause: cls,
       },
       this.context,

@@ -527,10 +527,15 @@ export class ObjectLoader<
   private async loadID(key: ID): Promise<TResultData | null> {
     // simple case. we get parallelization etc
     if (this.idLoader) {
+      const version = this.context?.cache?.queryCacheVersion;
       this.memoizedInitPrime();
       // prime the result if we got primable loaders
       const result = await this.idLoader.load(key);
-      if (result && this.primedLoaders) {
+      if (
+        result &&
+        this.primedLoaders &&
+        version === this.context?.cache?.queryCacheVersion
+      ) {
         for (const [key, loader] of this.primedLoaders) {
           const value = result[key];
           if (value !== undefined) {
