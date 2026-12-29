@@ -1,5 +1,6 @@
 import { clearExtensionRuntimes, registerExtensionRuntime } from "./extensions";
 import { TypeOverrides } from "pg";
+import { DateTime } from "luxon";
 import DB, { Dialect, defaultTimestampParser, getSQLState } from "./db";
 import { loadConfig } from "./config";
 import { Eq, sensitiveValue } from "./clause";
@@ -765,6 +766,43 @@ test("loading log settings leaves the active dev schema and pool intact", async 
 });
 
 if (driver === "pg") {
+  test("reads ordinary pg timestamps as UTC without Luxon and truncates microseconds", async () => {
+    const pool = connect().getPool();
+    const parse = bun ? undefined : jest.spyOn(DateTime, "fromSQL");
+    try {
+      const { rows } = await pool.query(`
+        SELECT '0099-01-02 03:04:05'::timestamp AS early,
+          '1969-12-31 23:59:59.999999'::timestamp AS before_epoch,
+          '2024-02-29 00:00:00.1'::timestamp AS tenths,
+          '2024-02-29 00:00:00.01'::timestamp AS hundredths,
+          '2024-02-29 00:00:00.001'::timestamp AS millis,
+          '2024-02-29 00:00:00.000999'::timestamp AS micros,
+          NULL::timestamp AS missing
+      `);
+      expect(rows[0]).toEqual({
+        early: new Date("0099-01-02T03:04:05.000Z"),
+        before_epoch: new Date(-1),
+        tenths: new Date("2024-02-29T00:00:00.100Z"),
+        hundredths: new Date("2024-02-29T00:00:00.010Z"),
+        millis: new Date("2024-02-29T00:00:00.001Z"),
+        micros: new Date("2024-02-29T00:00:00.000Z"),
+        missing: null,
+      });
+      if (parse) {
+        expect(parse).not.toHaveBeenCalled();
+      }
+    } finally {
+      parse?.mockRestore();
+    }
+  });
+
+  test("keeps pg's non-ISO timestamp text on the existing fallback", async () => {
+    const { rows } = await connect()
+      .getPool()
+      .query("SELECT 'infinity'::timestamp AS until");
+    expect(rows[0].until.getTime()).toBeNaN();
+  });
+
   test("an explicit pg timestamp parser wins even when identical to the driver default", async () => {
     const types = new TypeOverrides();
     types.setTypeParser(1114, defaultTimestampParser);
