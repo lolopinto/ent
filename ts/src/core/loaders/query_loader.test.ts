@@ -121,6 +121,76 @@ describe("sqlite", () => {
 // index_loader.test.ts tests a lof of things that this tests so we don't test every path here
 // just the "complex" ones
 function commonTests() {
+  describe.each(["direct", "batched"])("%s loader priming", (mode) => {
+    const queryOptions =
+      mode === "direct" ? { clause: clause.Eq("deleted_at", null) } : {};
+
+    test("resolves targets once per loader and reuses them after clear", async () => {
+      const [user, [event]] = await createAllEvents({
+        howMany: 1,
+        interval: INTERVAL,
+      });
+      const { loaderFactory, ...options } = FakeEvent.loaderOptions();
+      const factory = new QueryLoaderFactory<ID>({
+        ...options,
+        groupCol: "user_id",
+        toPrime: [loaderFactory],
+      });
+      const create = jest.spyOn(loaderFactory, "createLoader");
+      for (const context of [new TestContext(), new TestContext()]) {
+        const loader = factory.createConfigurableLoader(queryOptions, context);
+        expect(create).not.toHaveBeenCalled();
+        const [row] = await loader.load(user.id);
+        expect(row.id).toBe(event.id);
+        expect(create).toHaveBeenCalledWith(context);
+        const target = create.mock.results[0].value;
+        expect(await target.load(event.id)).toBe(row);
+        target.clearAll();
+        loader.clearAll();
+        const [again] = await loader.load(user.id);
+        expect(await target.load(event.id)).toBe(again);
+        expect(create).toHaveBeenCalledTimes(1);
+        create.mockClear();
+      }
+    });
+
+    test("a failed factory can be retried on the next load", async () => {
+      const [user] = await createAllEvents({ howMany: 1, interval: INTERVAL });
+      const { loaderFactory, ...options } = FakeEvent.loaderOptions();
+      const loader = new QueryLoaderFactory<ID>({
+        ...options,
+        groupCol: "user_id",
+        toPrime: [loaderFactory],
+      }).createConfigurableLoader(queryOptions, new TestContext());
+      const error = new Error("factory failed");
+      const create = jest
+        .spyOn(loaderFactory, "createLoader")
+        .mockImplementationOnce(() => {
+          throw error;
+        });
+      await expect(loader.load(user.id)).rejects.toBe(error);
+      await expect(loader.load(user.id)).resolves.toHaveLength(1);
+      expect(create).toHaveBeenCalledTimes(2);
+    });
+
+    test("an empty target list is consumed once without allocating a map", async () => {
+      const [user] = await createAllEvents({ howMany: 1, interval: INTERVAL });
+      const { loaderFactory, ...options } = FakeEvent.loaderOptions();
+      const toPrime: (typeof loaderFactory)[] = [];
+      const loader = new QueryLoaderFactory<ID>({
+        ...options,
+        groupCol: "user_id",
+        toPrime,
+      }).createConfigurableLoader(queryOptions, new TestContext());
+      await loader.load(user.id);
+      expect(loader).toHaveProperty("primedLoaders", null);
+      const create = jest.spyOn(loaderFactory, "createLoader");
+      toPrime.push(loaderFactory);
+      await loader.load(user.id);
+      expect(create).not.toHaveBeenCalled();
+    });
+  });
+
   describe("configurable loader cache keys", () => {
     const factory = new QueryLoaderFactory({
       groupCol: "user_id",
