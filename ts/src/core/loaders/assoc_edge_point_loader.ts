@@ -42,9 +42,18 @@ function postgresUUID(id: ID) {
   return parts ? parts.slice(1).join("-") : id;
 }
 
-// Group by destination so queryAllID2 uses one IN list. Independent IN lists
-// on both columns would also fetch pairs the caller never requested.
 function pointClause(points: readonly Point[]) {
+  // One viewer checking many destinations needs only one source binding.
+  const first = points[0];
+  if (first.id2 !== undefined && points.every((p) => p.id1 === first.id1)) {
+    return clause.And(
+      clause.Eq("id1", first.id1),
+      new clause.inClause("id2", points.map((p) => p.id2), null),
+    );
+  }
+
+  // Group by destination so queryAllID2 uses one IN list. Independent IN lists
+  // on both columns would also fetch pairs the caller never requested.
   const sources = new Map<ID | undefined, ID[]>();
   for (const { id1, id2 } of points) {
     const ids = sources.get(id2);

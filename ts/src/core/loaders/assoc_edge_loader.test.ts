@@ -12,7 +12,11 @@ import {
   loadEdgeForID2,
   loadUniqueEdge,
 } from "../ent";
-import { AllowIfEdgeExistsRule, AlwaysDenyPrivacyPolicy } from "../privacy";
+import {
+  AllowIfEdgeExistsRule,
+  AllowIfViewerInboundEdgeExistsRule,
+  AlwaysDenyPrivacyPolicy,
+} from "../privacy";
 import { UserToContactsQuery } from "../../testutils/fake_data/user_query";
 import { getLoaderMaxBatchSize, setLoaderMaxBatchSize } from "./loader";
 import { getContextCacheKey } from "../context";
@@ -486,6 +490,32 @@ function commonTests() {
       const uncached = getNewContactsLoader(false);
       await Promise.all([1, 2, 3].map(() => uncached.loadEdgeForID2(id1, id2)));
       expect(selects()).toHaveLength(4);
+    });
+
+    test("one viewer checks multiple destinations with one IN and caches hits and misses", async () => {
+      const [user, [a, c]] = await createAllContacts({ ctx, slice: 2 });
+      const [, [b]] = await createAllContacts({ ctx, slice: 1 });
+      const contacts = [a, b, c];
+      const rule = new AllowIfViewerInboundEdgeExistsRule(edgeType);
+      const check = () =>
+        Promise.all(contacts.map((contact) => rule.apply(user.viewer, contact)));
+
+      ml.clear();
+      expect(await check()).toEqual([Allow(), Skip(), Allow()]);
+      expect(await check()).toEqual([Allow(), Skip(), Allow()]);
+      const loader = getNewContactsLoader();
+      const edges = await Promise.all(
+        contacts.map((contact) => loader.loadEdgeForID2(user.id, contact.id)),
+      );
+      expect(edges.map((edge) => edge?.id2)).toEqual([a.id, undefined, c.id]);
+      expect(selects()).toEqual([
+        expectedSelect(
+          clause.And(
+            clause.Eq("id1", user.id),
+            clause.UuidIn("id2", [a.id, b.id, c.id]),
+          ),
+        ),
+      ]);
     });
 
     test("queryAllID2 batches sources and keeps missing edges out of the map", async () => {
