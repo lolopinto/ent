@@ -1,6 +1,7 @@
 import Database from "better-sqlite3";
 import { v1 } from "uuid";
 import * as clause from "./clause";
+import { SQLParameter } from "./query_expression";
 import { loadConfig } from "./config";
 
 interface ExampleData {
@@ -529,6 +530,27 @@ describe("postgres", () => {
   });
 
   describe("null on null", () => {
+    test("normalizes wrapped nulls before choosing the operator", () => {
+      const wrapped = { value: () => null, logValue: () => "hidden" };
+      const eq = clause.Eq("id", wrapped, "owner");
+      expect(eq.clause(3, "other")).toBe("owner.id IS NULL");
+      expect(eq.instanceKey()).toBe(
+        clause.Eq("id", null, "owner").instanceKey(),
+      );
+      const neq = clause.NotEq("id", new SQLParameter(wrapped), null);
+      expect(neq.clause(3, "other")).toBe("id IS NOT NULL");
+      expect(neq.instanceKey()).toBe("id IS NOT NULL");
+      for (const predicate of [eq, neq]) {
+        expect(predicate.columns()).toEqual(["id"]);
+        expect(predicate.values()).toEqual([]);
+        expect(predicate.logValues()).toEqual([]);
+      }
+      const gt = clause.Greater("id", wrapped);
+      expect(gt.clause(3)).toBe("id > $3");
+      expect(gt.values()).toEqual([null]);
+      expect(gt.logValues()).toEqual(["hidden"]);
+    });
+
     test("OR nested in AND", () => {
       const cls = clause.And<EdgeData>(
         clause.Eq("id3", null),
