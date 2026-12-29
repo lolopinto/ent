@@ -64,18 +64,25 @@ export function createCountDataLoader<K extends any>(
     : options.clause
       ? `rawCountLoader:${options.tableName}:clause`
       : `rawCountLoader:${options.tableName}`;
+  let maxBatchSize = getLoaderMaxBatchSize();
+  let positionalLimit = maxBatchSize;
+  if (DB.getDialect() === Dialect.SQLite) {
+    // Budget for SQLite builds with a 999-variable limit. Count shared
+    // predicates once. Positional queries bind each key in both IN and VALUES,
+    // so 400 keys leave 199 bindings for filters. Reduce that cap for larger filters.
+    const available = 999 - (options.clause?.values().length ?? 0);
+    positionalLimit = Math.max(1, Math.min(400, Math.floor(available / 2)));
+    const limit = options.isAssocEdge ? Math.max(1, available) : positionalLimit;
+    maxBatchSize = Math.min(maxBatchSize, limit);
+  }
   const loaderOptions: DataLoader.Options<K, number> = {
-    // SQLite may bind keys twice for positional matching. Leave room for filters.
-    maxBatchSize:
-      DB.getDialect() === Dialect.SQLite
-        ? Math.min(getLoaderMaxBatchSize(), 400)
-        : getLoaderMaxBatchSize(),
+    maxBatchSize,
     cacheMap: createLoaderCacheMap(options),
   };
 
   return new InstrumentedDataLoader(
     loaderName,
-    async (keys: K[]) => {
+    async function loadBatch(keys: K[]): Promise<number[]> {
       if (!keys.length) {
         return [];
       }
@@ -88,6 +95,15 @@ export function createCountDataLoader<K extends any>(
       // Generated id1 columns round-trip canonical UUIDs unchanged on both
       // databases. A custom column can compare UUID-shaped text differently.
       const byID = options.isAssocEdge && keys.every(isCanonicalUUID);
+      // Only association batches can switch to positional matching at dispatch.
+      if (!byID && keys.length > positionalLimit) {
+        const counts: number[] = [];
+        for (let i = 0; i < keys.length; i += positionalLimit) {
+          counts.push(...(await loadBatch(keys.slice(i, i + positionalLimit))));
+        }
+        return counts;
+      }
+
       let cls: clause.Clause = new clause.inClause(
         options.groupCol,
         keys,

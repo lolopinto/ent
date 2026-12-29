@@ -92,19 +92,6 @@ describe("postgres", () => {
     expect(ml.logs.filter((log) => log.query)).toHaveLength(1);
   });
 
-  test("large canonical UUID batches use the original grouped query", async () => {
-    const [user] = await createAllContacts({ slice: 1 });
-    const missing = Array.from({ length: 80 }, () => uuidv4());
-    const ids = [user.id, ...missing];
-    const loader = getNewLoader();
-    ml.clear();
-    expect(await Promise.all(ids.map((key) => loader.load(key)))).toEqual([
-      1,
-      ...missing.map(() => 0),
-    ]);
-    verifyGroupedQuery(ids);
-  });
-
   commonTests();
 });
 
@@ -147,7 +134,7 @@ describe("sqlite", () => {
     ml.restore();
   });
 
-  test("mixed numeric and text IDs use SQLite binding semantics", async () => {
+  test.each([1, 399])("SQLite matches mixed IDs around %i misses", async (size) => {
     await createEdges();
     const db = DB.getInstance().getSQLiteClient();
     // Generated SQLite edge IDs are TEXT. The shared UUID fixture has numeric affinity.
@@ -161,11 +148,14 @@ describe("sqlite", () => {
       ]);
       const loader = getNewLoader();
       ml.clear();
-      const ids = [uuidv4(), 1, "1.0", "1"];
-      expect(await Promise.all(ids.map((key) => loader.load(key)))).toEqual([
-        0, 1, 1, 0,
-      ]);
-      expect(ml.logs.filter((log) => log.query)).toHaveLength(1);
+      // Exercise equivalent keys both together and across a batch boundary.
+      const missing = Array.from({ length: size }, () => uuidv4());
+      const ids = [1, ...missing, "1.0", "1"];
+      const load = () => Promise.all(ids.map((key) => loader.load(key)));
+      const expected = [1, ...missing.map(() => 0), 1, 0];
+      expect(await load()).toEqual(expected);
+      expect(await load()).toEqual(expected);
+      expect(ml.logs.filter((log) => log.query)).toHaveLength(size === 1 ? 1 : 2);
     } finally {
       db.execSync("DROP TABLE temp.user_to_contacts_table");
     }
@@ -200,6 +190,21 @@ describe("sqlite global", () => {
 });
 
 function commonTests() {
+  test("401 canonical UUIDs use one grouped query and reuse cached counts", async () => {
+    const [user] = await createAllContacts({ slice: 1 });
+    const missing = Array.from({ length: 400 }, () => uuidv4());
+    const ids = [user.id, ...missing];
+    const loader = getNewLoader();
+    ml.clear();
+    const load = () => Promise.all(ids.map((key) => loader.load(key)));
+    const expected = [1, ...missing.map(() => 0)];
+    expect(await load()).toEqual(expected);
+    verifyGroupedQuery(ids);
+    ml.clear();
+    expect(await load()).toEqual(expected);
+    verifyGroupedCacheHit(ids);
+  });
+
   test("with context. cache hit. single id", async () => {
     await verifySingleIDHit(
       getNewLoader,
