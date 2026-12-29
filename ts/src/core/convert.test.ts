@@ -1,4 +1,51 @@
-import { readField } from "./convert";
+import { DateTime } from "luxon";
+import {
+  convertDate,
+  convertDateList,
+  convertNullableDate,
+  readField,
+} from "./convert";
+
+describe("timestamp conversion", () => {
+  test("reads canonical UTC timestamps without Luxon", () => {
+    const inputs = [
+      "0099-01-02T03:04:05.006Z",
+      "1969-12-31T23:59:59.999Z",
+      "2024-02-29T00:00:00.000Z",
+    ];
+    const parse = jest.spyOn(DateTime, "fromISO");
+    try {
+      expect(convertDateList(inputs).map((d) => d.toISOString())).toEqual(
+        inputs,
+      );
+      const date = new Date(0);
+      expect(convertDate(date)).toBe(date);
+      expect(convertNullableDate(null)).toBeNull();
+      expect(parse).not.toHaveBeenCalled();
+    } finally {
+      parse.mockRestore();
+    }
+  });
+
+  test("keeps the existing parser for other formats and normalized dates", () => {
+    const parse = jest.spyOn(DateTime, "fromISO");
+    try {
+      expect(convertDate("2024-W09-4T00:00:00Z").toISOString()).toBe(
+        "2024-02-29T00:00:00.000Z",
+      );
+      expect(convertDate("2024-02-29T01:30:00.123+01:30").toISOString()).toBe(
+        "2024-02-29T00:00:00.123Z",
+      );
+      // Native parsing can roll an invalid day into the following month.
+      const invalidDay = "2023-02-29T00:00:00.000Z";
+      expect(convertDate(invalidDay).getTime()).toBe(Date.parse(invalidDay));
+      expect(parse).toHaveBeenCalledWith(invalidDay);
+      expect(convertDate("2024-13-01T00:00:00.000Z").getTime()).toBeNaN();
+    } finally {
+      parse.mockRestore();
+    }
+  });
+});
 
 test.each([null, undefined])(
   "preserves %p before triggers and defaults",

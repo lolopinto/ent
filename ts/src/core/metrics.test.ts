@@ -34,6 +34,43 @@ describe("metrics hooks", () => {
     setMetricsHook();
   });
 
+  it("shares cache methods while keeping each loader's values and metrics separate", async () => {
+    const makeLoader = (tableName: string) =>
+      new InstrumentedDataLoader<string, string>(
+        tableName,
+        async (keys) => keys.map((key) => tableName + key),
+        { cacheMap: new Map() },
+        tableName,
+      );
+    const users = makeLoader("users");
+    const groups = makeLoader("groups");
+    // DataLoader stores the cache adapter it receives on _cacheMap.
+    const a = Reflect.get(users, "_cacheMap");
+    const b = Reflect.get(groups, "_cacheMap");
+    expect(a).not.toBe(b);
+    for (const method of ["get", "set", "delete", "clear"]) {
+      expect(a[method]).toBe(b[method]);
+    }
+
+    users.prime("1", "alice");
+    groups.prime("1", "team");
+    const hook = jest.fn();
+    setMetricsHook({ onDataLoaderCacheHit: hook });
+    expect(await users.load("1")).toBe("alice");
+    expect(await groups.load("1")).toBe("team");
+    expect(hook.mock.calls.map(([event]) => event.tableName)).toEqual([
+      "users",
+      "groups",
+    ]);
+    setMetricsHook();
+    users.clear("1");
+    expect(await users.load("1")).toBe("users1");
+    expect(await groups.load("1")).toBe("team");
+    groups.clearAll();
+    expect(await groups.load("1")).toBe("groups1");
+    expect(hook).toHaveBeenCalledTimes(2);
+  });
+
   it("fires hooks for loader batches and cache hits", async () => {
     const onDataLoaderBatch = jest.fn();
     const onDataLoaderCacheHit = jest.fn();

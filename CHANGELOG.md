@@ -25,12 +25,16 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 
 - Single-edge and unique-edge lookups now batch compatible requests in a shared context, and ID2 queries honor `withoutTransformations()` (#2092).
 - Edge queries use less memory when they only have source IDs or need no pagination details (#2103).
+- Reading SQLite timestamps in the UTC format written by Ent now allocates less memory (#2105).
 - A shared context now reuses pending row and list queries, remembers missing rows until invalidation or eviction, and batches custom edge counts. The optional `source` field on `onQueryCacheHit` distinguishes pending queries from completed results (#2091).
 - Direct and batched queries now use less memory when preparing to cache the entities they return (#2098).
+- Requests that create many DataLoaders now retain less memory for cache hit metrics (#2107).
 - Reading entities with field privacy checks uses less memory when all fields are visible (#2102).
 - Write-only requests use less memory because `ContextCache` allocates storage on demand. Its `loaders`, `loaderWithLoadMany`, and `discardedLoaders` properties remain writable but no longer appear in `Object.keys(cache)` (#2093).
+- Bounded DataLoader caches use less memory when query logging is off (#2108).
 - Actions that only change scalar fields use less memory, especially when saving many entities in a transaction (#2094).
 - Regenerated action builders use less memory when hooks never call `storeData()`. Run `tsent codegen --write-all` to update existing builders (#2104).
+- The `pg` driver now allocates less memory when reading PostgreSQL `timestamp without time zone` values as UTC (#2106).
 - **Breaking for file uploads** — Import the scalar and Express middleware from `@snowtop/ent/graphql/upload` and remove `graphql-upload`. Multipart clients must send `GraphQL-Require-Preflight: true`. Both transports enforce finite limits and reject batches, file deduplication and repeated upload variables. See the [file upload guide](docs/docs/custom-graphql/file-uploads.md) (#2088).
 - **Breaking for custom PostgreSQL extension parsers** — Ent now calls the scalar parser only for non-null elements of extension arrays, including nested arrays. Handle SQL `NULL` as `null` in the returned array and move any fallback logic out of the parser (#2083).
 - **Breaking for direct imports of `initializeExtensions`** — `initializeExtensions(pool, extensions)` now returns a map of parsers keyed by PostgreSQL type OID. Remove the driver argument and install the returned parsers on your pool, or use `registerExtensionRuntime` before Ent opens its pool (#2083).

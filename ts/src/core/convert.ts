@@ -93,7 +93,14 @@ export function convertNullableDBDateList(val: any): (string | null)[] | null {
 // see Sqlite.execSync
 export function convertDate(val: any): Date {
   if (typeof val === "string") {
-    // try luxon first if in ISO format. If that doesn't work, fall back to Date.prse
+    // SQLite writes Date values with toISOString(). Check the round trip
+    // because native parsing can normalize invalid calendar dates.
+    if (val.length === 24 && val.endsWith("Z")) {
+      const date = new Date(val);
+      if (Number.isFinite(date.getTime()) && date.toISOString() === val) {
+        return date;
+      }
+    }
     const dt = DateTime.fromISO(val);
     if (dt.isValid) {
       return dt.toJSDate();
