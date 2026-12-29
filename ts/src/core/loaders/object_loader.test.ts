@@ -42,6 +42,16 @@ interface LoaderRow {
   first_name: string;
 }
 
+function requireValue<T>(value: T | Error | null): T {
+  if (value instanceof Error) {
+    throw value;
+  }
+  if (value === null) {
+    throw new Error("expected a value for this key");
+  }
+  return value;
+}
+
 const usersLoaderFactory = new ObjectLoaderFactory<LoaderRow>({
   tableName: "users",
   fields: ["id", "first_name"],
@@ -308,6 +318,37 @@ function commonTests() {
     loader.prime({ id: 102, first_name: "Arya" });
     expect(await loader.load(101)).toBeNull();
     expect(loader["clauseBatch"]).toBeUndefined();
+  });
+
+  test("loadMany preserves per-key errors for IDs, clauses and counts", async () => {
+    const error = new Error("failed to build predicate");
+    const factory = new ObjectLoaderFactory<LoaderRow>({
+      ...usersLoaderFactory.options,
+      instanceKey: "failing-predicate",
+      clause: () => {
+        throw error;
+      },
+    });
+    const context = new TestContext();
+    const loader = factory.createLoader(context);
+    const count = factory.createCountLoader(context);
+    const row = { id: 1, first_name: "Jon" };
+    loader.prime(row);
+    const filter = clause.Eq<LoaderRow>("id", 2);
+
+    const ids = await loader.loadMany([1, 2, 1]);
+    const rows = await loader.loadMany([filter]);
+    const counts = await count.loadMany([filter]);
+    // Check the inferred public result types as well as the runtime positions.
+    const expectedIDs: typeof ids = [row, error, row];
+    const expectedRows: typeof rows = [error];
+    const expectedCounts: typeof counts = [error];
+    expect(ids).toEqual(expectedIDs);
+    expect(rows).toEqual(expectedRows);
+    expect(counts).toEqual(expectedCounts);
+
+    await expect(loader.load(2)).rejects.toBe(error);
+    await expect(factory.createLoader().loadMany([2])).rejects.toBe(error);
   });
 
   test("with context. cache hit", async () => {
@@ -753,7 +794,7 @@ function commonTests() {
         ml.clear();
         const loader = getNewLoader(useContext);
         const rows = await loader.loadMany(orderedIds);
-        expect(rows.map((row) => row?.id)).toEqual(orderedIds);
+        expect(rows.map((row) => requireValue(row).id)).toEqual(orderedIds);
 
         const queryLogs = ml.logs.filter((log) => log?.query);
         expect(queryLogs.length).toBe(Math.ceil(orderedIds.length / batchSize));
@@ -1262,14 +1303,11 @@ function commonTests() {
         countLoader.loadMany(clauses),
       ]);
 
-      expect(rows.map((rowSet) => rowSet?.length ?? 0)).toStrictEqual([
-        20, 5, 10,
-      ]);
+      const groups = rows.map(requireValue);
+      expect(groups.map((group) => group.length)).toStrictEqual([20, 5, 10]);
       expect(counts).toStrictEqual([20, 5, 10]);
 
-      const first = rows[0] as LoaderRow[];
-      const second = rows[1] as LoaderRow[];
-      const third = rows[2] as LoaderRow[];
+      const [first, second, third] = groups;
 
       expect(first.every((row) => Number(row.id) > 10)).toBe(true);
       expect(second.every((row) => Number(row.id) <= 5)).toBe(true);
