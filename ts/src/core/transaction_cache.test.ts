@@ -5,6 +5,7 @@ import { ID } from "./base";
 import { Eq } from "./clause";
 import {
   applyPrivacyPolicyForRow,
+  loadCustomCount,
   AssocEdge,
   loadEntX,
   loadRow,
@@ -67,6 +68,26 @@ setupPostgres(() => [
   assoc_edge_table("cached_account_edges"),
 ]);
 beforeEach(() => context.cache.reset());
+
+test.each(["raw", "parameterized"])(
+  "%s SQL count registers the request cache for commit",
+  async (kind) => {
+    const account = await create();
+    expect((await load(account.id)).data.balance).toBe(100);
+    const sql = "SELECT count(*) AS count FROM cached_accounts";
+    const query =
+      kind === "raw"
+        ? sql
+        : { query: sql + " WHERE id = $1", values: [account.id] };
+    await withTransactionScope(async (tx) => {
+      expect(await loadCustomCount(options, query, context)).toBe(1);
+      await tx.exec("UPDATE cached_accounts SET balance = 80 WHERE id = $1", [
+        account.id,
+      ]);
+    });
+    expect((await load(account.id)).data.balance).toBe(80);
+  },
+);
 
 describe.each([
   "exec",

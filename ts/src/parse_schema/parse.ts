@@ -451,6 +451,9 @@ function processAction(
     throw new Error('transactionScope must be "serializable" when specified');
   }
   const ret = { ...action } as OutputAction;
+  if (ret.transactionScope && ret.__canFailBETA) {
+    throw new Error("transactionScope cannot be combined with __canFailBETA");
+  }
   if (action.actionOnlyFields !== undefined) {
     let actionOnlyFields: ProcessedActionField[] = action.actionOnlyFields.map(
       (f) => {

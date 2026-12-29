@@ -50,6 +50,21 @@ test("transactionScope applies only to the declared action", async () => {
   expect(parsed.schemas.account.actions).toEqual(account.actions);
 });
 
+test.each([ActionOperation.Edit, ActionOperation.Mutations])(
+  "transactionScope rejects __canFailBETA on operation %s",
+  async (operation) => {
+    const account = new EntSchema({
+      fields: { name: StringType() },
+      actions: [
+        { operation, transactionScope: "serializable", __canFailBETA: true },
+      ],
+    });
+    await expect(parseSchema({ account })).rejects.toThrow(
+      /transactionScope.*__canFailBETA/,
+    );
+  },
+);
+
 test("unsupported transactionScope values fail during schema parsing", async () => {
   const account = new EntSchema({
     fields: { name: StringType() },

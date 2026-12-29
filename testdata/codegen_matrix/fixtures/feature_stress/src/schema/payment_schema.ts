@@ -340,7 +340,6 @@ const PaymentSchema = new EntSchema({
           transactionScope: "serializable",
           inputName: "AddPaymentWatcherInput",
           graphQLName: "addPaymentWatcher",
-          __canFailBETA: true,
           actionOnlyFields: [
             {
               name: "reason",
@@ -351,6 +350,7 @@ const PaymentSchema = new EntSchema({
         },
         {
           operation: ActionOperation.RemoveEdge,
+          __canFailBETA: true,
           hideFromGraphQL: true,
         },
       ],

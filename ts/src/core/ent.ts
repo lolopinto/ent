@@ -652,9 +652,12 @@ export async function loadCustomCount<T extends Data = Data, K = keyof T>(
     return options.loaderFactory.createCountLoader<K>(context).load(query);
   }
 
-  const rows = await loadCustomDataImpl(
+  // Register the request cache like any other custom read. A count row
+  // cannot prime the Ent loader, even if the caller normally primes rows.
+  const rows = await loadCustomData(
     {
       ...options,
+      prime: false,
       fields: ["count(1) as count"],
       disableFieldsAlias: true,
     },

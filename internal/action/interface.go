@@ -105,9 +105,6 @@ func (info *ActionInfo) GetByName(name string) Action {
 
 func (info *ActionInfo) addActions(actions ...Action) error {
 	for _, action := range actions {
-		if scope := action.GetTransactionScope(); scope != "" && scope != "serializable" {
-			return fmt.Errorf("unsupported transactionScope %q for action %s", scope, action.GetActionName())
-		}
 		info.Actions = append(info.Actions, action)
 		actionName := action.GetActionName()
 		_, ok := info.actionMap[actionName]

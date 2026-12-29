@@ -19,7 +19,24 @@ import (
 	"github.com/lolopinto/ent/internal/field"
 )
 
+// Validate the declared options before expanding ActionOperation.Mutations.
+func validateTransactionScope(scope string, canFail bool) error {
+	if scope == "" {
+		return nil
+	}
+	if scope != "serializable" {
+		return fmt.Errorf("unsupported transactionScope %q", scope)
+	}
+	if canFail {
+		return errors.New("transactionScope cannot be combined with __canFailBETA")
+	}
+	return nil
+}
+
 func parseActionsFromInput(cfg codegenapi.Config, nodeName string, action *input.Action, fieldInfo *field.FieldInfo, opt *option) ([]Action, error) {
+	if err := validateTransactionScope(action.TransactionScope, action.CanFail); err != nil {
+		return nil, fmt.Errorf("%s %s: %w", nodeName, action.GetTSStringOperation(), err)
+	}
 	// exposeToGraphQL is inverse of HideFromGraphQL
 	exposeToGraphQL := !action.HideFromGraphQL
 	typ, err := getActionTypeFromOperation(action.Operation)
@@ -325,9 +342,12 @@ func getNonEntFieldsFromAssocGroup(
 	return fields, nil
 }
 
-func getEdgeActionType(actionStr string) (concreteEdgeActionType, error) {
+func getEdgeActionType(nodeName string, action *edge.EdgeAction) (concreteEdgeActionType, error) {
+	if err := validateTransactionScope(action.TransactionScope, action.CanFail); err != nil {
+		return nil, fmt.Errorf("%s %s: %w", nodeName, action.Action, err)
+	}
 	var typ concreteEdgeActionType
-	switch actionStr {
+	switch action.Action {
 	case "ent.AddEdgeAction":
 		typ = &addEdgeActionType{}
 	case "ent.RemoveEdgeAction":
@@ -335,7 +355,7 @@ func getEdgeActionType(actionStr string) (concreteEdgeActionType, error) {
 	case "ent.EdgeGroupAction":
 		typ = &groupEdgeActionType{}
 	default:
-		return nil, fmt.Errorf("invalid action type %s for edge action", actionStr)
+		return nil, fmt.Errorf("invalid action type %s for edge action", action.Action)
 	}
 	return typ, nil
 }
@@ -348,7 +368,7 @@ func processEdgeActions(cfg codegenapi.Config, nodeName string, assocEdge *edge.
 	actions := make([]Action, len(edgeActions))
 
 	for idx, edgeAction := range edgeActions {
-		typ, err := getEdgeActionType(edgeAction.Action)
+		typ, err := getEdgeActionType(nodeName, edgeAction)
 		if err != nil {
 			return nil, err
 		}
@@ -392,7 +412,7 @@ func processEdgeGroupActions(cfg codegenapi.Config, nodeName string, assocGroup 
 	actions := make([]Action, len(edgeActions))
 
 	for idx, edgeAction := range edgeActions {
-		actionType, err := getEdgeActionType(edgeAction.Action)
+		actionType, err := getEdgeActionType(nodeName, edgeAction)
 		if err != nil {
 			return nil, err
 		}

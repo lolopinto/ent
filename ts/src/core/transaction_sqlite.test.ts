@@ -71,6 +71,21 @@ afterEach(async () => {
   }
 });
 
+test("SQLite clears a request cache reached only by a custom SQL count", async () => {
+  open();
+  const account = await make(100).saveX();
+  expect((await load(account.id)).data.balance).toBe(100);
+  await withTransactionScope(async (tx) => {
+    const query = {
+      query: "SELECT count(*) AS count FROM accounts WHERE id = ?",
+      values: [account.id],
+    };
+    expect(await loadCustomCount(options, query, context)).toBe(1);
+    await tx.exec("UPDATE accounts SET balance = 80 WHERE id = ?", [account.id]);
+  });
+  expect((await load(account.id)).data.balance).toBe(80);
+});
+
 test("SQLite scopes include action graphs, later saves and final reads before publishing", async () => {
   open();
   const seen: string[] = [];

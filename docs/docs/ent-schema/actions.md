@@ -88,7 +88,7 @@ specifies the type of action that's created. We have the following types:
 
 ### transactionScope
 
-Set `transactionScope: "serializable"` to require a serializable write transaction. This option works on node, edge and edge group actions. On `ActionOperation.Mutations` it applies to create, edit and delete.
+Set `transactionScope: "serializable"` to require a serializable write transaction. This option works on node, edge and edge group actions. On `ActionOperation.Mutations` it applies to create, edit and delete. Ent rejects `transactionScope` with `__canFailBETA: true` because failed saves must abort the transaction.
 
 The [generated GraphQL mutation](/docs/actions/transactions#generated-graphql-mutations) opens the scope before any ID lookup or joins an existing serializable write scope. Direct callers must use [`withTransactionScope`](/docs/actions/transactions#transaction-scopes) around the initial reads and the save.
 

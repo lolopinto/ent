@@ -1187,3 +1187,35 @@ func TestUnsupportedTransactionScope(t *testing.T) {
 	}, base.TypeScript)
 	require.ErrorContains(t, err, "unsupported transactionScope")
 }
+
+func TestTransactionScopeRejectsCanFail(t *testing.T) {
+	for _, op := range []ent.ActionOperation{ent.EditAction, ent.MutationsAction, ent.AddEdgeAction, ent.EdgeGroupAction} {
+		a := &input.Action{Operation: op, TransactionScope: "serializable", CanFail: true}
+		t.Run(a.GetTSStringOperation(), func(t *testing.T) {
+			node := &input.Node{Fields: []*input.Field{
+				{Name: "id", Type: &input.FieldType{DBType: input.UUID}, PrimaryKey: true},
+				{Name: "balance", Type: &input.FieldType{DBType: input.Int}},
+			}}
+			edge := &input.EdgeAction{Operation: op, TransactionScope: "serializable", CanFail: true}
+			switch op {
+			case ent.AddEdgeAction:
+				node.AssocEdges = []*input.AssocEdge{{
+					Name: "watchers", SchemaName: "User", EdgeActions: []*input.EdgeAction{edge},
+				}}
+			case ent.EdgeGroupAction:
+				node.AssocEdgeGroups = []*input.AssocEdgeGroup{{
+					Name: "reviews", GroupStatusName: "ReviewStatus", EdgeAction: edge,
+					AssocEdges: []*input.AssocEdge{
+						{Name: "approved", SchemaName: "User"},
+						{Name: "rejected", SchemaName: "User"},
+					},
+				}}
+			default:
+				node.Actions = []*input.Action{a}
+			}
+			_, err := ParseFromInputNode(&codegenapi.DummyConfig{}, "Account", node, base.TypeScript)
+			require.ErrorContains(t, err, "transactionScope")
+			require.ErrorContains(t, err, "__canFailBETA")
+		})
+	}
+}

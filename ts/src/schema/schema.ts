@@ -167,7 +167,10 @@ export interface AssocEdge {
 // >;
 
 interface ActionScope {
-  /** Require a serializable scope. Generated GraphQL mutations open or join it before loading inputs. */
+  /**
+   * Require a serializable scope. Generated GraphQL mutations open or join it
+   * before loading inputs. Incompatible with __canFailBETA.
+   */
   transactionScope?: "serializable";
 }
 
