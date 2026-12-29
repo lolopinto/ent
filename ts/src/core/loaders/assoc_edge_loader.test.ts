@@ -18,7 +18,12 @@ import {
   AlwaysDenyPrivacyPolicy,
 } from "../privacy";
 import { UserToContactsQuery } from "../../testutils/fake_data/user_query";
-import { getLoaderMaxBatchSize, setLoaderMaxBatchSize } from "./loader";
+import {
+  getLoaderCacheMaxEntries,
+  getLoaderMaxBatchSize,
+  setLoaderCacheMaxEntries,
+  setLoaderMaxBatchSize,
+} from "./loader";
 import { getContextCacheKey } from "../context";
 import { buildQuery, OrderBy } from "../query_impl";
 import {
@@ -462,6 +467,29 @@ describe("sqlite global ", () => {
 });
 
 function commonTests() {
+  test("grouped edges preserve repeated IDs evicted before dispatch", async () => {
+    const [user, [contact]] = await createAllContacts({ ctx, slice: 1 });
+    const previous = getLoaderCacheMaxEntries();
+    try {
+      setLoaderCacheMaxEntries(1);
+      const loader = userToContactsLoader.createLoader(new TestContext());
+      ml.clear();
+      const groups = await Promise.all(
+        [user.id, uuidv4(), user.id].map((id) => loader.load(id)),
+      );
+      expect(groups.map((group) => group.map((edge) => edge.id2))).toEqual([
+        [contact.id],
+        [],
+        [contact.id],
+      ]);
+      expect(
+        ml.logs.filter((entry) => entry.query?.includes("row_number()")),
+      ).toHaveLength(1);
+    } finally {
+      setLoaderCacheMaxEntries(previous);
+    }
+  });
+
   describe("single-edge reads", () => {
     const edgeType = EdgeType.UserToContacts;
     const selects = () =>

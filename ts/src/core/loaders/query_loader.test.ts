@@ -22,6 +22,7 @@ import {
   tempDBTables,
 } from "../../testutils/fake_data/test_helpers";
 
+import { getLoaderCacheMaxEntries, setLoaderCacheMaxEntries } from "./loader";
 import { QueryLoaderFactory } from "./query_loader";
 import { advanceBy, advanceTo } from "jest-date-mock";
 import { MockDate } from "../../testutils/mock_date";
@@ -121,6 +122,36 @@ describe("sqlite", () => {
 // index_loader.test.ts tests a lof of things that this tests so we don't test every path here
 // just the "complex" ones
 function commonTests() {
+  test("grouped reads preserve repeated IDs evicted before dispatch", async () => {
+    const [user, [event]] = await createAllEvents({
+      howMany: 1,
+      interval: INTERVAL,
+    });
+    const other = await createTestUser();
+    const previous = getLoaderCacheMaxEntries();
+    try {
+      setLoaderCacheMaxEntries(1);
+      const loader = new QueryLoaderFactory({
+        ...FakeEvent.loaderOptions(),
+        groupCol: "user_id",
+      }).createLoader(new TestContext());
+      ml.clear();
+      const groups = await Promise.all(
+        [user.id, other.id, user.id].map((id) => loader.load(id)),
+      );
+      expect(groups.map((group) => group.map((row) => row.id))).toEqual([
+        [event.id],
+        [],
+        [event.id],
+      ]);
+      expect(
+        ml.logs.filter((entry) => entry.query?.includes("row_number()")),
+      ).toHaveLength(1);
+    } finally {
+      setLoaderCacheMaxEntries(previous);
+    }
+  });
+
   describe.each(["direct", "batched"])("%s loader priming", (mode) => {
     const queryOptions =
       mode === "direct" ? { clause: clause.Eq("deleted_at", null) } : {};

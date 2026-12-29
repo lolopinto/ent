@@ -40,6 +40,21 @@ export function setLoaderCacheMaxEntries(size?: number | null) {
   loaderCacheMaxEntries = Math.floor(size);
 }
 
+// A bounded cache can evict a pending key before DataLoader dispatches
+// its batch. Keep one group per key and one result per requested position.
+export function createBatchGroups<K, V>(keys: readonly K[]) {
+  const byKey = new Map<K, V[]>();
+  const results = keys.map((key) => {
+    let group = byKey.get(key);
+    if (!group) {
+      group = [];
+      byKey.set(key, group);
+    }
+    return group;
+  });
+  return { byKey, results };
+}
+
 // this is like factory factory FML
 // helper function to handle context vs not
 // and to keep the API clean for clients who shouldn't have to worry about this

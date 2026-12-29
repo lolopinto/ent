@@ -24,6 +24,7 @@ import { referenceKey } from "../cache_utils";
 import { memoizeNoArgs } from "../memoize";
 import { getOrderByKey, OrderBy } from "../query_impl";
 import {
+  createBatchGroups,
   createLoaderCacheMap,
   InstrumentedDataLoader,
   getCustomLoader,
@@ -91,13 +92,7 @@ function createLoader<T extends AssocEdge>(
         return [r];
       }
 
-      let m = new Map<ID, number>();
-      let result: T[][] = [];
-      for (let i = 0; i < keys.length; i++) {
-        result.push([]);
-        // store the index....
-        m.set(keys[i], i);
-      }
+      const { byKey, results } = createBatchGroups<ID, T>(keys);
 
       const orderby = options.orderby ?? getDefaultOrderBy();
       // TODO defaultEdgeQueryOptions
@@ -123,16 +118,16 @@ function createLoader<T extends AssocEdge>(
       const rows = await performRawQuery(query, cls.values(), cls.logValues());
       for (const row of rows) {
         const srcID = row.id1;
-        const idx = m.get(srcID);
+        const group = byKey.get(srcID);
         delete row.row_num;
-        if (idx === undefined) {
+        if (!group) {
           throw new Error(
             `malformed query. got ${srcID} back but didn't query for it`,
           );
         }
-        result[idx].push(new edgeCtr(row));
+        group.push(new edgeCtr(row));
       }
-      return result;
+      return results;
     },
     loaderOptions,
     {
