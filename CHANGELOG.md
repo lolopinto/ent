@@ -11,7 +11,7 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 
 ### Added
 
-- PostgreSQL applications can use `withTransactionScope` to include reads, action preparation and writes in one transaction, opt into whole-callback retries, and check the final state with `validateBeforeCommit`. Helpers can join a compatible scope, keep per-attempt and per-read data, and register keyed after-commit callbacks. Use `withReadSnapshot` for consistent read-only views and `useTransactionScopes` to opt in selected GraphQL mutation resolvers.
+- PostgreSQL applications can use `withTransactionScope` to include reads, action preparation and writes in one transaction, opt into whole-callback retries, and check the final state with `validateBeforeCommit`. Helpers can join a compatible scope, keep per-attempt and per-read data, and register keyed after-commit callbacks. Use `withReadSnapshot` for consistent read-only views and `useTransactionScopes` to opt in selected GraphQL mutation resolvers (#2109).
 - Enable streaming multipart uploads on Node and Bun with `createGraphQLFetchHandler({ schema, uploads: {} })`. Resolvers can use `file.stream()` for a Web stream or `file.createReadStream()` for a Node stream (#2088).
 - Native Bun SQL now decodes registered PostgreSQL extension types, including PostGIS and pgvector, on Bun 1.4.4 or later. Both drivers preserve nested extension arrays and honor type-specific separators (#2083).
 - Fetch applications can use `buildFetchContext` and `createGraphQLFetchHandler` for GraphQL JSON requests. Bun now opens SQLite databases with `bun:sqlite` and enforces foreign keys like Node (#2070).
