@@ -69,8 +69,11 @@ test.each([
   expect(await Promise.all([read(), read(), read()])).toEqual(
     Array(3).fill([row, rows]),
   );
+  const sources = () => onQueryCacheHit.mock.calls.map(([hit]) => hit.source);
+  expect(sources()).toEqual(Array(4).fill("inflight"));
+  onQueryCacheHit.mockClear();
   expect(await read()).toEqual([row, rows]);
-  expect(onQueryCacheHit).toHaveBeenCalledTimes(6);
+  expect(sources()).toEqual(["completed", "completed"]);
   if (found) {
     await expect(loadRowX(options)).resolves.toEqual(row);
   } else {

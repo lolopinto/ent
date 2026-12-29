@@ -5,7 +5,7 @@ import { Context } from "./base";
 import { createBoundedCacheMap } from "./loaders/loader";
 import { logIf } from "./logger";
 import { stableStringify, cacheDiagnosticKey } from "./cache_utils";
-import { getOnQueryCacheHit } from "./metrics";
+import { getOnQueryCacheHit, type QueryCacheHitMetrics } from "./metrics";
 import { getOrderByKey, getSelectFieldsKey } from "./query_impl";
 
 const DEFAULT_MAX_DISCARDED_LOADERS = 1000;
@@ -87,8 +87,12 @@ class QueryCache<T> {
   private values = createBoundedCacheMap(new Map<string, T>());
   private pending?: Map<string, Promise<T>>;
 
-  private hit(tableName: string, key: string) {
-    getOnQueryCacheHit()?.({ tableName, key: cacheDiagnosticKey(key) });
+  private hit(
+    tableName: string,
+    key: string,
+    source: QueryCacheHitMetrics["source"] = "completed",
+  ) {
+    getOnQueryCacheHit()?.({ tableName, key: cacheDiagnosticKey(key), source });
     logIf("cache", () => ({ "cache-hit": cacheDiagnosticKey(key), tableName }));
   }
 
@@ -118,7 +122,7 @@ class QueryCache<T> {
     this.pending ??= new Map();
     const existing = this.pending.get(id);
     if (existing) {
-      this.hit(options.tableName, key);
+      this.hit(options.tableName, key, "inflight");
       return existing;
     }
 

@@ -20,6 +20,9 @@ export type QueryCacheHitMetrics = {
   tableName: string;
   // Opaque process-local cache identity.
   key: string;
+  // Ent reports whether the caller joined a pending query or reused a result.
+  // Optional for compatibility with existing producers.
+  source?: "inflight" | "completed";
 };
 
 export type MetricsHook = {
