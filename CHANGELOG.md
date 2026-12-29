@@ -65,6 +65,7 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 
 ### Fixed
 
+- `ObjectLoader.loadMany()` without a context now returns the matching row at every position where an ID repeats, even across batches (#2100).
 - Filtered queries and counts now stay separate in a shared context, and late reads can no longer restore stale rows or edges after a write (#2090).
 - Upserts preserve multiple conditional edges of the same type on insert and skip them on conflict, including edges added before calling `upsert_BETA` or `upsert_BETAX`. Validators and triggers can inspect and clear both regular and conditional inputs (#2097).
 - Generated entity classes now cache schema fields in a separate statement so they pass Biome's `noAssignInExpressions` rule (#2089).
