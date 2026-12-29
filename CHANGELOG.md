@@ -23,6 +23,7 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 ### Changed
 
 - Single-edge and unique-edge lookups now batch compatible requests in a shared context, and ID2 queries honor `withoutTransformations()` (#2092).
+- Edge queries use less memory when they only have source IDs or need no pagination details (#2103).
 - A shared context now reuses pending row and list queries, remembers missing rows until invalidation or eviction, and batches custom edge counts. The optional `source` field on `onQueryCacheHit` distinguishes pending queries from completed results (#2091).
 - Direct and batched queries now use less memory when preparing to cache the entities they return (#2098).
 - Reading entities with field privacy checks uses less memory when all fields are visible (#2102).
