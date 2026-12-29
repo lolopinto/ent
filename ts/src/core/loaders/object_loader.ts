@@ -115,20 +115,24 @@ async function loadRowsForIDLoader<K, V = Data>(
   ids: K[],
   context?: Context,
 ) {
-  let col = options.key;
+  const col = options.key;
   const typ = options.keyType || "uuid";
-  const maxBatchSize = getLoaderMaxBatchSize();
-  const batches: K[][] = [];
-  if (maxBatchSize > 0 && ids.length > maxBatchSize) {
-    for (let i = 0; i < ids.length; i += maxBatchSize) {
-      batches.push(ids.slice(i, i + maxBatchSize));
+  const batchSize = getLoaderMaxBatchSize();
+  // Snapshot every chunk before awaiting the first query. Most calls fit
+  // in one batch and can use the original array directly.
+  let batches: K[][] | undefined;
+  if (batchSize > 0 && ids.length > batchSize) {
+    batches = [];
+    for (let i = 0; i < ids.length; i += batchSize) {
+      batches.push(ids.slice(i, i + batchSize));
     }
-  } else {
-    batches.push(ids);
   }
 
   const extension = options.fieldExtensions?.get(col);
   if (extension) {
+    if (!batches) {
+      return loadExtensionKeys<K, V>(options, extension, ids, context);
+    }
     const rows: (V | null)[] = [];
     for (const batch of batches) {
       rows.push(
@@ -138,15 +142,19 @@ async function loadRowsForIDLoader<K, V = Data>(
     return rows;
   }
 
-  let m = new Map<K, number>();
-  let result: (V | null)[] = [];
-  for (let i = 0; i < ids.length; i++) {
-    result.push(null);
-    // store the index....
-    m.set(ids[i], i);
+  const result = new Array<V | null>(ids.length).fill(null);
+  const singleID = ids[0];
+  let positions: Map<K, number> | undefined;
+  if (ids.length > 1) {
+    positions = new Map();
+    for (let i = 0; i < ids.length; i++) {
+      positions.set(ids[i], i);
+    }
   }
 
-  for (const batch of batches) {
+  const batchCount = batches?.length ?? 1;
+  for (let i = 0; i < batchCount; i++) {
+    const batch = batches ? batches[i] : ids;
     const cls = getCombinedClause(options, clause.DBTypeIn(col, batch, typ));
     const rowOptions: LoadRowOptions = {
       ...options,
@@ -162,7 +170,12 @@ async function loadRowsForIDLoader<K, V = Data>(
           `need to query for column ${col} when using an object loader because the query may not be sorted and we need the id to maintain sort order`,
         );
       }
-      const idx = m.get(id);
+      // A single key still needs the same equality check as Map (including NaN).
+      const idx = positions
+        ? positions.get(id)
+        : id === singleID || Object.is(id, singleID)
+          ? 0
+          : undefined;
       if (idx === undefined) {
         throw new Error(
           `malformed query. got ${id} back but didn't query for it`,

@@ -663,6 +663,24 @@ function commonTests() {
     );
   });
 
+  test("single ID batches keep misses and reject unexpected keys", async () => {
+    await create();
+    const loader = getNewLoader(false);
+    expect(await loader.loadMany([1])).toEqual([{ id: 1, first_name: "Jon" }]);
+    expect(await loader.loadMany([2])).toEqual([null]);
+    // The integer column matches the string in SQL, but the JS keys differ.
+    await expect(loader.loadMany(["1"])).rejects.toThrow(
+      "malformed query. got 1 back but didn't query for it",
+    );
+    const missingKey = new ObjectLoader({
+      ...usersLoaderFactory.options,
+      fields: ["first_name"],
+    });
+    await expect(missingKey.loadMany([1])).rejects.toThrow(
+      "need to query for column id",
+    );
+  });
+
   test("loadMany chunks by maxBatchSize", async () => {
     const prevMaxBatchSize = getLoaderMaxBatchSize();
     const batchSize = 2;
