@@ -15,7 +15,6 @@ import {
   loadRows,
   performRawQuery,
 } from "../ent";
-import { stableStringify } from "../cache_utils";
 import { memoizeNoArgs } from "../memoize";
 import {
   getOrderByKey,
@@ -356,7 +355,7 @@ export class QueryLoaderFactory<K extends any>
     }
 
     // A generated query name alone cannot identify the caller's filters.
-    const key = stableStringify({
+    const key = JSON.stringify({
       name,
       table: queryOptions.tableName,
       groupCol: queryOptions.groupCol,
