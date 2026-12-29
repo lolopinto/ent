@@ -2,7 +2,7 @@ import { cacheDiagnosticKey } from "../cache_utils";
 import { v4 as uuidv4 } from "uuid";
 
 import { EdgeOperation } from "../../action/operations";
-import DB from "../db";
+import DB, { Dialect } from "../db";
 import { TestContext } from "../../testutils/context/test_context";
 import { setLogLevels } from "../logger";
 import { MockLogs } from "../../testutils/mock_log";
@@ -284,6 +284,45 @@ describe("sqlite", () => {
     ).toHaveLength(1);
   });
 
+  test.each(["source", "destination", "unique", "mixed", "numeric"])(
+    "1,000 SQLite lookups use one statement for %s keys",
+    async (shape) => {
+      const [user, [contact]] = await createAllContacts({ ctx, slice: 1 });
+      const loader = getNewContactsLoader();
+      const ids = Array.from({ length: 999 }, (_, i) =>
+        shape === "numeric" ? i : uuidv4(),
+      );
+      const read = () =>
+        Promise.all(
+          [...ids, user.id].map((id) => {
+            if (shape === "unique") {
+              return loadUniqueEdge({
+                id1: id,
+                edgeType: EdgeType.UserToContacts,
+                context: ctx,
+              });
+            }
+            const id1 = shape === "source" ? user.id : id;
+            const id2 =
+              shape === "destination" || id === user.id ? contact.id : id;
+            return loader.loadEdgeForID2(id1, id2);
+          }),
+        );
+
+      ml.clear();
+      const edges = await read();
+      expect(edges.slice(0, -1).every((edge) => !edge)).toBe(true);
+      expect(edges[999]?.id2).toBe(contact.id);
+      expect(await read()).toEqual(edges);
+      const queries = ml.logs.filter((l) =>
+        l.query?.includes("FROM user_to_contacts_table"),
+      );
+      expect(queries.length).toBe(1);
+      const joined = shape === "mixed" || shape === "numeric";
+      expect(queries[0].query).toContain(joined ? "VALUES" : " IN ");
+    },
+  );
+
   test("point batches distinguish numeric filters from text filters", async () => {
     const [user, [a, b]] = await createAllContacts({ ctx, slice: 2 });
     DB.getInstance().getSQLiteClient().execSync(
@@ -562,6 +601,14 @@ function commonTests() {
       ml.clear();
       expect((await lookup()).map((e) => e?.id2)).toEqual([x.id, y.id]);
       expect((await lookup()).map((e) => e?.id2)).toEqual([x.id, y.id]);
+      if (DB.getDialect() === Dialect.SQLite) {
+        expect(selects()).toHaveLength(1);
+        const [query] = selects();
+        expect(query.query).toContain("VALUES (0, ?, ?), (1, ?, ?)");
+        expect(query.query).toContain("id1 = p.__ent_src AND id2 = p.__ent_dst");
+        expect(query.values).toEqual([a.id, x.id, b.id, y.id, edgeType]);
+        return;
+      }
       expect(selects()).toEqual([
         expectedSelect(
           clause.Or(
@@ -608,7 +655,8 @@ function commonTests() {
       expect(selects()).toContainEqual(
         expectedSelect(clause.UuidIn("id1", [a.id, missing, b.id])),
       );
-      expect(selects().some((l) => l.query.includes(" OR "))).toBe(true);
+      const pairs = DB.getDialect() === Dialect.SQLite ? "VALUES" : " OR ";
+      expect(selects().some((l) => l.query.includes(pairs))).toBe(true);
     });
 
     test("respects the configured batch limit and retries failed batches", async () => {

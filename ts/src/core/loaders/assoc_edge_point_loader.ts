@@ -3,6 +3,7 @@ import * as clause from "../clause";
 import DB, { Dialect } from "../db";
 import { log } from "../logger";
 import { buildQueryData } from "../query_impl";
+import { isCanonicalUUID } from "./edge_id";
 import { getLoaderMaxBatchSize, InstrumentedDataLoader } from "./loader";
 
 interface Point {
@@ -21,17 +22,7 @@ function pointKey(id1: ID, id2?: ID) {
 // 8-4-4-4-12 strings. Retry a missed key in that form so a matching edge isn't
 // cached as absent. SQLite TEXT IDs must retain their exact spelling.
 function postgresUUID(id: ID) {
-  if (typeof id !== "string" || id.length < 32) {
-    return id;
-  }
-  if (
-    id.length === 36 &&
-    id[8] === "-" &&
-    id[13] === "-" &&
-    id[18] === "-" &&
-    id[23] === "-" &&
-    id === id.toLowerCase()
-  ) {
+  if (typeof id !== "string" || id.length < 32 || isCanonicalUUID(id)) {
     return id;
   }
   const hex = id.replace(/[{}-]/g, "").toLowerCase();
@@ -73,9 +64,26 @@ function pointClause(points: readonly Point[]) {
   );
 }
 
-// SQLite applies the TEXT affinity of the edge columns to numeric bindings.
-// Join the original parameters with their positions so that SQLite itself
-// matches e.g. a bound 1 against "1.0", including mixed text/number batches.
+function needsSQLitePositions(points: readonly Point[]) {
+  // SQLite can store a numeric binding like 1 as "1.0" in a TEXT edge column.
+  // Match it in SQL so that a text ID like "1" stays distinct.
+  if (
+    points.some(
+      ({ id1, id2 }) => typeof id1 === "number" || typeof id2 === "number",
+    )
+  ) {
+    return true;
+  }
+
+  // A shared endpoint (including unique lookups) only needs an IN list.
+  // Mixed pairs can exceed SQLite's expression depth with 1,000 OR terms.
+  const first = points[0];
+  return (
+    points.some((p) => p.id1 !== first.id1) &&
+    points.some((p) => p.id2 !== first.id2)
+  );
+}
+
 function sqlitePointQuery(base: LoadRowOptions, points: readonly Point[]) {
   const unique = points[0].id2 === undefined;
   const values: ID[] = [];
@@ -125,11 +133,7 @@ export function createEdgePointLoader(
 
       const unique = points[0].id2 === undefined;
       const dialect = DB.getDialect();
-      const indexed =
-        dialect === Dialect.SQLite &&
-        points.some(
-          ({ id1, id2 }) => typeof id1 === "number" || typeof id2 === "number",
-        );
+      const indexed = dialect === Dialect.SQLite && needsSQLitePositions(points);
       const matches = new Map<string | number, Result>();
       const batch = indexed
         ? sqlitePointQuery(base, points)
@@ -173,12 +177,7 @@ export function createEdgePointLoader(
       // ContextCache owns each point's promise and result, including misses.
       // Do not create a second result cache or prime it after a write.
       cache: false,
-      // Leave room for the shared predicates under SQLite's expression and
-      // parameter limits, even if every pair has a different destination.
-      maxBatchSize:
-        DB.getDialect() === Dialect.SQLite
-          ? Math.min(getLoaderMaxBatchSize(), 400)
-          : getLoaderMaxBatchSize(),
+      maxBatchSize: getLoaderMaxBatchSize(),
     },
     { tableName: base.tableName, identity: () => identity },
   );
