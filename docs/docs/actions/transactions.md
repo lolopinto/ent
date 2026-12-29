@@ -99,6 +99,7 @@ The callback and its triggers can run more than once. Send email and perform oth
 - After `valid()` or `validX()`, create a fresh action to save.
 - After a save or direct SQL call, recreate queries and loaders. Reload older Ents before editing, deleting or reading a `fetchOnDemand` field, even a cached one.
 - Await every query and action. A failed database query or save aborts the attempt even if you catch the error.
+- `saveXFromID` loads the Ent before the save starts. If you catch a missing-ID error inside the transaction callback, earlier writes can still commit. To roll them back, let the error escape the callback or wrap the call in a [joined helper](#composing-commands) and catch the error outside that helper.
 
 :::caution Writing the same row twice
 Ent rejects a second explicit edit or delete of the same row within an action and its trigger changesets. The check excludes upserts and raw SQL. An upsert and a trigger can each calculate a debit from the same starting balance and overwrite each other. Save the first change, reload the account, then calculate the second change.
@@ -191,7 +192,9 @@ export default class EditMembershipAction extends EditMembershipActionBase {
 }
 ```
 
-Ent runs the check once per executed action. Skipped changesets and standalone validation schedule no checks. Reload what you need. Ent bypasses caches and reapplies privacy. During validation you can [read data](#sql-inside-a-scope), but cannot write, join another command or register callbacks.
+Ent runs the check once per executed action. Skipped changesets and standalone validation schedule no checks. During validation you can [read data](#sql-inside-a-scope), but cannot write, join another command or register callbacks.
+
+Reloading an Ent during validation bypasses caches and reapplies its privacy policy. `ctx.query()` runs SQL directly without applying Ent privacy policies. The check above therefore includes administrators the viewer cannot see through `Membership.load()`.
 
 ## Generated GraphQL mutations
 
