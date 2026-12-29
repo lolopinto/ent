@@ -96,6 +96,7 @@ export async function verifyInternalRelationships(
     if (!field.defaults)
       create.builder.updateInput({ [field.key]: value(ownerA) });
     await create.builder.orchestrator.getEditedData();
+    assert.equal(create.builder.getStoredData("relationshipOverride"), undefined);
     create.builder.storeData("relationshipOverride", {
       [field.key]: value(ownerB),
     });
@@ -113,6 +114,7 @@ export async function verifyInternalRelationships(
       await reload(created.id),
       {},
     );
+    assert.equal(edit.builder.getStoredData("relationshipOverride"), undefined);
     edit.builder.updateInput({ [field.key]: value(ownerA) });
     await edit.saveX();
     await assertStored(created.id, [ownerA]);
