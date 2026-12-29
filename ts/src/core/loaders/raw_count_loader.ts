@@ -158,15 +158,21 @@ function isCanonicalUUID(key: unknown) {
   );
 }
 
-// Let the database associate each group with every equivalent input key.
 async function countsByPosition(grouped: BuiltQueryData, size: number) {
-  // The grouped IN predicate gives PostgreSQL the column type before the
-  // same parameters appear in VALUES. SQLite uses positional bindings.
+  // The first `size` parameters belong to IN. PostgreSQL infers their type
+  // from the group column and reuses them in VALUES. SQLite needs a second
+  // binding for each key, so bind() repeats only those parameters.
   const postgres = DB.getDialect() === Dialect.Postgres;
   const inputs = Array.from(
     { length: size },
     (_, i) => `(${i}, ${postgres ? "$" + (i + 1) : "?"})`,
   );
+
+  // Count each group before joining it to the original input positions.
+  // This uses the database's equality rules without counting a row twice
+  // when different keys match it. For example, on a case-insensitive column,
+  // ["Admin", "admin", "missing"] with two admin rows produces (0, 2) and
+  // (1, 2). The unmatched position keeps its initial zero, giving [2, 2, 0].
   const sql =
     `WITH __ent_counts AS (${grouped.query}), ` +
     `__ent_inputs(pos, input_key) AS (VALUES ${inputs.join(", ")}) ` +
