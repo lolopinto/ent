@@ -1,11 +1,11 @@
-import { CreateGuestGroupActionBase } from "src/ent/generated/guest_group/actions/create_guest_group_action_base";
-import type { GuestGroupCreateInput, CreateGuestGroupActionTriggers } from "src/ent/generated/guest_group/actions/create_guest_group_action_base";
-import { AllowIfEventCreatorPrivacyPolicy } from "src/ent/event/privacy/event_creator";
-import { Event, EventToEventActivitiesQuery } from "src/ent";
-import EventActivityAddInviteAction from "src/ent/event_activity/actions/event_activity_add_invite_action";
+import { CreateGuestGroupActionBase } from "#src/ent/generated/guest_group/actions/create_guest_group_action_base";
+import type { GuestGroupCreateInput, CreateGuestGroupActionTriggers } from "#src/ent/generated/guest_group/actions/create_guest_group_action_base";
+import { AllowIfEventCreatorPrivacyPolicy } from "#src/ent/event/privacy/event_creator";
+import { Event, EventToEventActivitiesQuery } from "#src/ent/index";
+import EventActivityAddInviteAction from "#src/ent/event_activity/actions/event_activity_add_invite_action";
 import { Builder } from "@snowtop/ent/action";
 import { ID, Viewer } from "@snowtop/ent";
-import CreateGuestAction from "src/ent/guest/actions/create_guest_action";
+import CreateGuestAction from "#src/ent/guest/actions/create_guest_action";
 
 export type { GuestGroupCreateInput };
 

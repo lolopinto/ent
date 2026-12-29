@@ -1,11 +1,11 @@
 import supertest from "supertest";
-import { createApp } from "src/graphql/app";
-import { randomEmail } from "src/util/random";
+import { createApp } from "#src/graphql/app";
+import { randomEmail } from "#src/util/random";
 import { expectMutation } from "@snowtop/ent-graphql-tests";
 import { encodeGQLID } from "@snowtop/ent/graphql";
-import schema from "src/graphql/generated/schema";
+import schema from "#src/graphql/generated/schema";
 import { graphqlUploadExpress } from "@snowtop/ent/graphql/upload";
-import { createEvent } from "src/testutils";
+import { createEvent } from "#src/testutils/index";
 import { once } from "node:events";
 import { Readable } from "node:stream";
 import { ImportGuestResolver } from "../import_guests";

@@ -9,11 +9,11 @@ import type {
   Trigger,
   Validator,
 } from "@snowtop/ent/action";
-import type { TodoInput } from "src/ent/generated/todo/actions/todo_builder";
+import type { TodoInput } from "./todo_builder.js";
 import { AllowIfViewerHasIdentityPrivacyPolicy } from "@snowtop/ent";
 import { WriteOperation } from "@snowtop/ent/action";
-import { Tag, Todo } from "src/ent/";
-import { TodoBuilder } from "src/ent/generated/todo/actions/todo_builder";
+import { Tag, Todo } from "../../../index.js";
+import { TodoBuilder } from "./todo_builder.js";
 
 export type TodoRemoveTagActionTriggers = (
   | Trigger<Todo, TodoBuilder<TodoInput, Todo>, Viewer, TodoInput, Todo>

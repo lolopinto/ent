@@ -4,78 +4,78 @@ import { GraphQLSchema } from "graphql";
 import {
   AccountTransferCreditsInputType,
   AccountTransferCreditsPayloadType,
-} from "src/graphql/generated/mutations/account/account_transfer_credits_type";
+} from "./mutations/account/account_transfer_credits_type.js";
 import {
   AccountUpdateBalanceInputType,
   AccountUpdateBalancePayloadType,
-} from "src/graphql/generated/mutations/account/account_update_balance_type";
+} from "./mutations/account/account_update_balance_type.js";
 import {
   CreateAccountInputType,
   CreateAccountPayloadType,
-} from "src/graphql/generated/mutations/account/create_account_type";
+} from "./mutations/account/create_account_type.js";
 import {
   DeleteAccountInputType,
   DeleteAccountPayloadType,
-} from "src/graphql/generated/mutations/account/delete_account_type";
+} from "./mutations/account/delete_account_type.js";
 import {
   EditAccountInputType,
   EditAccountPayloadType,
-} from "src/graphql/generated/mutations/account/edit_account_type";
+} from "./mutations/account/edit_account_type.js";
 import {
   TodoStatusAccountEditInputType,
   TodoStatusAccountEditPayloadType,
-} from "src/graphql/generated/mutations/account/todo_status_account_edit_type";
-import { AccountPrefsInputType } from "src/graphql/generated/mutations/input/account_prefs_input_type";
-import { CountryInfoInputType } from "src/graphql/generated/mutations/input/country_info_input_type";
-import { CountryInputType } from "src/graphql/generated/mutations/input/country_input_type";
-import { AccountTodoStatusInputType } from "src/graphql/generated/mutations/input_enums_type";
-import { MutationType } from "src/graphql/generated/mutations/mutation_type";
+} from "./mutations/account/todo_status_account_edit_type.js";
+import { AccountPrefsInputType } from "./mutations/input/account_prefs_input_type.js";
+import { CountryInfoInputType } from "./mutations/input/country_info_input_type.js";
+import { CountryInputType } from "./mutations/input/country_input_type.js";
+import { AccountTodoStatusInputType } from "./mutations/input_enums_type.js";
+import { MutationType } from "./mutations/mutation_type.js";
 import {
   CreateTagInputType,
   CreateTagPayloadType,
-} from "src/graphql/generated/mutations/tag/create_tag_type";
+} from "./mutations/tag/create_tag_type.js";
 import {
   AddTodoTagInputType,
   AddTodoTagPayloadType,
-} from "src/graphql/generated/mutations/todo/add_todo_tag_type";
+} from "./mutations/todo/add_todo_tag_type.js";
 import {
   ChangeTodoBountyInputType,
   ChangeTodoBountyPayloadType,
-} from "src/graphql/generated/mutations/todo/change_todo_bounty_type";
+} from "./mutations/todo/change_todo_bounty_type.js";
 import {
   ChangeTodoStatusInputType,
   ChangeTodoStatusPayloadType,
-} from "src/graphql/generated/mutations/todo/change_todo_status_type";
+} from "./mutations/todo/change_todo_status_type.js";
 import {
   CreateTodoInputType,
   CreateTodoPayloadType,
   TagTodoCreateInput,
-} from "src/graphql/generated/mutations/todo/create_todo_type";
+} from "./mutations/todo/create_todo_type.js";
 import {
   DeleteTodoInputType,
   DeleteTodoPayloadType,
-} from "src/graphql/generated/mutations/todo/delete_todo_type";
+} from "./mutations/todo/delete_todo_type.js";
 import {
   RemoveTodoTagInputType,
   RemoveTodoTagPayloadType,
-} from "src/graphql/generated/mutations/todo/remove_todo_tag_type";
+} from "./mutations/todo/remove_todo_tag_type.js";
 import {
   RenameTodoInputType,
   RenameTodoPayloadType,
-} from "src/graphql/generated/mutations/todo/rename_todo_type";
+} from "./mutations/todo/rename_todo_type.js";
 import {
   CreateWorkspaceInputType,
   CreateWorkspacePayloadType,
-} from "src/graphql/generated/mutations/workspace/create_workspace_type";
+} from "./mutations/workspace/create_workspace_type.js";
 import {
   DeleteWorkspaceInputType,
   DeleteWorkspacePayloadType,
-} from "src/graphql/generated/mutations/workspace/delete_workspace_type";
+} from "./mutations/workspace/delete_workspace_type.js";
 import {
   EditWorkspaceInputType,
   EditWorkspacePayloadType,
-} from "src/graphql/generated/mutations/workspace/edit_workspace_type";
-import { QueryType } from "src/graphql/generated/resolvers/query_type";
+} from "./mutations/workspace/edit_workspace_type.js";
+import { QueryType } from "./resolvers/query_type.js";
 import {
   AccountCanViewerSeeType,
   AccountPrefsType,
@@ -105,7 +105,7 @@ import {
   WorkspaceToMembersConnectionType,
   WorkspaceToScopedTodosConnectionType,
   WorkspaceType,
-} from "src/graphql/resolvers";
+} from "../resolvers/index.js";
 
 export default new GraphQLSchema({
   query: QueryType,

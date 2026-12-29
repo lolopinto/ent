@@ -28,7 +28,7 @@ import {
   AccountToWorkspacesQuery,
   AssigneeToTodosQuery,
   Todo,
-} from "src/ent/";
+} from "../../../ent/index.js";
 import {
   AccountPrefsType,
   AccountToClosedTodosDupConnectionType,
@@ -44,7 +44,7 @@ import {
   AssigneeToTodosConnectionType,
   CountryInfoType,
   TodoType,
-} from "src/graphql/resolvers/internal";
+} from "../../resolvers/internal.js";
 
 export const AccountType = new GraphQLObjectType({
   name: "Account",

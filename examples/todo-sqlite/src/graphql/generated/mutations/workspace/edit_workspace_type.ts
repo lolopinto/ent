@@ -7,8 +7,8 @@ import type {
   GraphQLResolveInfo,
 } from "graphql";
 import type { Context, Viewer } from "@snowtop/ent";
-import type { Workspace } from "src/ent/";
-import type { WorkspaceEditInput } from "src/ent/workspace/actions/edit_workspace_action";
+import type { Workspace } from "../../../../ent/index.js";
+import type { WorkspaceEditInput } from "../../../../ent/workspace/actions/edit_workspace_action.js";
 import {
   GraphQLID,
   GraphQLInputObjectType,
@@ -16,8 +16,8 @@ import {
   GraphQLObjectType,
   GraphQLString,
 } from "graphql";
-import { EditWorkspaceAction } from "src/ent/workspace/actions/edit_workspace_action";
-import { WorkspaceType } from "src/graphql/resolvers/";
+import { EditWorkspaceAction } from "../../../../ent/workspace/actions/edit_workspace_action.js";
+import { WorkspaceType } from "../../../resolvers/index.js";
 
 interface customEditWorkspaceInput extends WorkspaceEditInput {
   id: string;

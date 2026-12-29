@@ -14,11 +14,11 @@ import {
   GraphQLEdgeConnection,
   GraphQLNodeInterface,
 } from "@snowtop/ent/graphql";
-import { Tag, TagToTodosQuery } from "src/ent/";
+import { Tag, TagToTodosQuery } from "../../../ent/index.js";
 import {
   AccountType,
   TagToTodosConnectionType,
-} from "src/graphql/resolvers/internal";
+} from "../../resolvers/internal.js";
 
 export const TagType = new GraphQLObjectType({
   name: "Tag",

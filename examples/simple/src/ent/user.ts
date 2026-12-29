@@ -13,7 +13,7 @@ import { GraphQLString } from "graphql";
 import { gqlConnection, gqlField } from "@snowtop/ent/graphql";
 import * as bcrypt from "bcryptjs";
 import { CustomEdgeQueryBase } from "@snowtop/ent";
-import { ExampleViewer } from "src/viewer/viewer";
+import { ExampleViewer } from "#src/viewer/viewer";
 
 class UserToCommentsAuthoredQuery extends CustomEdgeQueryBase<
   User,

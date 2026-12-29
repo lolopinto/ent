@@ -3,7 +3,7 @@
  */
 
 import { AllowIfViewerIsEntPropertyRule, PrivacyPolicy } from "@snowtop/ent";
-import { ExampleViewer } from "src/viewer/viewer";
+import { ExampleViewer } from "#src/viewer/viewer";
 import { FileBase } from "./internal";
 
 export class File extends FileBase {

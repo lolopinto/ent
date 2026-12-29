@@ -1,4 +1,4 @@
-import { AllowIfEventCreatorFromActivityRule } from "src/ent/event/privacy/event_creator";
+import { AllowIfEventCreatorFromActivityRule } from "#src/ent/event/privacy/event_creator";
 import {
   PrivacyPolicy,
   AlwaysDenyRule,
@@ -6,7 +6,7 @@ import {
   AllowIfSubPolicyAllowsRule,
 } from "@snowtop/ent";
 import { AddressBuilder } from "../../../generated/address/actions/address_builder";
-import { Address } from "src/ent";
+import { Address } from "#src/ent/index";
 
 export class EditAddressPrivacy implements PrivacyPolicy<Address> {
   constructor(private builder: AddressBuilder) {}

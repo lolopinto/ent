@@ -1,5 +1,5 @@
 import { Data } from "@snowtop/ent";
-import { UserBase } from "src/ent/internal";
+import { UserBase } from "#src/ent/internal";
 import * as bcrypt from "bcryptjs";
 
 // we're only writing this once except with --force and packageName provided

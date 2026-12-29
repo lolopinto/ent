@@ -5,9 +5,9 @@ import {
   ID,
   AlwaysAllowPrivacyPolicy,
 } from "@snowtop/ent";
-import { AccountTransferCreditsActionBase } from "src/ent/generated/account/actions/account_transfer_credits_action_base";
-import type { AccountTransferCreditsActionTriggers, AccountTransferCreditsInput } from "src/ent/generated/account/actions/account_transfer_credits_action_base";
-import { Account } from "src/ent/internal";
+import { AccountTransferCreditsActionBase } from "#src/ent/generated/account/actions/account_transfer_credits_action_base";
+import type { AccountTransferCreditsActionTriggers, AccountTransferCreditsInput } from "#src/ent/generated/account/actions/account_transfer_credits_action_base";
+import { Account } from "#src/ent/internal";
 import { AccountUpdateBalanceAction } from "./account_update_balance_action";
 
 export type { AccountTransferCreditsInput };

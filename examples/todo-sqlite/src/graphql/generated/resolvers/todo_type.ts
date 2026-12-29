@@ -15,12 +15,12 @@ import {
   GraphQLNodeInterface,
   GraphQLTime,
 } from "@snowtop/ent/graphql";
-import { Todo, TodoToTagsQuery, TodoToTodoScopeQuery } from "src/ent/";
+import { Todo, TodoToTagsQuery, TodoToTodoScopeQuery } from "../../../ent/index.js";
 import {
   AccountType,
   TodoToTagsConnectionType,
   TodoToTodoScopeConnectionType,
-} from "src/graphql/resolvers/internal";
+} from "../../resolvers/internal.js";
 
 export const TodoType = new GraphQLObjectType({
   name: "Todo",

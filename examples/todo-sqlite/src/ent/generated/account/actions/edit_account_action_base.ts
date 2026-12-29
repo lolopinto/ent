@@ -9,12 +9,12 @@ import type {
   Trigger,
   Validator,
 } from "@snowtop/ent/action";
-import type { AccountPrefs, CountryInfo } from "src/ent/generated/types";
+import type { AccountPrefs, CountryInfo } from "../../types.js";
 import { AllowIfViewerHasIdentityPrivacyPolicy } from "@snowtop/ent";
 import { WriteOperation } from "@snowtop/ent/action";
-import { Account } from "src/ent/";
-import { AccountBuilder } from "src/ent/generated/account/actions/account_builder";
-import { AccountState } from "src/ent/generated/types";
+import { Account } from "../../../index.js";
+import { AccountBuilder } from "./account_builder.js";
+import { AccountState } from "../../types.js";
 
 export interface AccountEditInput {
   id?: ID;

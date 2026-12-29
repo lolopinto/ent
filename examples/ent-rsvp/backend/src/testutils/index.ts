@@ -1,18 +1,18 @@
-import { Guest, Event, User, EventActivity, GuestGroup } from "src/ent";
+import { Guest, Event, User, EventActivity, GuestGroup } from "#src/ent/index";
 import { ID, IDViewer, LoggedOutViewer } from "@snowtop/ent";
-import { randomEmail } from "src/util/random";
-import CreateUserAction from "src/ent/user/actions/create_user_action";
-import CreateEventAction from "src/ent/event/actions/create_event_action";
+import { randomEmail } from "#src/util/random";
+import CreateUserAction from "#src/ent/user/actions/create_user_action";
+import CreateEventAction from "#src/ent/event/actions/create_event_action";
 import CreateEventActivityAction, {
   EventActivityCreateInput,
-} from "src/ent/event_activity/actions/create_event_activity_action";
-import CreateGuestGroupAction from "src/ent/guest_group/actions/create_guest_group_action";
+} from "#src/ent/event_activity/actions/create_event_activity_action";
+import CreateGuestGroupAction from "#src/ent/guest_group/actions/create_guest_group_action";
 import CreateGuestAction, {
   GuestCreateInput,
-} from "src/ent/guest/actions/create_guest_action";
-import EventActivityAddInviteAction from "src/ent/event_activity/actions/event_activity_add_invite_action";
+} from "#src/ent/guest/actions/create_guest_action";
+import EventActivityAddInviteAction from "#src/ent/event_activity/actions/event_activity_add_invite_action";
 import { Builder } from "@snowtop/ent/action";
-import { NodeType } from "src/ent/generated/types";
+import { NodeType } from "#src/ent/generated/types";
 
 export async function createUser() {
   const user = await CreateUserAction.create(new LoggedOutViewer(), {

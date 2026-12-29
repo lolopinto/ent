@@ -11,8 +11,8 @@ import type {
   Viewer,
 } from "@snowtop/ent";
 import type { Field } from "@snowtop/ent/schema";
-import type { AccountDBData } from "src/ent/generated/loaders";
-import type { AccountPrefs, CountryInfo } from "src/ent/generated/types";
+import type { AccountDBData } from "./loaders.js";
+import type { AccountPrefs, CountryInfo } from "./types.js";
 import {
   AllowIfViewerPrivacyPolicy,
   applyPrivacyPolicy,
@@ -36,7 +36,7 @@ import {
   accountLoaderInfo,
   accountNoTransformLoader,
   accountPhoneNumberLoader,
-} from "src/ent/generated/loaders";
+} from "./loaders.js";
 import {
   AccountState,
   AccountTodoStatus,
@@ -45,7 +45,7 @@ import {
   convertNullableAccountPrefs,
   convertNullableAccountPrefsList,
   convertNullableAccountState,
-} from "src/ent/generated/types";
+} from "./types.js";
 import {
   AccountToClosedTodosDupQuery,
   AccountToCreatedWorkspacesQuery,
@@ -58,8 +58,8 @@ import {
   ITodoContainer,
   Todo,
   TodoContainerMixin,
-} from "src/ent/internal";
-import schema from "src/schema/account_schema";
+} from "../internal.js";
+import schema from "../../schema/account_schema.js";
 
 interface AccountData
   extends Omit<AccountDBData, "phone_number" | "account_prefs3" | "credits"> {

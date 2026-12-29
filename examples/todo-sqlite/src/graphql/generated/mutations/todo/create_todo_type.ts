@@ -7,8 +7,8 @@ import type {
   GraphQLResolveInfo,
 } from "graphql";
 import type { Context, Viewer } from "@snowtop/ent";
-import type { Todo } from "src/ent/";
-import type { TodoCreateInput } from "src/ent/todo/actions/create_todo_action";
+import type { Todo } from "../../../../ent/index.js";
+import type { TodoCreateInput } from "../../../../ent/todo/actions/create_todo_action.js";
 import {
   GraphQLID,
   GraphQLInputObjectType,
@@ -18,8 +18,8 @@ import {
   GraphQLObjectType,
   GraphQLString,
 } from "graphql";
-import { CreateTodoAction } from "src/ent/todo/actions/create_todo_action";
-import { TodoType } from "src/graphql/resolvers/";
+import { CreateTodoAction } from "../../../../ent/todo/actions/create_todo_action.js";
+import { TodoType } from "../../../resolvers/index.js";
 
 interface customCreateTodoInput extends Omit<TodoCreateInput, "scopeType"> {
   creator_id: string;

@@ -10,7 +10,7 @@ import {
 } from "@snowtop/ent";
 import { gqlConnection, gqlContextType, gqlQuery } from "@snowtop/ent/graphql";
 import { GraphQLID } from "graphql";
-import { Account, Todo } from "src/ent";
+import { Account, Todo } from "#src/ent/index";
 import { Interval } from "luxon";
 
 // duplicated from account.ts because running into loading issues here...

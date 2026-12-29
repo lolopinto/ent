@@ -15,8 +15,8 @@ import {
   WriteOperation,
   maybeConvertRelativeInputPlusExpressions,
 } from "@snowtop/ent/action";
-import { Account } from "src/ent/";
-import { AccountBuilder } from "src/ent/generated/account/actions/account_builder";
+import { Account } from "../../../index.js";
+import { AccountBuilder } from "./account_builder.js";
 
 export interface AccountUpdateBalanceRelativeInput {
   credits: number | RelativeNumberValue<number>;

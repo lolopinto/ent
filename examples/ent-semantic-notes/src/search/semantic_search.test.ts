@@ -3,8 +3,8 @@ import { buildQueryData } from "@snowtop/ent/core/query_impl";
 import {
   buildSemanticChunkSearchQuery,
   semanticChunkSearch,
-} from "src/search/semantic_search";
-import config from "src/ent.config";
+} from "./semantic_search.js";
+import config from "../ent.config.js";
 
 describe("semantic notes search", () => {
   test("declares pgvector in ent.config.ts", () => {

@@ -8,8 +8,8 @@ import {
   CustomEdgeQueryBase,
   Ent,
 } from "@snowtop/ent";
-import { getLoaderOptions } from "src/ent/generated/loadAny";
-import { EdgeType, NodeType } from "src/ent/generated/types";
+import { getLoaderOptions } from "./loadAny.js";
+import { EdgeType, NodeType } from "./types.js";
 import {
   AccountBase,
   Tag,
@@ -17,7 +17,7 @@ import {
   Todo,
   TodoToTagsEdge,
   TodoToTodoScopeEdge,
-} from "src/ent/internal";
+} from "../internal.js";
 
 export const todoToTagsCountLoaderFactory = new AssocEdgeCountLoaderFactory(
   EdgeType.TodoToTags,

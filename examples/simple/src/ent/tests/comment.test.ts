@@ -1,5 +1,5 @@
-import { randomEmail, randomPhoneNumber } from "src/util/random";
-import { LoggedOutExampleViewer } from "src/viewer/viewer";
+import { randomEmail, randomPhoneNumber } from "#src/util/random";
+import { LoggedOutExampleViewer } from "#src/viewer/viewer";
 import CreateCommentAction from "../comment/actions/create_comment_action";
 import EditCommentAction from "../comment/actions/edit_comment_action";
 import CreateUserAction from "../user/actions/create_user_action";

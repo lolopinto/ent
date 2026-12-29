@@ -7,8 +7,8 @@ import type {
   GraphQLResolveInfo,
 } from "graphql";
 import type { Context, Viewer } from "@snowtop/ent";
-import type { Todo } from "src/ent/";
-import type { ChangeTodoStatusInput } from "src/ent/todo/actions/change_todo_status_action";
+import type { Todo } from "../../../../ent/index.js";
+import type { ChangeTodoStatusInput } from "../../../../ent/todo/actions/change_todo_status_action.js";
 import {
   GraphQLBoolean,
   GraphQLID,
@@ -16,8 +16,8 @@ import {
   GraphQLNonNull,
   GraphQLObjectType,
 } from "graphql";
-import { ChangeTodoStatusAction } from "src/ent/todo/actions/change_todo_status_action";
-import { TodoType } from "src/graphql/resolvers/";
+import { ChangeTodoStatusAction } from "../../../../ent/todo/actions/change_todo_status_action.js";
+import { TodoType } from "../../../resolvers/index.js";
 
 interface customChangeTodoStatusInput extends ChangeTodoStatusInput {
   id: string;

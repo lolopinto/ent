@@ -3,25 +3,25 @@
 import type { GraphQLFieldConfigMap } from "graphql";
 import type { Context, Viewer } from "@snowtop/ent";
 import { GraphQLObjectType } from "graphql";
-import { AccountTransferCreditsType } from "src/graphql/generated/mutations/account/account_transfer_credits_type";
-import { AccountUpdateBalanceType } from "src/graphql/generated/mutations/account/account_update_balance_type";
-import { CreateAccountType } from "src/graphql/generated/mutations/account/create_account_type";
-import { DeleteAccountType } from "src/graphql/generated/mutations/account/delete_account_type";
-import { EditAccountType } from "src/graphql/generated/mutations/account/edit_account_type";
-import { TodoStatusAccountEditType } from "src/graphql/generated/mutations/account/todo_status_account_edit_type";
-import { MarkAllTodosAsType } from "src/graphql/generated/mutations/mark_all_todos_as_type";
-import { RemoveCompletedTodosType } from "src/graphql/generated/mutations/remove_completed_todos_type";
-import { CreateTagType } from "src/graphql/generated/mutations/tag/create_tag_type";
-import { AddTodoTagType } from "src/graphql/generated/mutations/todo/add_todo_tag_type";
-import { ChangeTodoBountyType } from "src/graphql/generated/mutations/todo/change_todo_bounty_type";
-import { ChangeTodoStatusType } from "src/graphql/generated/mutations/todo/change_todo_status_type";
-import { CreateTodoType } from "src/graphql/generated/mutations/todo/create_todo_type";
-import { DeleteTodoType } from "src/graphql/generated/mutations/todo/delete_todo_type";
-import { RemoveTodoTagType } from "src/graphql/generated/mutations/todo/remove_todo_tag_type";
-import { RenameTodoType } from "src/graphql/generated/mutations/todo/rename_todo_type";
-import { CreateWorkspaceType } from "src/graphql/generated/mutations/workspace/create_workspace_type";
-import { DeleteWorkspaceType } from "src/graphql/generated/mutations/workspace/delete_workspace_type";
-import { EditWorkspaceType } from "src/graphql/generated/mutations/workspace/edit_workspace_type";
+import { AccountTransferCreditsType } from "./account/account_transfer_credits_type.js";
+import { AccountUpdateBalanceType } from "./account/account_update_balance_type.js";
+import { CreateAccountType } from "./account/create_account_type.js";
+import { DeleteAccountType } from "./account/delete_account_type.js";
+import { EditAccountType } from "./account/edit_account_type.js";
+import { TodoStatusAccountEditType } from "./account/todo_status_account_edit_type.js";
+import { MarkAllTodosAsType } from "./mark_all_todos_as_type.js";
+import { RemoveCompletedTodosType } from "./remove_completed_todos_type.js";
+import { CreateTagType } from "./tag/create_tag_type.js";
+import { AddTodoTagType } from "./todo/add_todo_tag_type.js";
+import { ChangeTodoBountyType } from "./todo/change_todo_bounty_type.js";
+import { ChangeTodoStatusType } from "./todo/change_todo_status_type.js";
+import { CreateTodoType } from "./todo/create_todo_type.js";
+import { DeleteTodoType } from "./todo/delete_todo_type.js";
+import { RemoveTodoTagType } from "./todo/remove_todo_tag_type.js";
+import { RenameTodoType } from "./todo/rename_todo_type.js";
+import { CreateWorkspaceType } from "./workspace/create_workspace_type.js";
+import { DeleteWorkspaceType } from "./workspace/delete_workspace_type.js";
+import { EditWorkspaceType } from "./workspace/edit_workspace_type.js";
 
 export const MutationType = new GraphQLObjectType({
   name: "Mutation",

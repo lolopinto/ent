@@ -3,7 +3,7 @@
 import { GraphQLObjectType } from "graphql";
 import { Data, Viewer } from "@snowtop/ent";
 import { GraphQLConnectionType } from "@snowtop/ent/graphql";
-import { TodoType } from "src/graphql/resolvers/internal";
+import { TodoType } from "../../../resolvers/internal.js";
 
 var connType: GraphQLConnectionType<GraphQLObjectType, Data, Viewer>;
 

@@ -11,9 +11,9 @@ import type {
 } from "@snowtop/ent/action";
 import { AllowIfViewerHasIdentityPrivacyPolicy } from "@snowtop/ent";
 import { WriteOperation, setEdgeTypeInGroup } from "@snowtop/ent/action";
-import { Account } from "src/ent/";
-import { AccountBuilder } from "src/ent/generated/account/actions/account_builder";
-import { NodeType } from "src/ent/generated/types";
+import { Account } from "../../../index.js";
+import { AccountBuilder } from "./account_builder.js";
+import { NodeType } from "../../types.js";
 
 export enum AccountTodoStatusInput {
   OpenTodosDup = "openTodosDup",

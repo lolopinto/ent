@@ -1,11 +1,11 @@
 import { ID, IDViewer } from "@snowtop/ent";
 import { gqlMutation } from "@snowtop/ent/graphql";
-import { Account, AccountToTodosQuery } from "src/ent";
+import { Account, AccountToTodosQuery } from "#src/ent/index";
 import { BaseAction } from "@snowtop/ent/action/experimental_action";
-import { AccountBuilder } from "src/ent/generated/account/actions/account_builder";
-import { ChangeTodoStatusAction } from "src/ent/todo/actions/change_todo_status_action";
+import { AccountBuilder } from "#src/ent/generated/account/actions/account_builder";
+import { ChangeTodoStatusAction } from "#src/ent/todo/actions/change_todo_status_action";
 import { GraphQLBoolean, GraphQLID } from "graphql";
-import { DeleteTodoAction } from "src/ent/todo/actions/delete_todo_action";
+import { DeleteTodoAction } from "#src/ent/todo/actions/delete_todo_action";
 
 export class TodosResolver {
   @gqlMutation({

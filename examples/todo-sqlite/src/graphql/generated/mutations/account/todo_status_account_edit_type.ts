@@ -7,18 +7,18 @@ import type {
   GraphQLResolveInfo,
 } from "graphql";
 import type { Context, Viewer } from "@snowtop/ent";
-import type { Account } from "src/ent/";
-import type { EditAccountTodoStatusInput } from "src/ent/account/actions/edit_account_todo_status_action";
-import type { AccountTodoStatusInput } from "src/ent/generated/account/actions/edit_account_todo_status_action_base";
+import type { Account } from "../../../../ent/index.js";
+import type { EditAccountTodoStatusInput } from "../../../../ent/account/actions/edit_account_todo_status_action.js";
+import type { AccountTodoStatusInput } from "../../../../ent/generated/account/actions/edit_account_todo_status_action_base.js";
 import {
   GraphQLID,
   GraphQLInputObjectType,
   GraphQLNonNull,
   GraphQLObjectType,
 } from "graphql";
-import { EditAccountTodoStatusAction } from "src/ent/account/actions/edit_account_todo_status_action";
-import { AccountTodoStatusInputType } from "src/graphql/generated/mutations/input_enums_type";
-import { AccountType } from "src/graphql/resolvers/";
+import { EditAccountTodoStatusAction } from "../../../../ent/account/actions/edit_account_todo_status_action.js";
+import { AccountTodoStatusInputType } from "../input_enums_type.js";
+import { AccountType } from "../../../resolvers/index.js";
 
 interface customTodoStatusAccountEditInput
   extends Omit<EditAccountTodoStatusInput, "todoStatus"> {

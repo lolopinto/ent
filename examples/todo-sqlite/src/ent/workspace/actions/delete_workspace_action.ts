@@ -6,8 +6,8 @@ import {
   AllowIfViewerIsEntPropertyRule,
   AlwaysDenyRule,
 } from "@snowtop/ent";
-import { DeleteWorkspaceActionBase } from "src/ent/generated/workspace/actions/delete_workspace_action_base";
-import { Workspace } from "src/ent/workspace";
+import { DeleteWorkspaceActionBase } from "#src/ent/generated/workspace/actions/delete_workspace_action_base";
+import { Workspace } from "#src/ent/workspace";
 
 export class DeleteWorkspaceAction extends DeleteWorkspaceActionBase {
   getPrivacyPolicy(): PrivacyPolicy<

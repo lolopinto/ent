@@ -13,7 +13,7 @@ import {
   GraphQLNonNull,
   GraphQLObjectType,
 } from "graphql";
-import { DeleteAccountAction } from "src/ent/account/actions/delete_account_action";
+import { DeleteAccountAction } from "../../../../ent/account/actions/delete_account_action.js";
 
 interface customDeleteAccountInput {
   id: string;

@@ -9,11 +9,11 @@ import {
   createEvent,
   createGuestPlus,
   createGuests,
-} from "src/testutils";
+} from "#src/testutils/index";
 // this needs to be the last line becasue of load order or at least after src/testutils
-import schema from "src/graphql/generated/schema";
+import schema from "#src/graphql/generated/schema";
 import { DateTime } from "luxon";
-import CreateGuestGroupAction from "src/ent/guest_group/actions/create_guest_group_action";
+import CreateGuestGroupAction from "#src/ent/guest_group/actions/create_guest_group_action";
 
 test("create activity", async () => {
   const event = await createEvent();

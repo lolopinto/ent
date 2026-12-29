@@ -10,9 +10,9 @@ import type {
   GraphQLResolveInfo,
 } from "graphql";
 import type { Context } from "@snowtop/ent";
-import type { Contact } from "../../../../ent";
-import type { ContactEditInput } from "../../../../ent/contact/actions/edit_contact_action";
-import type { ExampleViewer as ExampleViewerAlias } from "../../../../viewer/viewer";
+import type { Contact } from "../../../../ent/index.js";
+import type { ContactEditInput } from "../../../../ent/contact/actions/edit_contact_action.js";
+import type { ExampleViewer as ExampleViewerAlias } from "../../../../viewer/viewer.js";
 import {
   GraphQLID,
   GraphQLInputObjectType,
@@ -25,11 +25,11 @@ import {
   mustDecodeIDFromGQLID,
   mustDecodeNullableIDFromGQLID,
 } from "@snowtop/ent/graphql";
-import EditContactAction from "../../../../ent/contact/actions/edit_contact_action";
-import { AttachmentInputType } from "../input/attachment_input_type";
-import { ContactInfoExtraInputType } from "../input/contact_info_extra_input_type";
-import { ImportantDatesInputType } from "../input/important_dates_input_type";
-import { ContactLabelType, ContactType } from "../../../resolvers";
+import EditContactAction from "../../../../ent/contact/actions/edit_contact_action.js";
+import { AttachmentInputType } from "../input/attachment_input_type.js";
+import { ContactInfoExtraInputType } from "../input/contact_info_extra_input_type.js";
+import { ImportantDatesInputType } from "../input/important_dates_input_type.js";
+import { ContactLabelType, ContactType } from "../../../resolvers/index.js";
 
 interface customContactEditInput extends ContactEditInput {
   id: string;

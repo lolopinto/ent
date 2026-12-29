@@ -5,9 +5,9 @@ import {
   ID,
   AllowIfViewerHasIdentityPrivacyPolicy,
 } from "@snowtop/ent";
-import { CreateWorkspaceActionBase } from "src/ent/generated/workspace/actions/create_workspace_action_base";
-import type { WorkspaceCreateInput } from "src/ent/generated/workspace/actions/create_workspace_action_base";
-import { Workspace } from "src/ent/workspace";
+import { CreateWorkspaceActionBase } from "#src/ent/generated/workspace/actions/create_workspace_action_base";
+import type { WorkspaceCreateInput } from "#src/ent/generated/workspace/actions/create_workspace_action_base";
+import { Workspace } from "#src/ent/workspace";
 
 export type { WorkspaceCreateInput };
 

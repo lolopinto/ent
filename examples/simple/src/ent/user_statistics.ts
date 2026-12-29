@@ -4,7 +4,7 @@
 
 import { AllowIfViewerIsEntPropertyRule, AlwaysDenyRule } from "@snowtop/ent";
 import { PrivacyPolicy } from "@snowtop/ent";
-import { ExampleViewer } from "src/viewer/viewer";
+import { ExampleViewer } from "#src/viewer/viewer";
 import { UserStatisticsBase } from "./internal";
 
 export class UserStatistics extends UserStatisticsBase {

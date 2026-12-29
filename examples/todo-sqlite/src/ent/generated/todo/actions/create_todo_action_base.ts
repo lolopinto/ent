@@ -12,8 +12,8 @@ import type {
 } from "@snowtop/ent/action";
 import { AllowIfViewerHasIdentityPrivacyPolicy } from "@snowtop/ent";
 import { WriteOperation } from "@snowtop/ent/action";
-import { Account, Todo } from "src/ent/";
-import { TodoBuilder } from "src/ent/generated/todo/actions/todo_builder";
+import { Account, Todo } from "../../../index.js";
+import { TodoBuilder } from "./todo_builder.js";
 
 interface customTagInput {
   displayName: string;

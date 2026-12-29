@@ -1,7 +1,7 @@
 import { Context } from "@snowtop/ent";
 import { gqlContextType, gqlQuery } from "@snowtop/ent/graphql";
 import { GraphQLString } from "graphql";
-import { Event } from "src/ent";
+import { Event } from "#src/ent/index";
 
 export class EventResolver {
   @gqlQuery({

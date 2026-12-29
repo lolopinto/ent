@@ -4,7 +4,7 @@ import {
   EventActivityToAttendingQuery,
   GuestToAttendingEventsQuery,
   AddressToLocatedAtQuery,
-} from "src/ent";
+} from "#src/ent/index";
 import { AssocEdge, EdgeQuery, IDViewer } from "@snowtop/ent";
 import CreateEventActivityAction from "../event_activity/actions/create_event_activity_action";
 import CreateGuestGroupAction from "../guest_group/actions/create_guest_group_action";
@@ -23,7 +23,7 @@ import {
   createAndInvite,
   createAndInvitePlusGuests,
   createGuests,
-} from "src/testutils";
+} from "#src/testutils/index";
 import CreateAddressAction from "../address/actions/create_address_action";
 
 describe("create event activity", () => {

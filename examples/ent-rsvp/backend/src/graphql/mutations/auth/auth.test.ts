@@ -7,11 +7,11 @@ import { DB, IDViewer } from "@snowtop/ent";
 import { encodeGQLID } from "@snowtop/ent/graphql";
 import jwt from "jsonwebtoken";
 import supertest from "supertest";
-import { AuthCode } from "src/ent";
-import EditEventActivityRsvpStatusAction from "src/ent/event_activity/actions/edit_event_activity_rsvp_status_action";
-import { EventActivityRsvpStatusInput } from "src/ent/generated/event_activity/actions/edit_event_activity_rsvp_status_action_base";
-import { createApp } from "src/graphql/app";
-import { createUser, createAndInvitePlusGuests } from "src/testutils";
+import { AuthCode } from "#src/ent/index";
+import EditEventActivityRsvpStatusAction from "#src/ent/event_activity/actions/edit_event_activity_rsvp_status_action";
+import { EventActivityRsvpStatusInput } from "#src/ent/generated/event_activity/actions/edit_event_activity_rsvp_status_action_base";
+import { createApp } from "#src/graphql/app";
+import { createUser, createAndInvitePlusGuests } from "#src/testutils/index";
 
 const secret = randomBytes(32).toString("hex");
 const app = createApp({ NODE_ENV: "production", JWT_SECRET: secret });

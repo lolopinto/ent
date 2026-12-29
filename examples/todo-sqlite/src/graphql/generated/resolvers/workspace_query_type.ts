@@ -3,8 +3,8 @@
 import type { GraphQLFieldConfig, GraphQLResolveInfo } from "graphql";
 import type { Context, Viewer } from "@snowtop/ent";
 import { GraphQLID, GraphQLNonNull } from "graphql";
-import { Workspace } from "src/ent/";
-import { WorkspaceType } from "src/graphql/resolvers/internal";
+import { Workspace } from "../../../ent/index.js";
+import { WorkspaceType } from "../../resolvers/internal.js";
 
 interface WorkspaceQueryArgs {
   id: string;

@@ -15,10 +15,10 @@ import {
   saveBuilder,
   saveBuilderX,
 } from "@snowtop/ent/action";
-import { Account, Tag, Todo } from "src/ent/";
-import { tagLoaderInfo } from "src/ent/generated/loaders";
-import { EdgeType, NodeType } from "src/ent/generated/types";
-import schema from "src/schema/tag_schema";
+import { Account, Tag, Todo } from "../../../index.js";
+import { tagLoaderInfo } from "../../loaders.js";
+import { EdgeType, NodeType } from "../../types.js";
+import schema from "../../../../schema/tag_schema.js";
 
 export interface TagInput {
   id?: ID;

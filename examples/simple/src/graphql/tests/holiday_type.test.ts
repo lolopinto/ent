@@ -3,7 +3,7 @@ import { expectMutation } from "@snowtop/ent-graphql-tests";
 import schema from "../generated/schema";
 import { DateTime } from "luxon";
 import { encodeGQLID, mustDecodeIDFromGQLID } from "@snowtop/ent/graphql";
-import { Holiday } from "src/ent";
+import { Holiday } from "#src/ent/index";
 import { LoggedOutExampleViewer } from "../../viewer/viewer";
 import { DayOfWeek, DayOfWeekAlt } from "../../ent/generated/types";
 

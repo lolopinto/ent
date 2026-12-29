@@ -3,8 +3,8 @@
 import type { Viewer } from "@snowtop/ent";
 import { GraphQLObjectType } from "graphql";
 import { GraphQLConnectionType } from "@snowtop/ent/graphql";
-import { WorkspaceToScopedTodosEdge } from "src/ent/";
-import { TodoType } from "src/graphql/resolvers/internal";
+import { WorkspaceToScopedTodosEdge } from "../../../../ent/index.js";
+import { TodoType } from "../../../resolvers/internal.js";
 
 var connType: GraphQLConnectionType<
   GraphQLObjectType,

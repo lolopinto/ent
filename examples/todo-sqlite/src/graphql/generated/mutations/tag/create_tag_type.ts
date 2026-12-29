@@ -7,8 +7,8 @@ import type {
   GraphQLResolveInfo,
 } from "graphql";
 import type { Context, ID, Viewer } from "@snowtop/ent";
-import type { Tag } from "src/ent/";
-import type { TagCreateInput } from "src/ent/tag/actions/create_tag_action";
+import type { Tag } from "../../../../ent/index.js";
+import type { TagCreateInput } from "../../../../ent/tag/actions/create_tag_action.js";
 import {
   GraphQLID,
   GraphQLInputObjectType,
@@ -17,8 +17,8 @@ import {
   GraphQLObjectType,
   GraphQLString,
 } from "graphql";
-import { CreateTagAction } from "src/ent/tag/actions/create_tag_action";
-import { TagType } from "src/graphql/resolvers/";
+import { CreateTagAction } from "../../../../ent/tag/actions/create_tag_action.js";
+import { TagType } from "../../../resolvers/index.js";
 
 interface customCreateTagInput
   extends Omit<

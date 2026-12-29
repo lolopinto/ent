@@ -7,16 +7,16 @@ import type {
   GraphQLResolveInfo,
 } from "graphql";
 import type { Context, Viewer } from "@snowtop/ent";
-import type { Workspace } from "src/ent/";
-import type { WorkspaceCreateInput } from "src/ent/workspace/actions/create_workspace_action";
+import type { Workspace } from "../../../../ent/index.js";
+import type { WorkspaceCreateInput } from "../../../../ent/workspace/actions/create_workspace_action.js";
 import {
   GraphQLInputObjectType,
   GraphQLNonNull,
   GraphQLObjectType,
   GraphQLString,
 } from "graphql";
-import { CreateWorkspaceAction } from "src/ent/workspace/actions/create_workspace_action";
-import { WorkspaceType } from "src/graphql/resolvers/";
+import { CreateWorkspaceAction } from "../../../../ent/workspace/actions/create_workspace_action.js";
+import { WorkspaceType } from "../../../resolvers/index.js";
 
 interface CreateWorkspacePayload {
   workspace: Workspace;

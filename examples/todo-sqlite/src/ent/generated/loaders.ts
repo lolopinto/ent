@@ -5,9 +5,9 @@ import type {
   AccountPrefs,
   AccountState,
   CountryInfo,
-} from "src/ent/generated/types";
+} from "./types.js";
 import { ObjectLoaderFactory, query } from "@snowtop/ent";
-import { NodeType } from "./types";
+import { NodeType } from "./types.js";
 
 export interface AccountDBData {
   id: ID;

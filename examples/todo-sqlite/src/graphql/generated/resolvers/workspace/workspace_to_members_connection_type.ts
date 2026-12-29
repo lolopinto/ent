@@ -3,8 +3,8 @@
 import type { Viewer } from "@snowtop/ent";
 import { GraphQLObjectType } from "graphql";
 import { GraphQLConnectionType } from "@snowtop/ent/graphql";
-import { WorkspaceToMembersEdge } from "src/ent/";
-import { AccountType } from "src/graphql/resolvers/internal";
+import { WorkspaceToMembersEdge } from "../../../../ent/index.js";
+import { AccountType } from "../../../resolvers/internal.js";
 
 var connType: GraphQLConnectionType<
   GraphQLObjectType,

@@ -1,13 +1,13 @@
-import { GuestGroup } from "src/ent";
+import { GuestGroup } from "#src/ent/index";
 import { IDViewer } from "@snowtop/ent";
-import { randomEmail } from "src/util/random";
+import { randomEmail } from "#src/util/random";
 import CreateGuestGroupAction from "../guest_group/actions/create_guest_group_action";
 import CreateGuestAction, {
   GuestCreateInput,
-} from "src/ent/guest/actions/create_guest_action";
+} from "#src/ent/guest/actions/create_guest_action";
 import { Guest } from "../guest";
 import { AuthCode } from "../auth_code";
-import { createEvent } from "src/testutils";
+import { createEvent } from "#src/testutils/index";
 
 type input = Pick<GuestCreateInput, "name" | "emailAddress">;
 async function createGuestGroup(guests: input[]) {

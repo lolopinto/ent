@@ -3,8 +3,8 @@
 import type { GraphQLFieldConfig, GraphQLResolveInfo } from "graphql";
 import type { Context, Viewer } from "@snowtop/ent";
 import { GraphQLID, GraphQLNonNull } from "graphql";
-import { Account } from "src/ent/";
-import { AccountType } from "src/graphql/resolvers/internal";
+import { Account } from "../../../ent/index.js";
+import { AccountType } from "../../resolvers/internal.js";
 
 interface AccountQueryArgs {
   id: string;

@@ -1,6 +1,6 @@
 import { AlwaysAllowPrivacyPolicy } from "@snowtop/ent";
-import { AccountUpdateBalanceActionBase } from "src/ent/generated/account/actions/account_update_balance_action_base";
-import type { AccountUpdateBalanceActionTriggers, AccountUpdateBalanceInput } from "src/ent/generated/account/actions/account_update_balance_action_base";
+import { AccountUpdateBalanceActionBase } from "#src/ent/generated/account/actions/account_update_balance_action_base";
+import type { AccountUpdateBalanceActionTriggers, AccountUpdateBalanceInput } from "#src/ent/generated/account/actions/account_update_balance_action_base";
 
 export type { AccountUpdateBalanceInput };
 

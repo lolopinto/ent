@@ -6,7 +6,7 @@ import {
   TimestampType,
   UUIDType,
 } from "@snowtop/ent";
-import { TodoBaseEntSchema } from "src/schema/patterns/base";
+import { TodoBaseEntSchema } from "#src/schema/patterns/base";
 
 const TodoSchema = new TodoBaseEntSchema({
   fields: {

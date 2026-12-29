@@ -6,9 +6,9 @@ import type {
   Builder,
   Orchestrator,
 } from "@snowtop/ent/action";
-import type { ITodoContainer } from "src/ent/internal";
-import { EdgeType, NodeType } from "src/ent/generated/types";
-import { Todo } from "src/ent/internal";
+import type { ITodoContainer } from "../../../../internal.js";
+import { EdgeType, NodeType } from "../../../types.js";
+import { Todo } from "../../../../internal.js";
 
 export interface ITodoContainerBuilder<T extends ITodoContainer> {
   addScopedTodo(...nodes: (ID | Todo | Builder<Todo, any>)[]): this;

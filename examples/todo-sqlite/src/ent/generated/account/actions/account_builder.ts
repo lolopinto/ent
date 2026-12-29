@@ -9,18 +9,18 @@ import type {
   ChangesetOptions,
   OrchestratorOptions,
 } from "@snowtop/ent/action";
-import type { AccountPrefs, CountryInfo } from "src/ent/generated/types";
+import type { AccountPrefs, CountryInfo } from "../../types.js";
 import {
   Orchestrator,
   WriteOperation,
   saveBuilder,
   saveBuilderX,
 } from "@snowtop/ent/action";
-import { Account, Todo, Workspace } from "src/ent/";
-import { accountLoaderInfo } from "src/ent/generated/loaders";
-import { TodoContainerBuilder } from "src/ent/generated/mixins/todo_container/actions/todo_container_builder";
-import { AccountState, EdgeType, NodeType } from "src/ent/generated/types";
-import schema from "src/schema/account_schema";
+import { Account, Todo, Workspace } from "../../../index.js";
+import { accountLoaderInfo } from "../../loaders.js";
+import { TodoContainerBuilder } from "../../mixins/todo_container/actions/todo_container_builder.js";
+import { AccountState, EdgeType, NodeType } from "../../types.js";
+import schema from "../../../../schema/account_schema.js";
 
 export interface AccountInput {
   id?: ID;

@@ -14,11 +14,11 @@ import { randomEmail, randomPhoneNumber } from "../../util/random";
 import EditUserAction from "../../ent/user/actions/edit_user_action";
 import CreateContactAction from "../../ent/contact/actions/create_contact_action";
 import { LoggedOutExampleViewer, ExampleViewer } from "../../viewer/viewer";
-import { ContactLabel, NodeType } from "src/ent/generated/types";
-import EditContactAction from "src/ent/contact/actions/edit_contact_action";
-import CreateContactEmailAction from "src/ent/contact_email/actions/create_contact_email_action";
-import CreateContactPhoneNumberAction from "src/ent/contact_phone_number/actions/create_contact_phone_number_action";
-import CreateFileAction from "src/ent/file/actions/create_file_action";
+import { ContactLabel, NodeType } from "#src/ent/generated/types";
+import EditContactAction from "#src/ent/contact/actions/edit_contact_action";
+import CreateContactEmailAction from "#src/ent/contact_email/actions/create_contact_email_action";
+import CreateContactPhoneNumberAction from "#src/ent/contact_phone_number/actions/create_contact_phone_number_action";
+import CreateFileAction from "#src/ent/file/actions/create_file_action";
 
 afterEach(() => {
   clearAuthHandlers();

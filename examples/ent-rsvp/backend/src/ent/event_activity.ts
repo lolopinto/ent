@@ -6,7 +6,7 @@ import {
   PrivacyPolicy,
 } from "@snowtop/ent";
 import { gqlField } from "@snowtop/ent/graphql";
-import { Event, EventActivityBase } from "src/ent/internal";
+import { Event, EventActivityBase } from "#src/ent/internal";
 import { Address, Guest } from ".";
 import { EdgeType } from "./generated/const";
 import { EventActivityRsvpStatus } from "./generated/types";

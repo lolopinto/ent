@@ -7,9 +7,9 @@ import type {
   GraphQLResolveInfo,
 } from "graphql";
 import type { Context, Viewer } from "@snowtop/ent";
-import type { Account } from "src/ent/";
-import type { AccountEditInput } from "src/ent/account/actions/edit_account_action";
-import type { AccountPrefs, CountryInfo } from "src/ent/generated/types";
+import type { Account } from "../../../../ent/index.js";
+import type { AccountEditInput } from "../../../../ent/account/actions/edit_account_action.js";
+import type { AccountPrefs, CountryInfo } from "../../../../ent/generated/types.js";
 import {
   GraphQLID,
   GraphQLInputObjectType,
@@ -18,10 +18,10 @@ import {
   GraphQLObjectType,
   GraphQLString,
 } from "graphql";
-import { EditAccountAction } from "src/ent/account/actions/edit_account_action";
-import { AccountPrefsInputType } from "src/graphql/generated/mutations/input/account_prefs_input_type";
-import { CountryInfoInputType } from "src/graphql/generated/mutations/input/country_info_input_type";
-import { AccountType } from "src/graphql/resolvers/";
+import { EditAccountAction } from "../../../../ent/account/actions/edit_account_action.js";
+import { AccountPrefsInputType } from "../input/account_prefs_input_type.js";
+import { CountryInfoInputType } from "../input/country_info_input_type.js";
+import { AccountType } from "../../../resolvers/index.js";
 
 interface customEditAccountInput
   extends Omit<

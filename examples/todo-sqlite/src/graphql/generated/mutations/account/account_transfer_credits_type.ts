@@ -7,8 +7,8 @@ import type {
   GraphQLResolveInfo,
 } from "graphql";
 import type { Context, Viewer } from "@snowtop/ent";
-import type { Account } from "src/ent/";
-import type { AccountTransferCreditsInput } from "src/ent/account/actions/account_transfer_credits_action";
+import type { Account } from "../../../../ent/index.js";
+import type { AccountTransferCreditsInput } from "../../../../ent/account/actions/account_transfer_credits_action.js";
 import {
   GraphQLID,
   GraphQLInputObjectType,
@@ -16,8 +16,8 @@ import {
   GraphQLNonNull,
   GraphQLObjectType,
 } from "graphql";
-import { AccountTransferCreditsAction } from "src/ent/account/actions/account_transfer_credits_action";
-import { AccountType } from "src/graphql/resolvers/";
+import { AccountTransferCreditsAction } from "../../../../ent/account/actions/account_transfer_credits_action.js";
+import { AccountType } from "../../../resolvers/index.js";
 
 interface customAccountTransferCreditsInput
   extends AccountTransferCreditsInput {

@@ -4,9 +4,9 @@ import {
   expectMutation,
   expectQueryFromRoot,
 } from "@snowtop/ent-graphql-tests";
-import { Account } from "src/ent";
-import { createAccount, randomPhoneNumber } from "src/ent/testutils/util";
-import schema from "src/graphql/generated/schema";
+import { Account } from "#src/ent/index";
+import { createAccount, randomPhoneNumber } from "#src/ent/testutils/util";
+import schema from "#src/graphql/generated/schema";
 
 test("create", async () => {
   await expectMutation(

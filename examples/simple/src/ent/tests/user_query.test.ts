@@ -5,7 +5,7 @@ import CreateUserAction, {
 } from "../user/actions/create_user_action";
 import CreateEventAction from "../event/actions/create_event_action";
 import { randomEmail, randomPhoneNumber } from "../../util/random";
-import { LoggedOutExampleViewer, ExampleViewer } from "src/viewer/viewer";
+import { LoggedOutExampleViewer, ExampleViewer } from "#src/viewer/viewer";
 
 const loggedOutViewer = new LoggedOutExampleViewer();
 

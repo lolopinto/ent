@@ -2,12 +2,12 @@ import {
   expectMutation,
   expectQueryFromRoot,
 } from "@snowtop/ent-graphql-tests";
-import { Event } from "src/ent";
+import { Event } from "#src/ent/index";
 import { ID, loadConfig } from "@snowtop/ent";
-import schema from "src/graphql/generated/schema";
+import schema from "#src/graphql/generated/schema";
 import { encodeGQLID, mustDecodeIDFromGQLID } from "@snowtop/ent/graphql";
-import { createUser } from "src/testutils";
-import DeleteEventAction from "src/ent/event/actions/delete_event_action";
+import { createUser } from "#src/testutils/index";
+import DeleteEventAction from "#src/ent/event/actions/delete_event_action";
 
 afterEach(() => {
   loadConfig(Buffer.from(`log: error`));

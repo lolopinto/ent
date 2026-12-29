@@ -13,8 +13,8 @@ import * as Tracing from "@sentry/tracing";
 import { DB } from "@snowtop/ent";
 // this line fixes the issue by loading ent first but we need to do that consistently everywhere
 import schema from "./generated/schema";
-import { OurContext } from "src/context/context";
-import { createJWT } from "src/context/jwt";
+import { OurContext } from "#src/context/context";
+import { createJWT } from "#src/context/jwt";
 
 export function createApp(env: NodeJS.ProcessEnv = process.env) {
   const app = express();

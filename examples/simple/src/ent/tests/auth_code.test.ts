@@ -1,9 +1,9 @@
-import { randomEmail, randomPhoneNumber } from "src/util/random";
+import { randomEmail, randomPhoneNumber } from "#src/util/random";
 import { User, UserStatistics } from "..";
 import CreateUserAction, {
   UserCreateInput,
 } from "../user/actions/create_user_action";
-import { LoggedOutExampleViewer } from "src/viewer/viewer";
+import { LoggedOutExampleViewer } from "#src/viewer/viewer";
 import CreateAuthCodeAction from "../auth_code/actions/create_auth_code_action";
 import { FakeComms, Mode } from "@snowtop/ent/testutils/fake_comms";
 

@@ -9,11 +9,11 @@ import type {
   Trigger,
   Validator,
 } from "@snowtop/ent/action";
-import type { WorkspaceInput } from "src/ent/generated/workspace/actions/workspace_builder";
+import type { WorkspaceInput } from "./workspace_builder.js";
 import { AllowIfViewerHasIdentityPrivacyPolicy } from "@snowtop/ent";
 import { WriteOperation } from "@snowtop/ent/action";
-import { Workspace } from "src/ent/";
-import { WorkspaceBuilder } from "src/ent/generated/workspace/actions/workspace_builder";
+import { Workspace } from "../../../index.js";
+import { WorkspaceBuilder } from "./workspace_builder.js";
 
 export type DeleteWorkspaceActionTriggers = (
   | Trigger<

@@ -3,7 +3,7 @@
 import type { GraphQLFieldConfigMap } from "graphql";
 import type { Context, Viewer } from "@snowtop/ent";
 import { GraphQLNonNull, GraphQLObjectType, GraphQLString } from "graphql";
-import { Country, CountryCapital } from "src/ent/generated/types";
+import { Country, CountryCapital } from "../../../ent/generated/types.js";
 
 const CountryCapitalType = new GraphQLObjectType({
   name: "CountryCapital",
