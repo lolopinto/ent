@@ -27,6 +27,7 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 - Reading SQLite timestamps in the UTC format written by Ent now allocates less memory (#2105).
 - A shared context now reuses pending row and list queries, remembers missing rows until invalidation or eviction, and batches custom edge counts. The optional `source` field on `onQueryCacheHit` distinguishes pending queries from completed results (#2091).
 - Direct and batched queries now use less memory when preparing to cache the entities they return (#2098).
+- Requests that create many DataLoaders now retain less memory for cache hit metrics (#2107).
 - Reading entities with field privacy checks uses less memory when all fields are visible (#2102).
 - Write-only requests use less memory because `ContextCache` allocates storage on demand. Its `loaders`, `loaderWithLoadMany`, and `discardedLoaders` properties remain writable but no longer appear in `Object.keys(cache)` (#2093).
 - Actions that only change scalar fields use less memory, especially when saving many entities in a transaction (#2094).

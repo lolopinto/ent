@@ -89,39 +89,39 @@ type BatchLoadFn<K, V> = (
   keys: readonly K[],
 ) => PromiseLike<ArrayLike<V | Error>>;
 
-function instrumentCacheMap<K, V>(
-  cacheMap: CacheMapLike<K, V> | null | undefined,
-  tableName?: string,
-  cacheKeyFn?: (key: K) => unknown,
-): CacheMapLike<K, V> | null | undefined {
-  if (!cacheMap || !tableName) {
-    return cacheMap;
+class InstrumentedCacheMap<K, V> implements CacheMapLike<K, V> {
+  constructor(
+    private cacheMap: CacheMapLike<K, V>,
+    private tableName: string,
+    private cacheKeyFn?: (key: K) => unknown,
+  ) {}
+
+  get(key: K) {
+    const value = this.cacheMap.get(key);
+    if (value !== undefined) {
+      const hook = getOnDataLoaderCacheHit();
+      if (hook) {
+        const { cacheKeyFn } = this;
+        hook({
+          tableName: this.tableName,
+          key: cacheDiagnosticKey(cacheKeyFn ? cacheKeyFn(key) : key),
+        });
+      }
+    }
+    return value;
   }
 
-  return {
-    get(key: K) {
-      const value = cacheMap.get(key);
-      if (value !== undefined) {
-        const hook = getOnDataLoaderCacheHit();
-        if (hook) {
-          hook({
-            tableName,
-            key: cacheDiagnosticKey(cacheKeyFn ? cacheKeyFn(key) : key),
-          });
-        }
-      }
-      return value;
-    },
-    set(key: K, value: V) {
-      return cacheMap.set(key, value);
-    },
-    delete(key: K) {
-      return cacheMap.delete(key);
-    },
-    clear() {
-      return cacheMap.clear();
-    },
-  };
+  set(key: K, value: V) {
+    return this.cacheMap.set(key, value);
+  }
+
+  delete(key: K) {
+    return this.cacheMap.delete(key);
+  }
+
+  clear() {
+    return this.cacheMap.clear();
+  }
 }
 
 export type LoaderIdentity =
@@ -180,13 +180,17 @@ export class InstrumentedDataLoader<K, V> extends DataLoader<K, V> {
       }
       return batchLoadFn(keys);
     };
-    const cacheMap = instrumentCacheMap(
-      options.cacheMap,
-      metrics.tableName,
-      metrics.cacheKeyFn,
-    );
     const loaderOptions =
-      cacheMap === options.cacheMap ? options : { ...options, cacheMap };
+      options.cacheMap && metrics.tableName
+        ? {
+            ...options,
+            cacheMap: new InstrumentedCacheMap(
+              options.cacheMap,
+              metrics.tableName,
+              metrics.cacheKeyFn,
+            ),
+          }
+        : options;
     super(wrappedBatchFn, loaderOptions);
   }
 }
