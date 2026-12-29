@@ -256,19 +256,14 @@ async function executor<T extends Ent>(builder: Builder<T>): Promise<Executor> {
 }
 
 export async function createGroup() {
-  let groupID = v4();
-  let groupFields = {
-    id: groupID,
-    name: "group",
-    created_at: new Date(),
-    updated_at: new Date(),
-  };
-  // need to create the group first
-  await createRowForTest({
-    tableName: "groups",
-    fields: groupFields,
-  });
-  return new Group(new LoggedOutViewer(), groupFields);
+  // Use the stored row, including nullable columns and decoded timestamps.
+  return new SimpleAction(
+    new LoggedOutViewer(),
+    GroupSchema,
+    new Map([["name", "group"]]),
+    WriteOperation.Insert,
+    null,
+  ).saveX();
 }
 
 export async function createUser(): Promise<User> {

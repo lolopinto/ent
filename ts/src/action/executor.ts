@@ -8,10 +8,10 @@ import {
 } from "../core/transaction_context";
 import { ID, Ent, Viewer, Context, Data } from "../core/base";
 import { logQuery } from "../core/ent";
-import { Changeset, Executor } from "../action/action";
+import { Changeset, Executor, Observer } from "../action/action";
 import { Builder, WriteOperation } from "../action";
 import { OrchestratorOptions } from "./orchestrator";
-import DB, { Client, Queryer, Sqlite, SyncClient } from "../core/db";
+import DB, { Client, Dialect, Queryer, Sqlite, SyncClient } from "../core/db";
 import { log } from "../core/logger";
 import { TopologicalGraph } from "./topological_sort";
 import {
@@ -80,15 +80,46 @@ export class ListBasedExecutor<T extends Ent> implements Executor {
     };
   }
 
+  private observers?: Observer<T, Builder<T>>[];
+
+  async prepareObservers(queryer: Queryer) {
+    const action = this.options?.action;
+    if (!action?.getObservers) {
+      return;
+    }
+    const node = this.operations.find(
+      (op) => op.refreshRow && op.returnedRow?.(),
+    );
+    if (!node?.refreshRow) {
+      return;
+    }
+    // Discover observers once. A broken observer factory must not abort a save.
+    try {
+      this.observers = action.getObservers();
+    } catch (error) {
+      this.observers = [];
+      log("error", error);
+    }
+    if (this.observers.length) {
+      // PostgreSQL RETURNING precedes AFTER triggers and sibling changesets.
+      // Capture this graph's result before a later save can change it again.
+      await node.refreshRow(queryer);
+    }
+  }
+
   async executeObservers() {
     const action = this.options?.action;
-    if (!this.options || !action || !action.getObservers) {
+    if (!this.options || !action) {
+      return;
+    }
+    const observers = this.observers ?? action.getObservers?.();
+    if (!observers?.length) {
       return;
     }
 
     const builder = this.options.builder;
     await Promise.all(
-      action.getObservers().map(async (observer) => {
+      observers.map(async (observer) => {
         try {
           await observer.observe(builder, action.getInput());
         } catch (err) {
@@ -328,16 +359,25 @@ export class ComplexExecutor<T extends Ent> implements Executor {
     return v !== undefined && v !== builder.operation;
   }
 
+  private shouldObserve(executor: Executor) {
+    return !executor.builder || !this.builderOpChanged(executor.builder);
+  }
+
+  async prepareObservers(queryer: Queryer) {
+    // All refreshes share one PostgreSQL connection.
+    for (const executor of this.executors) {
+      if (this.shouldObserve(executor)) {
+        await executor.prepareObservers?.(queryer);
+      }
+    }
+  }
+
   async executeObservers() {
     await Promise.all(
       this.executors.map((executor) => {
-        if (executor.builder && this.builderOpChanged(executor.builder)) {
-          return null;
+        if (this.shouldObserve(executor)) {
+          return executor.executeObservers?.();
         }
-        if (!executor.executeObservers) {
-          return null;
-        }
-        return executor.executeObservers();
       }),
     );
   }
@@ -425,6 +465,9 @@ async function executeScoped(
     state,
   );
   state.invalidate();
+  if (DB.getDialect() === Dialect.Postgres) {
+    await executor.prepareObservers?.(state.framework);
+  }
   await executor.postFetch?.(state.framework, context);
   if (executor.executeObservers) {
     state.afterCommit.push(() => executor.executeObservers!());
@@ -484,6 +527,7 @@ export async function executeOperations(
         context,
         trackOps ? operations : undefined,
       );
+      await executor.prepareObservers?.(client);
       logQuery("COMMIT", []);
       await client.query("COMMIT");
       transactionOpen = false;

@@ -74,9 +74,10 @@ export interface Executor
   // called too early
   //  getSortedOps(): DataOperation[];
 
-  // these 3 are to help chained/contained executors
+  // Hooks for chained/contained executors
   preFetch?(queryer: Queryer, context?: Context): Promise<void>;
   postFetch?(queryer: Queryer, context?: Context): Promise<void>;
+  prepareObservers?(queryer: Queryer): Promise<void>;
   executeObservers?(): Promise<void>;
 }
 

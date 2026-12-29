@@ -789,6 +789,32 @@ describe("transaction-scoped actions (disposable Postgres database)", () => {
     expect((await load(id)).data.balance).toBe(80);
   });
 
+  test("observed actions refresh once on the writing client and reuse the result", async () => {
+    const observe = jest.fn();
+    const getObservers = jest.fn(() => [{ observe }]);
+    const run = async () => {
+      const action = insert();
+      action.getObservers = getObservers;
+      const result = await action.saveX();
+      expect((await action.editedEntX()).id).toBe(result.id);
+    };
+    expect(await captureSQL(run)).toHaveLength(1);
+    expect(await captureSQL(() => withTransactionScope(run))).toHaveLength(1);
+    expect(getObservers).toHaveBeenCalledTimes(2);
+    expect(observe).toHaveBeenCalledTimes(2);
+  });
+
+  test("an observer factory failure cannot roll back a save", async () => {
+    const result = await withTransactionScope(() => {
+      const action = insert();
+      action.getObservers = () => {
+        throw new Error("failed to configure observers");
+      };
+      return action.saveX();
+    });
+    expect((await load(result.id)).data.balance).toBe(100);
+  });
+
   test.each([0, 10])("graph with %d children", async (n) => {
     const run = async () => {
       const parent = insert(1);
@@ -805,7 +831,9 @@ describe("transaction-scoped actions (disposable Postgres database)", () => {
     };
     const unscoped = await captureSQL(run);
     const scoped = await captureSQL(() => withTransactionScope(run));
-    expect(scoped.length).toBeLessThanOrEqual(unscoped.length + 1);
+    // The scoped result needs one read. Empty observer lists add no reads.
+    expect(unscoped).toHaveLength(0);
+    expect(scoped).toHaveLength(1);
     expect(
       (await DB.getInstance().getPool().query("SELECT id FROM scoped_accounts"))
         .rowCount,

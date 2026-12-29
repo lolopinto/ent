@@ -24,7 +24,6 @@ import {
   editRow,
   editRowSync,
   loadEdgeData,
-  loadRow,
   logQuery,
   parameterizedQueryOptions,
 } from "../core/ent";
@@ -69,6 +68,7 @@ export interface DataOperation<
   performWrite(queryer: Queryer, context?: Context): Promise<void>;
 
   placeholderID?: ID;
+  refreshRow?(queryer: Queryer): Promise<void>;
   returnedRow?(): Data | null; // optional to get the raw row
   createdEnt?(viewer: Viewer): TEnt | null; // optional to indicate the ent that was created
 
@@ -192,17 +192,21 @@ export class NoOperation<
 
 // Use the actual returned key (including conflict updates) and the write
 // projection. An edit may move a row outside its default read filter.
-export function loadWriteResult(
+export async function loadWriteResult(
+  queryer: Queryer,
   tableName: string,
   key: string,
   options: Pick<LoadEntOptions<Ent>, "fields" | "loaderFactory">,
   row: Data,
 ) {
-  return loadRow({
+  const { query, values, logValues } = buildQueryData({
     tableName,
     fields: options.fields.length ? options.fields : ["*"],
     clause: keyEq(options.loaderFactory.options, key, row[key]),
   });
+  logQuery(query, logValues);
+  const result = await queryer.query(query, values);
+  return result.rows[0] ?? null;
 }
 
 export class EditNodeOperation<
@@ -327,12 +331,23 @@ export class EditNodeOperation<
     }
   }
 
-  async postFetch() {
-    if (this.row && DB.getDialect() === Dialect.SQLite && getTransactionState()) {
-      // SQLite RETURNING precedes AFTER triggers. Capture the persisted row
-      // for observers now, including children that never call saveX().
+  async refreshRow(queryer: Queryer) {
+    if (this.row) {
       const { tableName, key, loadEntOptions } = this.options;
-      this.row = await loadWriteResult(tableName, key, loadEntOptions, this.row);
+      this.row = await loadWriteResult(
+        queryer,
+        tableName,
+        key,
+        loadEntOptions,
+        this.row,
+      );
+    }
+  }
+
+  async postFetch(queryer: Queryer) {
+    if (DB.getDialect() === Dialect.SQLite && getTransactionState()) {
+      // Scoped SQLite writes use RETURNING instead of the synchronous reload.
+      await this.refreshRow(queryer);
     }
   }
 
@@ -1057,6 +1072,10 @@ export class ConditionalOperation<
     context?: Context<Viewer<Ent<any> | null, ID | null>> | undefined,
   ): Promise<void> {
     return this.op.performWrite(queryer, context);
+  }
+
+  async refreshRow(queryer: Queryer) {
+    await this.op.refreshRow?.(queryer);
   }
 
   returnedRow(): Data | null {

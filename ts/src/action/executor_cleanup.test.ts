@@ -34,6 +34,7 @@ function run(failAt?: string, cleanupFails = false, context?: TestContext) {
   const promise = executeOperations(
     {
       preFetch: () => step("pre"),
+      prepareObservers: () => step("refresh"),
       postFetch: () => step("post"),
       executeObservers: () => step("observe"),
       *[Symbol.iterator]() {
@@ -52,6 +53,7 @@ test("awaits release before observers", async () => {
     "pre",
     "BEGIN",
     "write",
+    "refresh",
     "COMMIT",
     "post",
     "release",
@@ -63,8 +65,9 @@ test.each([
   ["pre", ["pre"]],
   ["BEGIN", ["pre", "BEGIN"]],
   ["write", ["pre", "BEGIN", "write", "ROLLBACK"]],
-  ["COMMIT", ["pre", "BEGIN", "write", "COMMIT", "ROLLBACK"]],
-  ["post", ["pre", "BEGIN", "write", "COMMIT", "post"]],
+  ["refresh", ["pre", "BEGIN", "write", "refresh", "ROLLBACK"]],
+  ["COMMIT", ["pre", "BEGIN", "write", "refresh", "COMMIT", "ROLLBACK"]],
+  ["post", ["pre", "BEGIN", "write", "refresh", "COMMIT", "post"]],
 ] as const)("only rolls back an open transaction after %s fails", async (phase, steps) => {
   const { events, promise, primary } = run(phase);
   await expect(promise).rejects.toBe(primary);

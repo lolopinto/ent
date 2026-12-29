@@ -1671,7 +1671,7 @@ export class Orchestrator<
     if (this.mainOp && this.mainOp.returnedRow) {
       const row = this.mainOp.returnedRow();
       const state = getTransactionState();
-      // SQLite postFetch already refreshed the operation for this graph.
+      // Reuse a result already refreshed for this graph.
       // Reload skipped edits and results retired by a later save or raw SQL.
       if (
         row &&
@@ -1679,7 +1679,13 @@ export class Orchestrator<
         !state.version.fresh.has(row)
       ) {
         const { tableName, key, loaderOptions } = this.options;
-        return loadWriteResult(tableName, key, loaderOptions, row);
+        return loadWriteResult(
+          state.framework,
+          tableName,
+          key,
+          loaderOptions,
+          row,
+        );
       }
       return row;
     }

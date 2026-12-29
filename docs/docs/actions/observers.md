@@ -4,11 +4,15 @@ sidebar_position: 10
 
 # Observers
 
-Observers allow for coordinating changes that shouldn't be made within the same transaction as the write.
+Use an observer to send a confirmation email, publish an event or call another service after a write commits. Ent calls `observe()` after releasing the connection. A rollback discards the callbacks. An observer error cannot undo a commit.
 
-This is where things that hit external services should be placed. For example, sending an SMS, sending a confirmation email etc.
+Keep `getObservers()` free of side effects. Ent can call it before commit to decide which results to refresh. A [transaction retry](/docs/actions/transactions#retrying-a-transaction) can repeat that step. Perform external work in `observe()`.
 
-As of right now, errors in Observers don't fail the transaction and it's up to the developer to handle them as they see fit. In the future, we may add the concept of *Critical Observers* which are expected to be rare instances when a failure within an Observer can roll back the transaction.
+## Reading the saved result
+
+On PostgreSQL, `builder.editedEnt()` and `builder.editedEntX()` in an observer read the row as it stood after the action and its trigger changesets finished. Ent refreshes the row on the writing connection, including changes made by ordinary database `AFTER` triggers. The usual result privacy checks still apply.
+
+For example, suppose an action inserts a balance of 100 and a trigger changeset reduces it to 80. A later save in the same transaction reduces it to 50. After commit, the first observer sees 80 through its builder. Load the entity by ID for the latest balance.
 
 ## Observer Interface
 

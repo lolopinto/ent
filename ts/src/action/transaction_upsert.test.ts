@@ -1,7 +1,7 @@
 import { randomUUID } from "crypto";
 import { Allow, Deny, ID } from "../core/base";
 import { Eq } from "../core/clause";
-import { Dialect } from "../core/db";
+import DB, { Dialect } from "../core/db";
 import { loadEnt, loadEntX } from "../core/ent";
 import { ObjectLoaderFactory } from "../core/loaders";
 import { withTransactionScope } from "../core/transaction";
@@ -60,7 +60,7 @@ class Guarded extends SimpleAction<UpsertAccount> {
     return true;
   }
 }
-const create = () =>
+const insert = () =>
   new SimpleAction(
     viewer,
     schema,
@@ -71,7 +71,8 @@ const create = () =>
     ]),
     WriteOperation.Insert,
     null,
-  ).saveX();
+  );
+const create = () => insert().saveX();
 const edit = (ent: UpsertAccount, balance: number) =>
   new Guarded(
     viewer,
@@ -189,12 +190,17 @@ test.each([
 });
 
 test.each([
-  false,
-  true,
-])("new row result includes later graph writes, upsert %s", async (upsert) => {
+  ["ordinary", false, true],
+  ["scoped", false, true],
+  ["scoped", true, true],
+  ["scoped", false, false],
+  ["scoped", true, false],
+] as const)("%s insert includes later graph writes, upsert %s, observer %s", async (mode, upsert, observe) => {
   const id = randomUUID();
-  await withTransactionScope(async () => {
-    const action = new Guarded(
+  const observed: number[] = [];
+  const write = async () => {
+    const Action = mode === "scoped" ? Guarded : SimpleAction;
+    const action = new Action(
       viewer,
       schema,
       new Map<string, unknown>([
@@ -222,12 +228,30 @@ test.each([
           ]),
       },
     ];
+    if (observe) {
+      action.getObservers = () => [
+        {
+          async observe(builder) {
+            observed.push((await builder.editedEntX()).data.balance);
+          },
+        },
+      ];
+    }
     const result = await action.saveX();
     expect(result.id).toBe(id);
     expect(result.data.balance).toBe(80);
-    await edit(result, result.data.balance - 30).saveX();
-  });
-  expect((await load(id)).data.balance).toBe(50);
+    if (mode === "scoped") {
+      expect(observed).toEqual([]);
+      await edit(result, result.data.balance - 30).saveX();
+    }
+  };
+  if (mode === "scoped") {
+    await withTransactionScope(write);
+  } else {
+    await write();
+  }
+  expect((await load(id)).data.balance).toBe(mode === "scoped" ? 50 : 80);
+  expect(observed).toEqual(observe ? [80] : []);
 });
 
 test.each([
@@ -310,3 +334,50 @@ test.each([true, false])(
     expect((await load(owner.id)).data.admin).toBe(allowed);
   },
 );
+
+test.each([
+  "ordinary",
+  "scoped",
+])("%s child observers see the PostgreSQL AFTER trigger result", async (mode) => {
+  const pool = DB.getInstance().getPool();
+  await pool.query(`CREATE OR REPLACE FUNCTION adjust_balance() RETURNS trigger AS $$
+      BEGIN
+        UPDATE upsert_accounts SET balance = NEW.balance + 10 WHERE id = NEW.id;
+        RETURN NULL;
+      END;
+    $$ LANGUAGE plpgsql`);
+  await pool.query(`CREATE TRIGGER adjust AFTER UPDATE ON upsert_accounts
+      FOR EACH ROW WHEN (NEW.balance = 60) EXECUTE FUNCTION adjust_balance()`);
+  try {
+    const owner = await create();
+    const observed: number[] = [];
+    const write = async () => {
+      const child = new SimpleAction(
+        viewer,
+        schema,
+        new Map([["balance", 60]]),
+        WriteOperation.Edit,
+        await load(owner.id),
+      );
+      child.getObservers = () => [
+        {
+          async observe(builder) {
+            observed.push((await builder.editedEntX()).data.balance);
+          },
+        },
+      ];
+      const parent = insert();
+      parent.getTriggers = () => [{ changeset: () => child.changeset() }];
+      await parent.saveX();
+    };
+    if (mode === "scoped") {
+      await withTransactionScope(write);
+    } else {
+      await write();
+    }
+    expect((await load(owner.id)).data.balance).toBe(70);
+    expect(observed).toEqual([70]);
+  } finally {
+    await pool.query("DROP TRIGGER adjust ON upsert_accounts");
+  }
+});
