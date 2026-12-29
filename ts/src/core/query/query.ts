@@ -100,8 +100,6 @@ export abstract class BaseEdgeQuery<
   private pagination?: Map<ID, PaginationInfo>;
   private memoizedloadEdges: () => Promise<Map<ID, TEdge[]>>;
   protected genIDInfosToFetch: () => Promise<IDInfo[]>;
-  private idMap?: Map<ID, TSource>;
-  private idsToFetch: ID[] = [];
 
   // if the column we're sorting by is not unique e.g. created_at, we add a secondary sort column which is used in the cursor
   // to break ties and ensure that we can paginate correctly
@@ -295,27 +293,21 @@ export abstract class BaseEdgeQuery<
     options: EdgeQueryableDataOptions,
   ): Promise<void>;
 
-  private addID(id: ID | TSource) {
-    if (typeof id === "object") {
-      this.idMap ??= new Map();
-      this.idMap.set(id.id, id);
-      this.idsToFetch.push(id.id);
-    } else {
-      this.idsToFetch.push(id);
-    }
-  }
-
   abstract getTableName(): string | Promise<string>;
 
   protected async genIDInfosToFetchImpl() {
-    await this.loadRawIDs(this.addID.bind(this));
-
-    return applyPrivacyPolicyForEdgeQ(
-      this.viewer,
-      this,
-      this.idsToFetch,
-      this.idMap,
-    );
+    const ids: ID[] = [];
+    let sources: Map<ID, TSource> | undefined;
+    await this.loadRawIDs((source) => {
+      if (typeof source === "object") {
+        sources ??= new Map();
+        sources.set(source.id, source);
+        ids.push(source.id);
+      } else {
+        ids.push(source);
+      }
+    });
+    return applyPrivacyPolicyForEdgeQ(this.viewer, this, ids, sources);
   }
 
   private _defaultEdgeQueryableOptions: EdgeQueryableDataOptions | undefined;

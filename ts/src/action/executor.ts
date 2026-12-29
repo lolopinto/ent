@@ -384,7 +384,13 @@ async function writeOperations(
       targets.add(key);
     }
     await operation.performWrite(client, context);
-    state?.written.add(operation.builder);
+    if (state && !operation.skipped && !state.written.has(operation.builder)) {
+      state.written.add(operation.builder);
+      const action = operation.builder.orchestrator.__getOptions().action;
+      if (action?.validateBeforeCommit) {
+        state.validators.add(action);
+      }
+    }
   }
 }
 

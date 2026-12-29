@@ -21,7 +21,7 @@ export function getContextCache(context?: Context): Context["cache"] {
     local = new ContextCache();
     state.caches.set(cache, local);
   }
-  return local;
+  return state.validating ? undefined : local;
 }
 
 const DEFAULT_MAX_DISCARDED_LOADERS = 1000;

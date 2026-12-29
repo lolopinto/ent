@@ -1,4 +1,8 @@
-import { assertReader, readVersion } from "../transaction_context";
+import {
+  assertReader,
+  readVersion,
+  getTransactionState,
+} from "../transaction_context";
 import { getContextCache } from "../context";
 import { cacheDiagnosticKey, stableStringify } from "../cache_utils";
 import DataLoader from "dataloader";
@@ -210,7 +214,12 @@ export class InstrumentedDataLoader<K, V> extends DataLoader<K, V> {
     );
     const loaderOptions =
       cacheMap === options.cacheMap ? options : { ...options, cacheMap };
-    super(wrappedBatchFn, loaderOptions);
+    super(
+      wrappedBatchFn,
+      getTransactionState()?.validating
+        ? { ...loaderOptions, cache: false }
+        : loaderOptions,
+    );
   }
 }
 

@@ -2,13 +2,18 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type { Context, Data, Ent, ID } from "./base";
 import type { assocEdgeLoader } from "./ent";
 import type { Client, Queryer } from "./db";
-import type { TransactionScope } from "./transaction";
+import type {
+  ScopeValidator,
+  ScopeValidationContext,
+  TransactionScope,
+} from "./transaction";
 
 type Cache = NonNullable<Context["cache"]>;
 interface Frame {
   state: TransactionAttempt;
   root?: ID;
   probe?: boolean;
+  validating?: boolean;
 }
 const attempts = new AsyncLocalStorage<Frame>();
 
@@ -75,6 +80,8 @@ export class TransactionAttempt {
   private failure?: { error: unknown };
   private pending = new Set<Promise<unknown>>();
   executing = false;
+  validating = false;
+  readonly validators = new Set<ScopeValidator>();
   readonly written = new WeakSet<object>();
   readonly afterCommit: (() => Promise<void>)[] = [];
   private readonly locals = new Map<unknown, unknown>();
@@ -134,6 +141,27 @@ export class TransactionAttempt {
       (method: keyof Queryer, raw = false): Queryer["query"] =>
       (sql, values) => {
         checkOwner();
+        if (this.validating) {
+          if (raw || method === "exec") {
+            throw this.fail(
+              new Error(
+                "use the validation context or Ent reads during scope validation",
+              ),
+            );
+          }
+          // PostgreSQL parses the read as a subquery. Keep the statement
+          // boundary explicit on both drivers, including simple-query mode.
+          if (sql.includes(";")) {
+            throw this.fail(
+              new Error(
+                "pass a single read query without semicolons during scope validation",
+              ),
+            );
+          }
+          sql = `SELECT * FROM (
+${sql}
+) AS ent_validation`;
+        }
         const version = this.version;
         return this.track(
           client[method](sql, values).then((result) => {
@@ -164,14 +192,15 @@ export class TransactionAttempt {
       readOnly,
       local: <T>(key: unknown, create: () => T) => {
         checkOwner();
-        return getLocal(this.locals, key, create);
+        return this.validating ? create() : getLocal(this.locals, key, create);
       },
       readLocal: <T>(key: unknown, create: () => T) => {
         checkOwner();
-        return getLocal(this.reads, key, create);
+        return this.validating ? create() : getLocal(this.reads, key, create);
       },
       afterCommit: (key: unknown, callback: () => void | Promise<void>) => {
         checkOwner();
+        this.assertCallback();
         this.publications.set(key, callback);
       },
       query: bind("query", true),
@@ -180,8 +209,17 @@ export class TransactionAttempt {
     });
   }
 
+  private assertCallback() {
+    if (this.validating) {
+      throw this.fail(
+        new Error("cannot join or register callbacks during scope validation"),
+      );
+    }
+  }
+
   join<T>(fn: (scope: TransactionScope) => Promise<T>) {
     this.checkFailure();
+    this.assertCallback();
     // A read-only helper may report an expected lookup failure to its caller.
     // Track the work for draining. SQL errors are always fatal in their own
     // right, and a joined writer may already have made provisional changes.
@@ -208,6 +246,31 @@ export class TransactionAttempt {
         new Error("cannot prepare or save actions in a read snapshot"),
       );
     }
+    if (this.validating) {
+      throw this.fail(
+        new Error("cannot prepare or save actions during scope validation"),
+      );
+    }
+  }
+
+  async validate(client: Client) {
+    this.validating = true;
+    // Deferred constraint triggers can still change rows. Flush them before
+    // switching the transaction to read-only and invalidating earlier reads.
+    await client.query("SET CONSTRAINTS ALL IMMEDIATE");
+    await client.query("SET TRANSACTION READ ONLY");
+    this.invalidate();
+    const context: ScopeValidationContext = Object.freeze({
+      attempt: this.scope.attempt,
+      isolationLevel: this.scope.isolationLevel,
+      query: this.framework.query,
+    });
+    await attempts.run({ state: this, validating: true }, async () => {
+      for (const action of this.validators) {
+        await action.validateBeforeCommit!(context);
+        this.checkComplete();
+      }
+    });
   }
 
   assertActive() {
@@ -246,7 +309,9 @@ export class TransactionAttempt {
     this.checkFailure();
     if (this.pending.size) {
       throw new Error(
-        "await all queries and actions inside withTransactionScope",
+        this.validating
+          ? "await all reads during scope validation"
+          : "await all queries and actions inside withTransactionScope",
       );
     }
   }
@@ -258,12 +323,19 @@ export class TransactionAttempt {
     this.publications.clear();
     this.afterCommit.length = 0;
     this.caches.clear();
+    this.validators.clear();
     return Promise.allSettled(this.pending);
   }
 }
 
 export function getTransactionState(): TransactionAttempt | undefined {
-  const state = attempts.getStore()?.state;
+  const frame = attempts.getStore();
+  const state = frame?.state;
   state?.assertActive();
+  if (state?.validating && !frame?.validating) {
+    throw state.fail(
+      new Error("transaction callback is closed during scope validation"),
+    );
+  }
   return state;
 }

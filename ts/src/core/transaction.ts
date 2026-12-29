@@ -30,6 +30,16 @@ export function getTransactionScope(): TransactionScope | undefined {
   return getTransactionState()?.scope;
 }
 
+/** A final check may read the completed graph, never extend it. */
+export type ScopeValidationContext = Pick<
+  TransactionScope,
+  "attempt" | "isolationLevel" | "query"
+>;
+
+export interface ScopeValidator {
+  validateBeforeCommit?(context: ScopeValidationContext): void | Promise<void>;
+}
+
 /** Reserve one PostgreSQL connection before the callback's first read. */
 export async function withTransactionScope<T>(
   callback: (scope: TransactionScope) => Promise<T>,
@@ -103,6 +113,9 @@ async function runTransaction<T>(
       );
       value = await state.run(callback);
       state.checkComplete();
+      if (state.validators.size) {
+        await state.validate(client);
+      }
       if (!state.scope.readOnly) {
         for (const cache of state.caches.keys()) {
           observers.push(async () => cache.clearCache());

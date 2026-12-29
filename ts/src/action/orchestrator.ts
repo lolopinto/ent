@@ -965,7 +965,7 @@ export class Orchestrator<
   private async validateImpl(): Promise<Error[]> {
     const required = this.options.action?.requiresTransactionScope?.();
     const state = getTransactionState();
-    if (required && !state) {
+    if ((required || this.options.action?.validateBeforeCommit) && !state) {
       throw new Error("action requires withTransactionScope");
     }
     if (

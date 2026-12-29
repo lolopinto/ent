@@ -53,6 +53,7 @@ export interface DataOperation<
   TEnt extends Ent<TViewer>,
   TViewer extends Viewer = Viewer,
 > {
+  readonly skipped?: boolean;
   transactionWriteTarget?(): readonly [string, ID] | undefined;
   // builder associated with the operation
   builder: Builder<TEnt, TViewer>;
@@ -168,6 +169,7 @@ export class NoOperation<
   TViewer extends Viewer = Viewer,
 > implements DataOperation<TEnt, TViewer>
 {
+  readonly skipped = true;
   private row: Data | null = null;
   constructor(
     public builder: Builder<TEnt, TViewer>,
@@ -985,6 +987,9 @@ export class ConditionalOperation<
 > implements DataOperation<TEnt, TViewer>
 {
   placeholderID?: ID | undefined;
+  get skipped() {
+    return this.op.skipped;
+  }
   protected shortCircuited = false;
   public readonly builder: Builder<TEnt, TViewer>;
 

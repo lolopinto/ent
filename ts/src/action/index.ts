@@ -34,4 +34,8 @@ export {
   withReadSnapshot,
   getTransactionScope,
 } from "../core/transaction";
-export type { TransactionOptions, TransactionScope } from "../core/transaction";
+export type {
+  TransactionOptions,
+  TransactionScope,
+  ScopeValidationContext,
+} from "../core/transaction";

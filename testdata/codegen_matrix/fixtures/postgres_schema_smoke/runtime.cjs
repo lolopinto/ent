@@ -9,7 +9,12 @@ const {
   getSQLState,
   loadConfig,
 } = require("@snowtop/ent");
-const { Transaction, getTransactionScope, withReadSnapshot } = require("@snowtop/ent/action");
+const {
+  Transaction,
+  getTransactionScope,
+  withReadSnapshot,
+  withTransactionScope,
+} = require("@snowtop/ent/action");
 
 async function run() {
   assert.equal(
@@ -171,6 +176,22 @@ async function run() {
     [defaulted.id],
   );
   await assert.rejects(SearchDocument.loadX(viewer, defaulted.id), /full_name/);
+  // The generated helper fails while loading its target, before saveX.
+  // A joined command must still abort its owner if the caller handles it.
+  const Edit =
+    require("./src/ent/search_document/actions/edit_search_document_action").default;
+  await assert.rejects(
+    withTransactionScope(async () => {
+      await assert.rejects(
+        withTransactionScope(
+          () => Edit.saveXFromID(viewer, defaulted.id, { title: "invalid" }),
+          { join: true },
+        ),
+        /full_name/,
+      );
+    }),
+    /full_name/,
+  );
 
   const create = (title) => Create.create(viewer, { ...fields, ...keys(title), title });
   const first = await create("one").saveX();
@@ -206,14 +227,7 @@ async function run() {
     );
   assert.deepEqual(rows, []);
 
-  // Install the boundary on the generated resolver, before it builds the action.
-  const original = Create.prototype.requiresTransactionScope;
-  let checkedScope = false;
-  Create.prototype.requiresTransactionScope = () => {
-    checkedScope = true;
-    return "serializable";
-  };
-  useTransactionScopes(schema, { searchDocumentCreate: {} });
+  useTransactionScopes(schema, { searchDocumentEdit: {} });
   const handle = createGraphQLFetchHandler({
     schema,
     authenticate: () => viewer,
@@ -225,7 +239,7 @@ async function run() {
       body: JSON.stringify({
         query: `mutation Create($input: SearchDocumentCreateInput!) {
       searchDocumentCreate(input: $input) {
-        searchDocument { title publishedOn ranks prefs { theme } }
+        searchDocument { id title publishedOn ranks prefs { theme } }
       }
     }`,
         variables: {
@@ -239,18 +253,34 @@ async function run() {
       }),
     }),
   );
-  Create.prototype.requiresTransactionScope = original;
-  assert.equal(getTransactionScope(), undefined);
-  assert.equal(checkedScope, true);
   assert.equal(response.status, 200);
   const result = await response.json();
   assert.ifError(result.errors?.[0]);
-  assert.deepEqual(result.data.searchDocumentCreate.searchDocument, {
+  const { id, ...document } = result.data.searchDocumentCreate.searchDocument;
+  assert.deepEqual(document, {
     title: "three",
     publishedOn: fields.publishedOn,
     ranks: fields.ranks,
     prefs: fields.prefs,
   });
+  // The resolver must enter the scope before the generated ID load. The
+  // action's final check sees the edit and can still roll the write back.
+  const rejected = await execute({
+    schema,
+    source: `mutation Edit($input: SearchDocumentEditInput!) {
+      searchDocumentEdit(input: $input) { searchDocument { title } }
+    }`,
+    variableValues: { input: { id, title: "reserved" } },
+    contextValue: { getViewer: () => viewer },
+  });
+  assert.equal(rejected.errors?.[0].message, "reserved document title");
+  assert.equal(getTransactionScope(), undefined);
+  assert.equal(
+    (await db.getPool().query(
+      "SELECT count(*)::int AS count FROM matrix_pg_search_documents WHERE title = 'three'",
+    )).rows[0].count,
+    1,
+  );
   console.log(
     "Completed PostgreSQL consumer",
     db.db.runtime,

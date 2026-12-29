@@ -1,4 +1,8 @@
-import { assertReader, readVersion } from "./transaction_context";
+import {
+  assertReader,
+  readVersion,
+  getTransactionState,
+} from "./transaction_context";
 
 export function memoizeNoArgs<T>(fn: () => T): () => T {
   let called = false;
@@ -17,7 +21,7 @@ export function memoizeNoArgs<T>(fn: () => T): () => T {
 /** Queries own snapshots independently of the viewer's request cache. */
 export function memoizeQuery<T>(load: () => Promise<T>): () => Promise<T> {
   const version = readVersion();
-  const cached = memoizeNoArgs(load);
+  const cached = getTransactionState()?.validating ? load : memoizeNoArgs(load);
   return () => {
     assertReader(version);
     const result = cached();

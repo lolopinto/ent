@@ -37,7 +37,7 @@ We'll dive into each of these in the following sections.
 
 ## Transactions
 
-If you need to coordinate multiple actions at the call site, use a [Transaction](/docs/actions/transactions) to run them together. For action-internal work, use [Triggers](/docs/actions/triggers) since they run inside the action's own transaction.
+Use [Triggers](/docs/actions/triggers) to add writes to an action. A [Transaction](/docs/actions/transactions) groups several actions' writes. On PostgreSQL, open a [transaction scope](/docs/actions/transactions#postgresql-transaction-scopes) before loading inputs when the reads and writes must share a transaction.
 
 ## Default Privacy Policy
 

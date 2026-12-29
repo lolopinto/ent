@@ -1,3 +1,4 @@
+import type { ScopeValidator } from "../core/transaction";
 import {
   preparingAction,
   runActionExecution,
@@ -28,6 +29,7 @@ type TMaybleNullableEnt<T extends Ent> = T | MaybeNull<T>;
 interface BuilderOrchestrator {
   __getOptions(): {
     fieldInfo: FieldInfoMap;
+    action?: ScopeValidator;
   };
 }
 
@@ -148,7 +150,7 @@ export interface Action<
   TViewer extends Viewer = Viewer,
   TInput extends Data = Data,
   TExistingEnt extends TMaybleNullableEnt<TEnt> = MaybeNull<TEnt>,
-> {
+> extends ScopeValidator {
   readonly viewer: Viewer;
   /** Require the caller to enter withTransactionScope before loading or building. */
   requiresTransactionScope?(): boolean | "serializable";
