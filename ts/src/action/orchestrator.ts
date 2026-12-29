@@ -305,15 +305,14 @@ export class Orchestrator<
     return this.options;
   }
 
-  private addEdge(
-    edge: edgeInputData<TViewer>,
-    op: WriteOperation,
-    conditional?: boolean,
-  ) {
+  private addEdge(edge: edgeInputData<TViewer>, op: WriteOperation) {
     this.edgeSet ??= new Set();
     this.edgeSet.add(edge.edgeType);
 
-    const key = conditional && this.onConflict ? "conditionalEdges" : "edges";
+    const key =
+      edge.options?.conditional && this.onConflict
+        ? "conditionalEdges"
+        : "edges";
     this[key] ??= new Map();
     const queue = this[key];
     const operations: OperationMap<TViewer> =
@@ -334,6 +333,21 @@ export class Orchestrator<
       throw new Error(`cannot set onConflictConstraint without updateCols`);
     }
     this.onConflict = onConflict;
+    // Generated actions choose upsert at save time. Until then, a plain save
+    // must still treat repeated inputs for the same edge as replacements.
+    if (!onConflict || !this.edges) {
+      return;
+    }
+    for (const operations of this.edges.values()) {
+      for (const [op, targets] of operations) {
+        for (const [id, edge] of targets) {
+          if (edge.options?.conditional) {
+            targets.delete(id);
+            this.addEdge(edge, op);
+          }
+        }
+      }
+    }
   }
 
   addInboundEdge<T2 extends Ent>(
@@ -351,7 +365,6 @@ export class Orchestrator<
         direction: edgeDirection.inboundEdge,
       }),
       WriteOperation.Insert,
-      options?.conditional,
     );
   }
 
@@ -478,7 +491,6 @@ export class Orchestrator<
         direction: edgeDirection.outboundEdge,
       }),
       WriteOperation.Insert,
-      options?.conditional,
     );
   }
 
@@ -491,7 +503,6 @@ export class Orchestrator<
         options,
       }),
       WriteOperation.Delete,
-      options?.conditional,
     );
   }
 
@@ -504,7 +515,6 @@ export class Orchestrator<
         options,
       }),
       WriteOperation.Delete,
-      options?.conditional,
     );
   }
 
@@ -669,10 +679,8 @@ export class Orchestrator<
     const edgeDatas = await loadEdgeDatas(...types);
     const edges: [EdgeMap<TViewer> | undefined, boolean][] = [
       [this.edges, false],
-      [this.conditionalEdges, true],
+      [this.conditionalEdges, !!this.onConflict],
     ];
-    // conditional should only apply if onconflict...
-    // if no upsert and just create, nothing to do here
     for (const edgeInfo of edges) {
       const [edges, conditionalEdge] = edgeInfo;
       if (!edges) {

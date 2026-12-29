@@ -411,6 +411,71 @@ function commonTests() {
     });
   });
 
+  test("a plain save keeps the last input for the same edge", async () => {
+    const target = await createUserAction(randomEmail()).saveX();
+    const action = createUserAction(randomEmail());
+    const { orchestrator } = action.builder;
+    orchestrator.addOutboundEdge(target.id, "edge", "User", {
+      conditional: true,
+      data: "first",
+    });
+    orchestrator.addOutboundEdge(target.id, "edge", "User", { data: "last" });
+
+    const user = await action.saveX();
+    expect(await loadEdges({ id1: user.id, edgeType: "edge" })).toMatchObject([
+      { id2: target.id, data: "last" },
+    ]);
+  });
+
+  test.each([
+    "save",
+    "upsert",
+  ])("%s inserts conditional edges queued before choosing how to save", async (method) => {
+    const target = await createUserAction(randomEmail()).saveX();
+    const action = createUserAction(randomEmail());
+    const { orchestrator } = action.builder;
+    orchestrator.addOutboundEdge(target.id, "edge", "User", {
+      conditional: true,
+    });
+    if (method === "upsert") {
+      orchestrator.setOnConflictOptions({ onConflictCols: ["email_address"] });
+    }
+
+    const user = await action.saveX();
+    expect(await loadEdges({ id1: user.id, edgeType: "edge" })).toMatchObject([
+      { id2: target.id },
+    ]);
+  });
+
+  test.each([
+    "nothing",
+    "update",
+  ])("do %s skips a conditional edge queued before the upsert", async (mode) => {
+    const email = randomEmail();
+    const existing = await createUserAction(email).saveX();
+    const regular = await createUserAction(randomEmail()).saveX();
+    const conditional = await createUserAction(randomEmail()).saveX();
+    const action = createUserAction(email);
+    const { orchestrator } = action.builder;
+    orchestrator.addOutboundEdge(regular.id, "edge", "User");
+    orchestrator.addOutboundEdge(conditional.id, "edge", "User", {
+      conditional: true,
+    });
+    orchestrator.setOnConflictOptions({
+      onConflictCols: ["email_address"],
+      updateCols: mode === "update" ? ["updated_at"] : undefined,
+    });
+
+    const user = await action.saveX();
+    expect(user.id).toBe(existing.id);
+    expect(await loadEdges({ id1: user.id, edgeType: "edge" })).toMatchObject([
+      { id2: regular.id },
+    ]);
+    expect(
+      await loadEdges({ id1: conditional.id, edgeType: "inverseEdge" }),
+    ).toEqual([]);
+  });
+
   test("upsert inserts all conditional edges of the same type", async () => {
     const first = await createUserAction(randomEmail()).saveX();
     const second = await createUserAction(randomEmail()).saveX();

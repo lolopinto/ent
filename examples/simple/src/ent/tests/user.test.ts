@@ -1482,6 +1482,23 @@ test("upsert email address", async () => {
   expect(comms.length).toBe(1);
 });
 
+test("upsert skips a conditional friendship added before a conflict", async () => {
+  const existing = await create({});
+  const friend = await create({});
+  const action = CreateUserAction.create(loggedOutViewer, {
+    firstName: "Jane",
+    lastName: "Doe",
+    emailAddress: existing.emailAddress,
+    phoneNumber: randomPhoneNumber(),
+    password: random(),
+  });
+  action.builder.addFriendID(friend.id, { conditional: true });
+  const user = await action.upsert_BETAX({ column: "email_address" });
+  expect(user.id).toBe(existing.id);
+  expect(await user.queryFriends().queryID2(friend.id)).toBeUndefined();
+  expect(await friend.queryFriends().queryID2(user.id)).toBeUndefined();
+});
+
 test("upsert phone number", async () => {
   const phone = randomPhoneNumber();
   const [u1, u2] = await Promise.all([
