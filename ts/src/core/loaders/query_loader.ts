@@ -5,7 +5,6 @@ import {
   EdgeQueryableDataOptions,
   Loader,
   LoaderFactory,
-  PrimableLoader,
   SelectBaseDataOptions,
 } from "../base";
 import * as clause from "../clause";
@@ -15,7 +14,6 @@ import {
   loadRows,
   performRawQuery,
 } from "../ent";
-import { memoizeNoArgs } from "../memoize";
 import {
   getOrderByKey,
   getSelectFieldsKey,
@@ -28,7 +26,7 @@ import {
   getCustomLoader,
   getLoaderMaxBatchSize,
 } from "./loader";
-import { ObjectLoaderFactory } from "./object_loader";
+import type { ObjectLoader, ObjectLoaderFactory } from "./object_loader";
 
 function getOrderByLocal(
   options: QueryOptions,
@@ -174,34 +172,52 @@ function createLoader<K extends any>(
   );
 }
 
-class QueryDirectLoader<K extends any> implements Loader<K, Data[]> {
-  private memoizedInitPrime: () => void;
-  private primedLoaders:
-    | Map<string, PrimableLoader<any, Data | null>>
-    | undefined;
-  constructor(
-    private options: QueryOptions,
-    private queryOptions?: EdgeQueryableDataOptions,
-    public context?: Context,
-  ) {
-    this.memoizedInitPrime = memoizeNoArgs(this.initPrime.bind(this));
-  }
+abstract class QueryLoaderBase {
+  // Undefined until the first lookup. Null means no loaders need priming.
+  private primedLoaders?: Map<string, ObjectLoader> | null;
 
-  private initPrime() {
-    if (!this.context || !this.options?.toPrime) {
+  constructor(
+    protected options: QueryOptions,
+    protected queryOptions?: EdgeQueryableDataOptions,
+    public context?: Context,
+  ) {}
+
+  protected initPrime() {
+    if (this.primedLoaders !== undefined) {
       return;
     }
-    let primedLoaders = new Map();
-    this.options.toPrime.forEach((prime) => {
-      const l2 = prime.createLoader(this.context);
-      if ((l2 as PrimableLoader<any, Data | null>).prime === undefined) {
-        return;
+    let loaders: Map<string, ObjectLoader> | null = null;
+    if (this.context && this.options.toPrime) {
+      for (const factory of this.options.toPrime) {
+        const loader = factory.createLoader(this.context);
+        if (loader.prime !== undefined) {
+          loaders ??= new Map();
+          loaders.set(factory.options.key, loader);
+        }
       }
-      primedLoaders.set(prime.options.key, l2);
-    });
-    this.primedLoaders = primedLoaders;
+    }
+    // Only mark initialization complete once all the factories succeed.
+    this.primedLoaders = loaders;
   }
 
+  protected primeRows(rows: Data[]) {
+    if (!this.primedLoaders) {
+      return;
+    }
+    for (const row of rows) {
+      for (const [key, loader] of this.primedLoaders) {
+        if (row[key] !== undefined) {
+          loader.prime(row);
+        }
+      }
+    }
+  }
+}
+
+class QueryDirectLoader<K>
+  extends QueryLoaderBase
+  implements Loader<K, Data[]>
+{
   async load(id: K): Promise<Data[]> {
     const version = this.context?.cache?.queryCacheVersion;
     const rows = await simpleCase(
@@ -211,17 +227,8 @@ class QueryDirectLoader<K extends any> implements Loader<K, Data[]> {
       this.context,
     );
     if (this.context && version === this.context.cache?.queryCacheVersion) {
-      this.memoizedInitPrime();
-      if (this.primedLoaders) {
-        for (const row of rows) {
-          for (const [key, loader] of this.primedLoaders) {
-            const value = row[key];
-            if (value !== undefined) {
-              loader.prime(row);
-            }
-          }
-        }
-      }
+      this.initPrime();
+      this.primeRows(rows);
     }
     return rows;
   }
@@ -229,58 +236,28 @@ class QueryDirectLoader<K extends any> implements Loader<K, Data[]> {
   clearAll() {}
 }
 
-// note, you should never call this directly
-// there's scenarios where QueryDirectLoader is needed instead of this...
-class QueryLoader<K extends any> implements Loader<K, Data[]> {
-  private loader: DataLoader<K, Data[]> | undefined;
-  private primedLoaders:
-    | Map<string, PrimableLoader<any, Data | null>>
-    | undefined;
-  private memoizedInitPrime: () => void;
+class QueryLoader<K> extends QueryLoaderBase implements Loader<K, Data[]> {
+  private loader?: DataLoader<K, Data[]>;
+
   constructor(
-    private options: QueryOptions,
-    public context?: Context,
-    private queryOptions?: EdgeQueryableDataOptions,
+    options: QueryOptions,
+    context?: Context,
+    queryOptions?: EdgeQueryableDataOptions,
     cacheIdentity?: string,
   ) {
+    super(options, queryOptions, context);
     if (context) {
       this.loader = createLoader(options, queryOptions, context, cacheIdentity);
     }
-    this.memoizedInitPrime = memoizeNoArgs(this.initPrime.bind(this));
-  }
-
-  private initPrime() {
-    if (!this.context || !this.options?.toPrime) {
-      return;
-    }
-    let primedLoaders = new Map();
-    this.options.toPrime.forEach((prime) => {
-      const l2 = prime.createLoader(this.context);
-      if ((l2 as PrimableLoader<any, Data | null>).prime === undefined) {
-        return;
-      }
-      primedLoaders.set(prime.options.key, l2);
-    });
-    this.primedLoaders = primedLoaders;
   }
 
   async load(id: K): Promise<Data[]> {
     if (this.loader) {
       const version = this.context?.cache?.queryCacheVersion;
-      this.memoizedInitPrime();
+      this.initPrime();
       const rows = await this.loader.load(id);
-      if (
-        this.primedLoaders &&
-        version === this.context?.cache?.queryCacheVersion
-      ) {
-        for (const row of rows) {
-          for (const [key, loader] of this.primedLoaders) {
-            const value = row[key];
-            if (value !== undefined) {
-              loader.prime(row);
-            }
-          }
-        }
+      if (version === this.context?.cache?.queryCacheVersion) {
+        this.primeRows(rows);
       }
       return rows;
     }
@@ -289,7 +266,7 @@ class QueryLoader<K extends any> implements Loader<K, Data[]> {
   }
 
   clearAll() {
-    this.loader && this.loader.clearAll();
+    this.loader?.clearAll();
   }
 }
 
