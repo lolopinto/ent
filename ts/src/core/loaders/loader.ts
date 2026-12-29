@@ -255,8 +255,8 @@ export class BoundedCacheMap<K, V> {
 export function createBoundedCacheMap<K, V>(
   cacheMap: CacheMapLike<K, V>,
   cacheKeyFn?: CacheKeyFn<K>,
+  maxEntries = getLoaderCacheMaxEntries(),
 ): CacheMapLike<K, V> {
-  const maxEntries = getLoaderCacheMaxEntries();
   if (maxEntries <= 0) {
     return cacheMap;
   }
@@ -265,11 +265,13 @@ export function createBoundedCacheMap<K, V>(
 
 export function createLoaderCacheMap<K, V>(
   options: DataOptions,
+  maxEntries?: number,
+  logQueries = logEnabled("query"),
 ): CacheMapLike<K, V> {
-  const baseMap: CacheMapLike<K, V> = logEnabled("query")
+  const baseMap: CacheMapLike<K, V> = logQueries
     ? new CacheMap<K, V>(options)
     : new Map<K, V>();
-  return createBoundedCacheMap(baseMap);
+  return createBoundedCacheMap(baseMap, undefined, maxEntries);
 }
 
 export class CacheMap<K, V> implements CacheMapLike<K, V> {

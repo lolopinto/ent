@@ -64,6 +64,41 @@ describe("sqlite", () => {
 });
 
 function commonTests() {
+  test("executors allocate operation changes only for a different write", () => {
+    const viewer = new LoggedOutViewer();
+    const builder = new SimpleBuilder(
+      viewer,
+      UserSchema,
+      new Map(),
+      WriteOperation.Insert,
+      null,
+    );
+    const op = (operation: WriteOperation) => ({
+      builder,
+      performWrite: async () => {},
+      performWriteSync: () => {},
+      updatedOperation: () => ({ builder, operation }),
+    });
+    const ops = [
+      op(WriteOperation.Insert),
+      op(WriteOperation.Edit),
+      op(WriteOperation.Insert),
+    ];
+    for (const executor of [
+      new ListBasedExecutor(viewer, "list", ops),
+      new ComplexExecutor(viewer, "complex", ops, new Map(), []),
+    ]) {
+      executor.next();
+      executor.next();
+      expect(executor.builderOpChanged(builder)).toBe(false);
+      expect(executor["changedOps"]).toBeUndefined();
+      executor.next();
+      expect(executor.builderOpChanged(builder)).toBe(true);
+      expect(executor.next().done).toBe(true);
+      expect(executor.builderOpChanged(builder)).toBe(true);
+    }
+  });
+
   test("empty", async () => {
     const action = new SimpleAction(
       new LoggedOutViewer(),

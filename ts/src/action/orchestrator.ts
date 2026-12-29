@@ -248,10 +248,9 @@ class EntCannotDeleteEntError extends Error implements PrivacyError {
 
 interface fieldsInfo {
   editedData: Data;
-  editedFields: Map<string, any>;
   schemaFields: Map<string, Field>;
-  userDefinedKeys: Set<string>;
-  editPrivacyFields: Map<string, PrivacyPolicy>;
+  userDefinedKeys?: Set<string>;
+  editPrivacyFields?: Map<string, PrivacyPolicy>;
 }
 
 export class Orchestrator<
@@ -260,10 +259,10 @@ export class Orchestrator<
   TViewer extends Viewer,
   TExistingEnt extends TMaybleNullableEnt<TEnt> = MaybeNull<TEnt>,
 > {
-  private edgeSet: Set<string> = new Set<string>();
-  private edges: EdgeMap<TViewer> = new Map();
-  private fieldEdgeSources = new WeakMap<edgeInputData<TViewer>, Set<string>>();
-  private fieldEdgeInputs = new Map<
+  private edgeSet?: Set<string>;
+  private edges?: EdgeMap<TViewer>;
+  private fieldEdges?: WeakSet<edgeInputData<TViewer>>;
+  private fieldEdgeInputs?: Map<
     string,
     {
       edgeType: string;
@@ -271,8 +270,8 @@ export class Orchestrator<
       ids: readonly (ID | Builder<Ent, any>)[] | undefined;
       existingIDs: readonly ID[];
     }
-  >();
-  private conditionalEdges: EdgeMap<TViewer> = new Map();
+  >;
+  private conditionalEdges?: EdgeMap<TViewer>;
   private validatedFields: Data | null = null;
   private jsonColumns?: Map<string, JSONStorage>;
   private logValues: Data | null;
@@ -311,10 +310,12 @@ export class Orchestrator<
     op: WriteOperation,
     conditional?: boolean,
   ) {
+    this.edgeSet ??= new Set();
     this.edgeSet.add(edge.edgeType);
 
-    const queue =
-      conditional && this.onConflict ? this.conditionalEdges : this.edges;
+    const key = conditional && this.onConflict ? "conditionalEdges" : "edges";
+    this[key] ??= new Map();
+    const queue = this[key];
     const operations: OperationMap<TViewer> =
       queue.get(edge.edgeType) ?? new Map();
     const targets: IDMap<TViewer> = operations.get(op) ?? new Map();
@@ -369,6 +370,7 @@ export class Orchestrator<
     // Use placeholder IDs as queue keys so unsaved builders remain dependencies.
     const endpointID = (id: ID | Builder<Ent, any>): ID =>
       isBuilder(id) ? (id.existingEnt?.id ?? id.placeholderID) : id;
+    this.fieldEdgeInputs ??= new Map();
     this.fieldEdgeInputs.set(fieldName, {
       edgeType,
       nodeType,
@@ -378,23 +380,19 @@ export class Orchestrator<
         this.fieldEdgeInputs.get(fieldName)?.existingIDs ??
         [],
     });
-    type Contribution = { id: ID | Builder<Ent, any>; sources: Set<string> };
-    const inserts = new Map<ID, Contribution>();
-    const removals = new Map<ID, Contribution>();
+    // Recompute the union of all fields for this edge type. Only membership
+    // in the generated queue matters when distinguishing manual operations.
+    type Endpoint = ID | Builder<Ent, any>;
+    const inserts = new Map<ID, Endpoint>();
+    const removals = new Map<ID, Endpoint>();
     const retained = new Set<ID>();
-    const contribute = (
-      map: Map<ID, Contribution>,
-      id: ID | Builder<Ent, any>,
-      source: string,
-    ) => {
+    const contribute = (map: Map<ID, Endpoint>, id: Endpoint) => {
       const key = isBuilder(id) ? id.placeholderID : id;
-      let entry = map.get(key);
-      if (!entry) {
-        map.set(key, (entry = { id, sources: new Set() }));
+      if (!map.has(key)) {
+        map.set(key, id);
       }
-      entry.sources.add(source);
     };
-    for (const [source, field] of this.fieldEdgeInputs) {
+    for (const field of this.fieldEdgeInputs.values()) {
       if (field.edgeType !== edgeType) {
         continue;
       }
@@ -407,32 +405,34 @@ export class Orchestrator<
       }
       if (current !== undefined) {
         for (const id of current) {
-          contribute(inserts, id, source);
+          contribute(inserts, id);
         }
         for (const id of existing) {
-          contribute(removals, id, source);
+          contribute(removals, id);
         }
       }
     }
     const manualEndpoints = (op: WriteOperation) => {
-      const endpoints = new Set<ID>();
-      for (const edge of this.edges.get(edgeType)?.get(op)?.values() ?? []) {
-        if (!this.fieldEdgeSources.has(edge)) {
+      const queued = this.edges?.get(edgeType)?.get(op);
+      let endpoints: Set<ID> | undefined;
+      queued?.forEach((edge) => {
+        if (!this.fieldEdges?.has(edge)) {
+          endpoints ??= new Set();
           endpoints.add(endpointID(edge.id));
         }
-      }
+      });
       return endpoints;
     };
     const manualInserts = manualEndpoints(WriteOperation.Insert);
     const manualRemovals = manualEndpoints(WriteOperation.Delete);
     for (const id of removals.keys()) {
-      if (retained.has(id) || manualInserts.has(id)) {
+      if (retained.has(id) || manualInserts?.has(id)) {
         removals.delete(id);
       }
     }
     for (const [key, contribution] of inserts) {
-      const id = endpointID(contribution.id);
-      if (manualInserts.has(id) || manualRemovals.has(id)) {
+      const id = endpointID(contribution);
+      if (manualInserts?.has(id) || manualRemovals?.has(id)) {
         inserts.delete(key);
       }
     }
@@ -440,29 +440,24 @@ export class Orchestrator<
       [WriteOperation.Insert, inserts],
       [WriteOperation.Delete, removals],
     ] as const) {
-      const queued = this.edges.get(edgeType)?.get(op);
-      for (const [id, edge] of queued ?? []) {
-        if (!this.fieldEdgeSources.has(edge)) {
-          continue;
+      const queued = this.edges?.get(edgeType)?.get(op);
+      queued?.forEach((edge, id) => {
+        if (this.fieldEdges?.has(edge) && !desired.has(id)) {
+          queued.delete(id);
         }
-        const contribution = desired.get(id);
-        if (contribution) {
-          this.fieldEdgeSources.set(edge, contribution.sources);
-        } else {
-          queued!.delete(id);
-        }
-      }
+      });
       for (const [key, contribution] of desired) {
-        if (this.edges.get(edgeType)?.get(op)?.has(key)) {
+        if (this.edges?.get(edgeType)?.get(op)?.has(key)) {
           continue;
         }
         const edge = new edgeInputData<TViewer>({
-          id: contribution.id,
+          id: contribution,
           edgeType,
           nodeType,
           direction: edgeDirection.inboundEdge,
         });
-        this.fieldEdgeSources.set(edge, contribution.sources);
+        this.fieldEdges ??= new WeakSet();
+        this.fieldEdges.add(edge);
         this.addEdge(edge, op);
       }
     }
@@ -523,17 +518,15 @@ export class Orchestrator<
     // Triggers and validators see both queues in execution order.
     const inputs: EdgeInputData<TViewer>[] = [];
     for (const queue of [this.edges, this.conditionalEdges]) {
-      queue
-        .get(edgeType)
-        ?.get(op)
-        ?.forEach((edge) => inputs.push(edge));
+      const targets = queue?.get(edgeType)?.get(op);
+      targets?.forEach((edge) => inputs.push(edge));
     }
     return inputs;
   }
 
   clearInputEdges(edgeType: string, op: WriteOperation, id?: ID) {
     for (const queue of [this.edges, this.conditionalEdges]) {
-      const targets = queue.get(edgeType)?.get(op);
+      const targets = queue?.get(edgeType)?.get(op);
       if (id === undefined) {
         targets?.clear();
       } else {
@@ -668,12 +661,13 @@ export class Orchestrator<
   }
 
   private async buildEdgeOps(
+    types: Set<string>,
     ops: DataOperation<any, TViewer>[],
     conditionalBuilder: Builder<TEnt, TViewer>,
     conditionalOverride: boolean,
   ): Promise<void> {
-    const edgeDatas = await loadEdgeDatas(...Array.from(this.edgeSet.values()));
-    const edges: [EdgeMap<TViewer>, boolean][] = [
+    const edgeDatas = await loadEdgeDatas(...types);
+    const edges: [EdgeMap<TViewer> | undefined, boolean][] = [
       [this.edges, false],
       [this.conditionalEdges, true],
     ];
@@ -681,10 +675,13 @@ export class Orchestrator<
     // if no upsert and just create, nothing to do here
     for (const edgeInfo of edges) {
       const [edges, conditionalEdge] = edgeInfo;
+      if (!edges) {
+        continue;
+      }
       const conditional = conditionalOverride || conditionalEdge;
       for (const [edgeType, m] of edges) {
         for (const [op, m2] of m) {
-          for (const [_, edge] of m2) {
+          for (const edge of m2.values()) {
             let edgeOp = this.getEdgeOperation(edgeType, op, edge);
             if (conditional) {
               ops.push(new ConditionalOperation(edgeOp, conditionalBuilder));
@@ -885,7 +882,7 @@ export class Orchestrator<
     const schemaFields = getFields(this.options.schema);
 
     // also future optimization, no need to go through the list of fields multiple times
-    let editPrivacyFields = new Map<string, PrivacyPolicy>();
+    let editPrivacyFields: Map<string, PrivacyPolicy> | undefined;
     switch (this.actualOperation) {
       case WriteOperation.Edit:
         editPrivacyFields = getFieldsWithEditPrivacy(
@@ -904,21 +901,18 @@ export class Orchestrator<
 
     const editedFields = await this.options.editedFields();
 
-    let { data: editedData, userDefinedKeys } =
-      await this.getFieldsWithDefaultValues(
-        builder,
-        schemaFields,
-        editedFields,
-        action,
-      );
-
-    return {
-      editedData,
-      editedFields,
+    // Only field policies distinguish explicit input from defaults.
+    const userDefinedKeys = editPrivacyFields?.size
+      ? new Set<string>()
+      : undefined;
+    const editedData = await this.getFieldsWithDefaultValues(
+      builder,
       schemaFields,
+      editedFields,
       userDefinedKeys,
-      editPrivacyFields,
-    };
+      action,
+    );
+    return { editedData, schemaFields, userDefinedKeys, editPrivacyFields };
   }
 
   private async validate(): Promise<Error[]> {
@@ -964,8 +958,8 @@ export class Orchestrator<
     }
 
     // we have edit privacy fields, so we need to apply privacy policy on those
-    const promises: Promise<void>[] = [];
-    if (editPrivacyFields.size) {
+    if (editPrivacyFields && userDefinedKeys) {
+      const promises: Promise<void>[] = [];
       // get row based on edited data
       const row = await this.getRowForPrivacyPolicyImpl(
         schemaFields,
@@ -1112,12 +1106,13 @@ export class Orchestrator<
     builder: Builder<TEnt, TViewer>,
     schemaFields: Map<string, Field>,
     editedFields: Map<string, any>,
+    userDefinedKeys: Set<string> | undefined,
     action?: Action<TEnt, Builder<TEnt, TViewer>, TViewer, TInput> | undefined,
-  ): Promise<{ data: Data; userDefinedKeys: Set<string> }> {
+  ): Promise<Data> {
     let data: Data = {};
     let defaultData: Data = {};
     const defaultKeys = new Set<string>();
-    const transformedFields = new Set<string>();
+    let transformedFields: Set<string> | undefined;
 
     let input: Data = action?.getInput() || {};
 
@@ -1175,6 +1170,7 @@ export class Orchestrator<
           }
           data[this.getStorageKey(k)] = dbVal;
           if (!field.immutable) {
+            transformedFields ??= new Set();
             transformedFields.add(k);
             this.defaultFieldsByTSName[this.getInputKey(k)] = inputVal;
           }
@@ -1196,7 +1192,7 @@ export class Orchestrator<
       }
     }
     if (
-      this.fieldEdgeInputs.size > 0 &&
+      this.fieldEdgeInputs &&
       (initialOperation !== this.actualOperation ||
         initialEnt !== this.existingEnt)
     ) {
@@ -1207,7 +1203,6 @@ export class Orchestrator<
     // transforming before doing default fields so that we don't create a new id
     // and anything that depends on the type of operations knows what it is
 
-    const userDefinedKeys = new Set<string>();
     for (const [fieldName, field] of schemaFields) {
       let value = editedFields.get(fieldName);
       let defaultValue: any = undefined;
@@ -1216,10 +1211,10 @@ export class Orchestrator<
       let updateOnlyIfOther = field.onlyUpdateIfOtherFieldsBeingSet_BETA;
 
       if (value !== undefined) {
-        userDefinedKeys.add(dbKey);
+        userDefinedKeys?.add(dbKey);
       }
 
-      if (value === undefined && !transformedFields.has(fieldName)) {
+      if (value === undefined && !transformedFields?.has(fieldName)) {
         if (this.actualOperation === WriteOperation.Insert) {
           if (field.defaultToViewerOnCreate && field.defaultValueOnCreate) {
             throw new Error(
@@ -1290,7 +1285,7 @@ export class Orchestrator<
       }
     }
 
-    return { data, userDefinedKeys };
+    return data;
   }
 
   private hasData(data: Data) {
@@ -1466,26 +1461,27 @@ export class Orchestrator<
     // If a trigger clears an input, the SQL write can still use its computed
     // default. Update inverse edges for defaults included in `data`; apply edit
     // defaults only when the edit has data to save.
-    for (const [fieldName, field] of this.fieldEdgeInputs) {
-      if (
-        field.ids !== undefined ||
-        data[this.getStorageKey(fieldName)] === undefined
-      ) {
-        continue;
+    if (this.fieldEdgeInputs) {
+      for (const [fieldName, field] of this.fieldEdgeInputs) {
+        if (
+          field.ids !== undefined ||
+          data[this.getStorageKey(fieldName)] === undefined
+        ) {
+          continue;
+        }
+        const value = this.defaultFieldsByFieldName[fieldName];
+        if (value === undefined) {
+          continue;
+        }
+        this.__setFieldEdges(
+          fieldName,
+          value === null ? [] : Array.isArray(value) ? value : [value],
+          field.edgeType,
+          field.nodeType,
+          {},
+        );
       }
-      const value = this.defaultFieldsByFieldName[fieldName];
-      if (value === undefined) {
-        continue;
-      }
-      this.__setFieldEdges(
-        fieldName,
-        value === null ? [] : Array.isArray(value) ? value : [value],
-        field.edgeType,
-        field.nodeType,
-        {},
-      );
     }
-
     this.validatedFields = data;
     this.logValues = logValues;
     return errors;
@@ -1549,7 +1545,14 @@ export class Orchestrator<
         this.buildMainOp(conditionalOverride ? conditionalBuilder : undefined),
       ];
 
-      await this.buildEdgeOps(ops, conditionalBuilder, conditionalOverride);
+      if (this.edgeSet) {
+        await this.buildEdgeOps(
+          this.edgeSet,
+          ops,
+          conditionalBuilder,
+          conditionalOverride,
+        );
+      }
     }
 
     // TODO throw if we try and create a new changeset after previously creating one
