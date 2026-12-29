@@ -647,3 +647,10 @@ func TestIndexCall(t *testing.T) {
 	)
 	assert.Len(t, o.GetImports(), 0)
 }
+
+func TestTransactionScopeInGeneratedSchema(t *testing.T) {
+	a := ActionObjectCall(&input.Action{Operation: ent.EditAction, TransactionScope: "serializable"})
+	edge := getEdgeAction(&input.EdgeAction{Operation: ent.AddEdgeAction, TransactionScope: "serializable"})
+	assert.Contains(t, a.String(), `transactionScope: "serializable"`)
+	assert.Contains(t, edge.String(), `transactionScope: "serializable"`)
+}

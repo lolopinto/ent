@@ -1,9 +1,17 @@
+import { getContextCache } from "../core/context";
+import {
+  assertReader,
+  getTransactionState,
+  preparingAction,
+  readVersion,
+  type TransactionAttempt,
+} from "../core/transaction_context";
 import { ID, Ent, Viewer, Context, Data } from "../core/base";
 import { logQuery } from "../core/ent";
 import { Changeset, Executor } from "../action/action";
 import { Builder, WriteOperation } from "../action";
 import { OrchestratorOptions } from "./orchestrator";
-import DB, { Client, Queryer, SyncClient } from "../core/db";
+import DB, { Client, Queryer, Sqlite, SyncClient } from "../core/db";
 import { log } from "../core/logger";
 import { TopologicalGraph } from "./topological_sort";
 import {
@@ -14,6 +22,7 @@ import {
 
 // private to ent
 export class ListBasedExecutor<T extends Ent> implements Executor {
+  readonly read = readVersion();
   private idx: number = 0;
   public builder?: Builder<Ent> | undefined;
   constructor(
@@ -150,6 +159,7 @@ interface ComplexExecutorOptions {
 }
 
 export class ComplexExecutor<T extends Ent> implements Executor {
+  readonly read = readVersion();
   private idx: number = 0;
   private mapper?: Map<ID, Ent>;
   private lastOp: DataOperation<Ent> | undefined;
@@ -349,11 +359,91 @@ function isSyncClient(client: Client): client is SyncClient {
   return (client as SyncClient).execSync !== undefined;
 }
 
+async function writeOperations(
+  executor: Executor,
+  client: Queryer,
+  context?: Context,
+  operations?: DataOperation<Ent>[],
+  state?: TransactionAttempt,
+) {
+  const targets = state && new Set<string>();
+  for (const operation of executor) {
+    if (operation.shortCircuit?.(executor)) {
+      continue;
+    }
+    operations?.push(operation);
+    operation.resolve?.(executor);
+    const target = targets && operation.transactionWriteTarget?.();
+    if (targets && target) {
+      const key = JSON.stringify(target);
+      if (targets.has(key)) {
+        throw new Error(
+          "multiple writes to the same row in a single action graph",
+        );
+      }
+      targets.add(key);
+    }
+    await operation.performWrite(client, context);
+    if (state && !state.executedBuilders.has(operation.builder)) {
+      // A silently denied edit still returns the existing row. Its result
+      // needs a fresh read after invalidation, but it has no write to check.
+      state.executedBuilders.add(operation.builder);
+      if (operation.skipped) {
+        continue;
+      }
+      const action = operation.builder.orchestrator.__getOptions().action;
+      if (action?.validateBeforeCommit) {
+        state.validators.add(action);
+      }
+    }
+  }
+}
+
+async function executeScoped(
+  state: TransactionAttempt,
+  executor: Executor,
+  context?: Context,
+  trackOps?: true,
+) {
+  state.assertWritable();
+  if (
+    state.executing ||
+    preparingAction() ||
+    (state.root !== undefined && state.root !== executor.placeholderID)
+  ) {
+    throw new Error("execute the prepared root action before starting another");
+  }
+  state.executing = true;
+  getContextCache(context);
+  const operations: DataOperation<Ent>[] = [];
+  await executor.preFetch?.(state.framework, context);
+  await writeOperations(
+    executor,
+    state.framework,
+    context,
+    trackOps ? operations : undefined,
+    state,
+  );
+  state.invalidate();
+  await executor.postFetch?.(state.framework, context);
+  if (executor.executeObservers) {
+    state.afterCommit.push(() => executor.executeObservers!());
+  }
+  state.root = undefined;
+  state.executing = false;
+  return operations;
+}
+
 export async function executeOperations(
   executor: Executor,
   context?: Context,
   trackOps?: true,
 ) {
+  assertReader(executor.read);
+  const state = getTransactionState();
+  if (state) {
+    return state.track(executeScoped(state, executor, context, trackOps));
+  }
   const client = await DB.getInstance().getNewClient();
 
   const operations: DataOperation<Ent>[] = [];
@@ -365,7 +455,7 @@ export async function executeOperations(
     }
 
     if (isSyncClient(client)) {
-      client.runInTransaction(() => {
+      const write = () => {
         for (const operation of executor) {
           if (operation.shortCircuit && operation.shortCircuit(executor)) {
             continue;
@@ -378,26 +468,22 @@ export async function executeOperations(
           }
           operation.performWriteSync(client, context);
         }
-      });
+      };
+      if (client instanceof Sqlite) {
+        await client.whenAvailable(() => client.runInTransaction(write));
+      } else {
+        client.runInTransaction(write);
+      }
     } else {
       logQuery("BEGIN", []);
       await client.query("BEGIN");
       transactionOpen = true;
-      for (const operation of executor) {
-        if (operation.shortCircuit && operation.shortCircuit(executor)) {
-          continue;
-        }
-
-        if (trackOps) {
-          operations.push(operation);
-        }
-        // resolve any placeholders before writes
-        if (operation.resolve) {
-          operation.resolve(executor);
-        }
-
-        await operation.performWrite(client, context);
-      }
+      await writeOperations(
+        executor,
+        client,
+        context,
+        trackOps ? operations : undefined,
+      );
       logQuery("COMMIT", []);
       await client.query("COMMIT");
       transactionOpen = false;

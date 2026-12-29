@@ -1,3 +1,5 @@
+import { assertReader, assertFresh, readVersion } from "../transaction_context";
+import { getContextCache } from "../context";
 import {
   Data,
   EdgeQueryableDataOptions,
@@ -17,7 +19,7 @@ import {
   loadRows,
 } from "../ent";
 import { AlwaysAllowPrivacyPolicy, applyPrivacyPolicy } from "../privacy";
-import { memoizeNoArgs } from "../memoize";
+import { memoizeQuery } from "../memoize";
 import { OrderBy } from "../query_impl";
 
 import { EdgeQuery, EdgeQueryFilter } from "./query";
@@ -91,6 +93,7 @@ export class CustomClauseQuery<
   private readonly pagination: QueryPagination<Data>;
   private filters: RowQueryFilter<Data>[] = [];
   private pageInfo?: PaginationInfo;
+  private readonly read = readVersion();
   private limitAdded = false;
   private rowsVersion?: number;
   private rowsStarted = false;
@@ -143,10 +146,13 @@ export class CustomClauseQuery<
     );
     this.clause = getClause(options);
     this.source = options.source;
-    this.authorize = memoizeNoArgs(async () =>
-      applyPrivacyPolicy(this.viewer, this.getPrivacyPolicy(), this.source),
-    );
-    this.loadEdges = memoizeNoArgs(this.loadEdgesImpl.bind(this));
+    this.authorize = memoizeQuery(async () => {
+      if (this.source) {
+        assertFresh(this.source);
+      }
+      return applyPrivacyPolicy(this.viewer, this.getPrivacyPolicy(), this.source);
+    });
+    this.loadEdges = memoizeQuery(this.loadEdgesImpl.bind(this));
   }
 
   getPrivacyPolicy() {
@@ -281,7 +287,7 @@ export class CustomClauseQuery<
       }
       options = await filter.query(options);
     }
-    this.rowsVersion = this.viewer.context?.cache?.queryCacheVersion;
+    this.rowsVersion = getContextCache(this.viewer.context)?.queryCacheVersion;
     let rows = await this.loadRawData(options);
     for (const filter of this.filters) {
       await filter.fetch?.();
@@ -379,6 +385,7 @@ export class CustomClauseQuery<
     new Map([[this.compatibilityKey(), await this.queryCount()]]);
 
   paginationInfo(): Map<ID, PaginationInfo> {
+    assertReader(this.read);
     if (!this.rowsLoaded) {
       throw new Error("cannot call paginationInfo until query is dispatched");
     }

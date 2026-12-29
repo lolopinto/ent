@@ -166,7 +166,15 @@ export interface AssocEdge {
 //   "RemoveEdge"
 // >;
 
-export interface EdgeAction {
+interface ActionScope {
+  /**
+   * Require a serializable scope. Generated GraphQL mutations open or join it
+   * before loading inputs. Incompatible with __canFailBETA.
+   */
+  transactionScope?: "serializable";
+}
+
+export interface EdgeAction extends ActionScope {
   // TODO ideally this only requires AddEdge|RemoveEdge but can't get it to work (yet)
   //  operation: EdgeActionOperation;
   operation: ActionOperation;
@@ -197,7 +205,7 @@ export interface InverseAssocEdge {
   hideFromGraphQL?: boolean;
 }
 
-export interface EdgeGroupAction {
+export interface EdgeGroupAction extends ActionScope {
   // TODO ideally this only requires AddEdge|RemoveEdge but can't get it to work (yet)
   //  operation: EdgeActionOperation;
   operation: ActionOperation.EdgeGroup; // implied and don't put it?
@@ -953,7 +961,7 @@ export interface ActionField {
 }
 
 // provides a way to configure the actions generated for the ent
-export interface Action {
+export interface Action extends ActionScope {
   operation: ActionOperation;
   fields?: string[];
   actionName?: string;

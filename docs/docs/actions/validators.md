@@ -4,7 +4,7 @@ sidebar_position: 8
 
 # Validators
 
-Sometimes you need more than [per-field validation](/docs/ent-schema/fields#valid) in an action and Validators associated with an action enables that.
+Use an action validator to check several fields together before saving. For individual fields, use [field validation](/docs/ent-schema/fields#valid). To check the combined result of several saves, use [`validateBeforeCommit`](/docs/actions/transactions#requiring-a-scope-and-checking-the-final-state) inside a transaction scope.
 
 ```ts
 export interface Validator<

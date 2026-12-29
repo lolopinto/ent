@@ -1,3 +1,4 @@
+import { getTransactionState } from "../core/transaction_context";
 import { Ent, Viewer, Data } from "../core/base";
 import { Action, Changeset } from "./action";
 import { ComplexExecutor } from "./executor";
@@ -27,6 +28,14 @@ export class Transaction<TViewer extends Viewer = Viewer> {
   ) {}
 
   async run() {
+    const state = getTransactionState();
+    if (state) {
+      throw state.fail(
+        new Error(
+          "Transaction.run() cannot run inside a transaction scope. Use sequential saves inside withTransactionScope.",
+        ),
+      );
+    }
     const changesets: Changeset[] = [];
     await Promise.all(
       this.actions.map(async (action) => {

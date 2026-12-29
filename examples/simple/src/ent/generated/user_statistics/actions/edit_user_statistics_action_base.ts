@@ -88,18 +88,24 @@ export class EditUserStatisticsActionBase
     input: UserStatisticsEditRelativeInput,
   ) {
     this.viewer = viewer;
-    let expressions = new Map<string, Clause>();
+    const expressions = new Map<string, Clause>();
     const data = userStatistics.___getRawDBData();
-    // @ts-expect-error converted below
-    this.input = input;
+    // Preserve the caller's relative operands across retries. Copy only
+    // when the first expression needs an absolute value for the builder.
+    let convertedInput: UserStatisticsEditRelativeInput | undefined;
     if (input.authCodeEmailsSent !== undefined) {
-      input.authCodeEmailsSent = maybeConvertRelativeInputPlusExpressions(
+      const value = maybeConvertRelativeInputPlusExpressions(
         input.authCodeEmailsSent,
         "auth_code_emails_sent",
         data.auth_code_emails_sent,
         expressions,
       );
+      if (expressions.has("auth_code_emails_sent")) {
+        convertedInput ??= { ...input };
+        convertedInput.authCodeEmailsSent = value;
+      }
     }
+    this.input = (convertedInput ?? input) as UserStatisticsEditInput;
     this.builder = new UserStatisticsBuilder(
       this.viewer,
       WriteOperation.Edit,

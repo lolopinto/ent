@@ -106,9 +106,9 @@ const SearchDocumentSchema = new EntSchema({
     },
   ],
   actions: [
-    {
-      operation: ActionOperation.Mutations,
-    },
+    { operation: ActionOperation.Create },
+    { operation: ActionOperation.Edit, transactionScope: "serializable" },
+    { operation: ActionOperation.Delete },
   ],
 });
 

@@ -1,3 +1,5 @@
+import { assertReader, readVersion } from "../transaction_context";
+import { getContextCache } from "../context";
 import DataLoader from "dataloader";
 import {
   Context,
@@ -12,7 +14,7 @@ import {
   buildGroupQuery,
   getDefaultLimit,
   loadRows,
-  performRawQuery,
+  performReadQuery,
 } from "../ent";
 import {
   getOrderByKey,
@@ -138,7 +140,7 @@ function createLoader<K extends any>(
         clause: extraClause,
       });
 
-      const rows = await performRawQuery(
+      const rows = await performReadQuery(
         query,
         cls2.values(),
         cls2.logValues(),
@@ -173,6 +175,7 @@ function createLoader<K extends any>(
 }
 
 abstract class QueryLoaderBase {
+  protected readonly read = readVersion();
   // Undefined until the first lookup. Null means no loaders need priming.
   private primedLoaders?: Map<string, ObjectLoader> | null;
 
@@ -219,14 +222,15 @@ class QueryDirectLoader<K>
   implements Loader<K, Data[]>
 {
   async load(id: K): Promise<Data[]> {
-    const version = this.context?.cache?.queryCacheVersion;
+    assertReader(this.read);
+    const version = getContextCache(this.context)?.queryCacheVersion;
     const rows = await simpleCase(
       this.options,
       id,
       this.queryOptions,
       this.context,
     );
-    if (this.context && version === this.context.cache?.queryCacheVersion) {
+    if (this.context && version === getContextCache(this.context)?.queryCacheVersion) {
       this.initPrime();
       this.primeRows(rows);
     }
@@ -252,11 +256,12 @@ class QueryLoader<K> extends QueryLoaderBase implements Loader<K, Data[]> {
   }
 
   async load(id: K): Promise<Data[]> {
+    assertReader(this.read);
     if (this.loader) {
-      const version = this.context?.cache?.queryCacheVersion;
+      const version = getContextCache(this.context)?.queryCacheVersion;
       this.initPrime();
       const rows = await this.loader.load(id);
-      if (version === this.context?.cache?.queryCacheVersion) {
+      if (version === getContextCache(this.context)?.queryCacheVersion) {
         this.primeRows(rows);
       }
       return rows;

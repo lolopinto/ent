@@ -27,6 +27,7 @@ const AccountSchema = new EntSchema({
     }),
     memo: StringType({
       nullable: true,
+      fetchOnDemand: true,
     }),
   },
   constraints: [
@@ -60,6 +61,7 @@ const AccountSchema = new EntSchema({
     },
     {
       operation: ActionOperation.Delete,
+      transactionScope: "serializable",
     },
   ],
 });

@@ -4,11 +4,9 @@ sidebar_position: 9
 
 # Triggers
 
-Triggers allows for coordinating other changes that should be made at the same time within *the same transaction*. No actual write should be made within the trigger. Changes should be queued up as needed within the trigger.
+Return changesets from triggers so the executor writes them in the same transaction as the parent action. A trigger error stops the save. Avoid writing directly in a trigger.
 
-The beauty of Triggers is that there's **one** place that needs to be changed and the action can be confidently called from anywhere and we know that everything that should happen will be executed.
-
-Any errors in Triggers fails the entire transaction.
+By default, the trigger prepares its changesets before the write transaction starts. A [transaction scope](/docs/actions/transactions#transaction-scopes) also covers reads performed by triggers and validators.
 
 ## Trigger Interface
 

@@ -1,3 +1,4 @@
+import { getContextCache } from "../core/context";
 import { Builder, WriteOperation } from "../action";
 import { Executor } from "../action/action";
 import {
@@ -12,7 +13,8 @@ import {
   Viewer,
 } from "../core/base";
 import * as clause from "../core/clause";
-import { Queryer, SyncQueryer } from "../core/db";
+import DB, { Dialect, Queryer, SyncQueryer } from "../core/db";
+import { getTransactionState } from "../core/transaction_context";
 import {
   AssocEdgeData,
   createRow,
@@ -22,6 +24,7 @@ import {
   editRow,
   editRowSync,
   loadEdgeData,
+  loadRow,
   logQuery,
   parameterizedQueryOptions,
 } from "../core/ent";
@@ -52,6 +55,8 @@ export interface DataOperation<
   TEnt extends Ent<TViewer>,
   TViewer extends Viewer = Viewer,
 > {
+  readonly skipped?: boolean;
+  transactionWriteTarget?(): readonly [string, ID] | undefined;
   // builder associated with the operation
   builder: Builder<TEnt, TViewer>;
   // any data that needs to be fetched before the write should be fetched here
@@ -81,10 +86,14 @@ export class DeleteNodeOperation<
   TViewer extends Viewer = Viewer,
 > implements DataOperation<TEnt, TViewer>
 {
+  transactionWriteTarget() {
+    return [this.options.tableName, this.id] as const;
+  }
+
   private readonly whereClause: clause.Clause;
 
   constructor(
-    id: ID,
+    private id: ID,
     public readonly builder: Builder<TEnt, TViewer>,
     private options: DataOptions,
     loaderOptions?: Pick<ObjectLoaderOptions, "key" | "fieldExtensions">,
@@ -128,7 +137,7 @@ export class RawQueryOperation<
         logQuery(q.query, q.logValues || []);
         await queryer.query(q.query, q.values);
       }
-      context?.cache?.clearCache();
+      getContextCache(context)?.clearCache();
     }
   }
 
@@ -141,7 +150,7 @@ export class RawQueryOperation<
         logQuery(q.query, q.logValues || []);
         queryer.execSync(q.query, q.values);
       }
-      context?.cache?.clearCache();
+      getContextCache(context)?.clearCache();
     }
   }
 }
@@ -162,6 +171,7 @@ export class NoOperation<
   TViewer extends Viewer = Viewer,
 > implements DataOperation<TEnt, TViewer>
 {
+  readonly skipped = true;
   private row: Data | null = null;
   constructor(
     public builder: Builder<TEnt, TViewer>,
@@ -178,6 +188,21 @@ export class NoOperation<
   returnedRow(): Data | null {
     return this.row;
   }
+}
+
+// Use the actual returned key (including conflict updates) and the write
+// projection. An edit may move a row outside its default read filter.
+export function loadWriteResult(
+  tableName: string,
+  key: string,
+  options: Pick<LoadEntOptions<Ent>, "fields" | "loaderFactory">,
+  row: Data,
+) {
+  return loadRow({
+    tableName,
+    fields: options.fields.length ? options.fields : ["*"],
+    clause: keyEq(options.loaderFactory.options, key, row[key]),
+  });
 }
 
 export class EditNodeOperation<
@@ -226,6 +251,12 @@ export class EditNodeOperation<
     });
     this.options.fields = fields;
     this.resolved = true;
+  }
+
+  transactionWriteTarget() {
+    if (this.existingEnt && this.hasData(this.options.fields)) {
+      return [this.options.tableName, this.existingEnt.id] as const;
+    }
   }
 
   private hasData(data: Data) {
@@ -293,6 +324,15 @@ export class EditNodeOperation<
           operation: WriteOperation.Edit,
         };
       }
+    }
+  }
+
+  async postFetch() {
+    if (this.row && DB.getDialect() === Dialect.SQLite && getTransactionState()) {
+      // SQLite RETURNING precedes AFTER triggers. Capture the persisted row
+      // for observers now, including children that never call saveX().
+      const { tableName, key, loadEntOptions } = this.options;
+      this.row = await loadWriteResult(tableName, key, loadEntOptions, this.row);
     }
   }
 
@@ -973,6 +1013,9 @@ export class ConditionalOperation<
 > implements DataOperation<TEnt, TViewer>
 {
   placeholderID?: ID | undefined;
+  get skipped() {
+    return this.op.skipped;
+  }
   protected shortCircuited = false;
   public readonly builder: Builder<TEnt, TViewer>;
 
@@ -982,6 +1025,10 @@ export class ConditionalOperation<
   ) {
     this.builder = op.builder;
     this.placeholderID = op.placeholderID;
+  }
+
+  transactionWriteTarget() {
+    return this.op.transactionWriteTarget?.();
   }
 
   shortCircuit(executor: Executor): boolean {

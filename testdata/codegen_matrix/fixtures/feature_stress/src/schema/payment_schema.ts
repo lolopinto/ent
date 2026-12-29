@@ -337,9 +337,9 @@ const PaymentSchema = new EntSchema({
         {
           operation: ActionOperation.AddEdge,
           actionName: "AddPaymentWatcherAction",
+          transactionScope: "serializable",
           inputName: "AddPaymentWatcherInput",
           graphQLName: "addPaymentWatcher",
-          __canFailBETA: true,
           actionOnlyFields: [
             {
               name: "reason",
@@ -350,6 +350,7 @@ const PaymentSchema = new EntSchema({
         },
         {
           operation: ActionOperation.RemoveEdge,
+          __canFailBETA: true,
           hideFromGraphQL: true,
         },
       ],
@@ -387,6 +388,7 @@ const PaymentSchema = new EntSchema({
       edgeAction: {
         operation: ActionOperation.EdgeGroup,
         actionName: "SetPaymentReviewStatusAction",
+        transactionScope: "serializable",
         inputName: "SetPaymentReviewStatusInput",
         graphQLName: "setPaymentReviewStatus",
         actionOnlyFields: [

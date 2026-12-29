@@ -1,3 +1,4 @@
+import { getTransactionState } from "./transaction_context";
 import { IncomingMessage, ServerResponse } from "node:http";
 import { Data, Loader, LoaderWithLoadMany, QueryOptions, Viewer } from "./base";
 
@@ -7,6 +8,21 @@ import { logIf } from "./logger";
 import { stableStringify, cacheDiagnosticKey } from "./cache_utils";
 import { getOnQueryCacheHit, type QueryCacheHitMetrics } from "./metrics";
 import { getOrderByKey, getSelectFieldsKey } from "./query_impl";
+
+/** Resolve both cached data and its version against the current attempt. */
+export function getContextCache(context?: Context): Context["cache"] {
+  const cache = context?.cache;
+  const state = getTransactionState();
+  if (!state || !cache) {
+    return cache;
+  }
+  let local = state.caches.get(cache);
+  if (!local) {
+    local = new ContextCache();
+    state.caches.set(cache, local);
+  }
+  return state.validating ? undefined : local;
+}
 
 const DEFAULT_MAX_DISCARDED_LOADERS = 1000;
 let maxDiscardedLoaders = DEFAULT_MAX_DISCARDED_LOADERS;

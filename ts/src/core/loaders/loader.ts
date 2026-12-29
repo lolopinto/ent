@@ -1,3 +1,9 @@
+import {
+  assertReader,
+  readVersion,
+  getTransactionState,
+} from "../transaction_context";
+import { getContextCache } from "../context";
 import { cacheDiagnosticKey, stableStringify } from "../cache_utils";
 import DataLoader from "dataloader";
 import { Loader, LoaderFactory, Context, DataOptions } from "../base";
@@ -49,7 +55,8 @@ export function getLoader<K, V>(
   context?: Context,
 ): Loader<K, V> {
   // just create a new one every time if no context cache
-  if (!context?.cache) {
+  const cache = getContextCache(context);
+  if (!cache) {
     logIf(
       "debug",
       () => `new loader created for ${cacheDiagnosticKey(factory.name)}`,
@@ -58,7 +65,7 @@ export function getLoader<K, V>(
   }
 
   // g|set from context cache
-  return context.cache.getLoader(factory.name, create);
+  return cache.getLoader(factory.name, create);
 }
 
 export function getCustomLoader<K, V>(
@@ -67,13 +74,14 @@ export function getCustomLoader<K, V>(
   context?: Context,
 ): Loader<K, V> {
   // just create a new one every time if no context cache
-  if (!context?.cache) {
+  const cache = getContextCache(context);
+  if (!cache) {
     logIf("debug", () => `new loader created for ${cacheDiagnosticKey(key)}`);
     return create();
   }
 
   // g|set from context cache
-  return context.cache.getLoader(key, create);
+  return cache.getLoader(key, create);
 }
 
 export type CacheMapLike<K, V> = {
@@ -152,7 +160,48 @@ function batchIdentity(
       };
 }
 
+// DataLoader normally coalesces repeated keys through its cache. During
+// final validation keep that guarantee only within the dispatched batch.
+// Grouped loaders assign each key to one result slot.
+function uncachedBatch<K, V>(load: BatchLoadFn<K, V>): BatchLoadFn<K, V> {
+  return async (keys) => {
+    const positions = new Map<K, number>();
+    for (const key of keys) {
+      if (!positions.has(key)) {
+        positions.set(key, positions.size);
+      }
+    }
+    if (positions.size === keys.length) {
+      return load(keys);
+    }
+    const results = await load(Array.from(positions.keys()));
+    if (results.length !== positions.size) {
+      throw new Error("expected one loader result per distinct key");
+    }
+    return keys.map((key) => results[positions.get(key)!]);
+  };
+}
+
 export class InstrumentedDataLoader<K, V> extends DataLoader<K, V> {
+  private readonly version = readVersion();
+
+  load(key: K): Promise<V> {
+    assertReader(this.version);
+    const result = super.load(key);
+    if (!this.version) {
+      return result;
+    }
+    return result.then((value) => {
+      assertReader(this.version);
+      return value;
+    });
+  }
+
+  prime(key: K, value: V | PromiseLike<V> | Error): this {
+    assertReader(this.version);
+    return super.prime(key, value);
+  }
+
   constructor(
     // Callers must supply a stable label without query values or other sensitive
     // data: it is emitted without redaction.
@@ -180,6 +229,7 @@ export class InstrumentedDataLoader<K, V> extends DataLoader<K, V> {
       }
       return batchLoadFn(keys);
     };
+    const validating = getTransactionState()?.validating;
     const loaderOptions =
       options.cacheMap && metrics.tableName
         ? {
@@ -191,7 +241,10 @@ export class InstrumentedDataLoader<K, V> extends DataLoader<K, V> {
             ),
           }
         : options;
-    super(wrappedBatchFn, loaderOptions);
+    super(
+      validating ? uncachedBatch(wrappedBatchFn) : wrappedBatchFn,
+      validating ? { ...options, cache: false } : loaderOptions,
+    );
   }
 }
 

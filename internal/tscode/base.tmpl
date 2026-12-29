@@ -1,4 +1,5 @@
 {{ reserveImport .Package.PackagePath "readField" }}
+{{ reserveImport (printf "%s/core/transaction_context" .Package.PackagePath) "assertFresh" }}
 {{ reserveTypeImport .Package.PackagePath "EntReadMode" }}
 {{ reserveImport .Package.PackagePath "loadEnt" "loadEntX" "loadEnts" "loadNodesByEdge" "loadRow" "loadRows" "loadRowX" "loadUniqueEdge" "loadUniqueNode" "AllowIfViewerPrivacyPolicy" "query" "getEdgeTypeInGroup" "ObjectLoaderFactory" "loadEntViaKey" "loadEntXViaKey" "loadCustomEnts" "loadCustomData" "loadCustomCount" "applyPrivacyPolicy"}}
 {{ reserveTypeImport .Package.PackagePath "ID" "Data" "LoadEntOptions" "PrivacyPolicy" "Ent" "Context" "CustomQuery"}}
@@ -196,6 +197,7 @@ implements {{useTypeImport "Ent"}}<{{$viewerType}}>
       async {{$field.TSPublicAPIName}}(): Promise<{{$field.TsType}}> {
         {{ $fieldName := $field.TsFieldName $cfg -}}
         {{ if $field.FetchOnDemand -}}
+          {{useImport "assertFresh"}}(this);
           if (this.{{$fieldName}} === undefined) {
             const row = await {{$field.TSPublicAPIName}}Loader.createLoader(this.viewer.context).load(this.id);
             this.{{$fieldName}} = row?.{{$field.GetDbColName}} ?? null;

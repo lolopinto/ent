@@ -3,6 +3,7 @@ package input
 import (
 	"fmt"
 	"reflect"
+	"slices"
 
 	"github.com/lolopinto/ent/internal/schema/change"
 	"github.com/lolopinto/ent/internal/tsimport"
@@ -22,6 +23,7 @@ func NodeEqual(existing, node *Node) bool {
 	return existing.TableName == node.TableName &&
 		fieldsEqual(existing.Fields, node.Fields) &&
 		assocEdgesEqual(existing.AssocEdges, node.AssocEdges) &&
+		slices.EqualFunc(existing.AssocEdgeGroups, node.AssocEdgeGroups, assocEdgeGroupEqual) &&
 		actionsEqual(existing.Actions, node.Actions) &&
 		existing.EnumTable == node.EnumTable &&
 		existing.HasDefaultActionPrivacy == node.HasDefaultActionPrivacy &&
@@ -297,6 +299,7 @@ func edgeActionEqual(existing, action *EdgeAction) bool {
 		existing.CustomGraphQLName == action.CustomGraphQLName &&
 		existing.CustomInputName == action.CustomInputName &&
 		existing.HideFromGraphQL == action.HideFromGraphQL &&
+		existing.TransactionScope == action.TransactionScope &&
 		actionOnlyFieldsEqual(existing.ActionOnlyFields, action.ActionOnlyFields)
 }
 
@@ -365,6 +368,7 @@ func actionEqual(existing, action *Action) bool {
 		existing.CustomActionName == action.CustomActionName &&
 		existing.CustomInputName == action.CustomInputName &&
 		existing.HideFromGraphQL == action.HideFromGraphQL &&
+		existing.TransactionScope == action.TransactionScope &&
 		actionOnlyFieldsEqual(existing.ActionOnlyFields, action.ActionOnlyFields)
 }
 

@@ -81,10 +81,16 @@ specifies the type of action that's created. We have the following types:
 * `ActionOperation.Create`: create an object. inserts a new row into the database.
 * `ActionOperation.Edit`: edits an object. edits an existing row in the database.
 * `ActionOperation.Delete`: deletes on object. deletes an existing row in the database.
-* `ActionOperation.Mutations`: shortcut to easily get `create`,     `edit`, and `delete` actions. Cannot be customized. If you want to customize the actions, have to itemize
+* `ActionOperation.Mutations`: creates `create`, `edit`, and `delete` actions. List them separately to configure each one individually.
 * `ActionOperation.AddEdge`: adds a new [edge](/docs/ent-schema/edges)
 * `ActionOperation.RemoveEdge`: removes an [edge](/docs/ent-schema/edges)
 * `ActionOperation.EdgeGroup`: creates a new action for an [edge group](/docs/ent-schema/edge-groups)
+
+### transactionScope
+
+Set `transactionScope: "serializable"` to require a serializable write transaction. This option works on node, edge and edge group actions. On `ActionOperation.Mutations` it applies to create, edit and delete. Ent rejects `transactionScope` with `__canFailBETA: true` because failed saves must abort the transaction.
+
+The [generated GraphQL mutation](/docs/actions/transactions#generated-graphql-mutations) opens the scope before any ID lookup or joins an existing serializable write scope. Direct callers must use [`withTransactionScope`](/docs/actions/transactions#transaction-scopes) around the initial reads and the save.
 
 ### fields
 

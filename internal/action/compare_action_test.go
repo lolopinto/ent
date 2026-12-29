@@ -3,6 +3,7 @@ package action
 import (
 	"testing"
 
+	"github.com/lolopinto/ent/ent"
 	"github.com/lolopinto/ent/internal/codegen/codegenapi"
 	"github.com/lolopinto/ent/internal/codegen/nodeinfo"
 	"github.com/lolopinto/ent/internal/edge"
@@ -1109,6 +1110,7 @@ func createNodeActionWithOptions(
 		opt.customGraphQLName,
 		opt.customInputName,
 		!opt.hideFromGraphQL,
+		"",
 		opt.fields,
 		opt.nonEntFields,
 		&option{},
@@ -1150,4 +1152,70 @@ func createEdgeGroupActionWithOptions(nodeName string, edgeGroup *edge.Associati
 	ci.gqlEnums = opt.gqlEnums
 	ci.customInterfaces = opt.customInterfaces
 	return typ.getAction(ci)
+}
+
+func TestTransactionScopeChangesAction(t *testing.T) {
+	parse := func(scope string) *ActionInfo {
+		t.Helper()
+		info, err := ParseFromInputNode(&codegenapi.DummyConfig{}, "Account", &input.Node{
+			Fields: []*input.Field{
+				{Name: "id", Type: &input.FieldType{DBType: input.UUID}, PrimaryKey: true},
+				{Name: "balance", Type: &input.FieldType{DBType: input.Int}},
+			},
+			Actions: []*input.Action{{Operation: ent.MutationsAction, TransactionScope: scope}},
+			AssocEdges: []*input.AssocEdge{{
+				Name: "watchers", SchemaName: "User",
+				EdgeActions: []*input.EdgeAction{{Operation: ent.AddEdgeAction, TransactionScope: scope}},
+			}},
+		}, base.TypeScript)
+		require.NoError(t, err)
+		return info
+	}
+
+	ordinary := parse("")
+	scoped := parse("serializable")
+	require.Len(t, scoped.Actions, 4)
+	for _, a := range scoped.Actions {
+		require.Equal(t, "serializable", a.GetTransactionScope(), a.GetActionName())
+		require.False(t, ActionEqual(a, ordinary.GetByName(a.GetActionName())), a.GetActionName())
+	}
+}
+
+func TestUnsupportedTransactionScope(t *testing.T) {
+	_, err := ParseFromInputNode(&codegenapi.DummyConfig{}, "Account", &input.Node{
+		Actions: []*input.Action{{Operation: ent.CreateAction, TransactionScope: "invalid"}},
+	}, base.TypeScript)
+	require.ErrorContains(t, err, "unsupported transactionScope")
+}
+
+func TestTransactionScopeRejectsCanFail(t *testing.T) {
+	for _, op := range []ent.ActionOperation{ent.EditAction, ent.MutationsAction, ent.AddEdgeAction, ent.EdgeGroupAction} {
+		a := &input.Action{Operation: op, TransactionScope: "serializable", CanFail: true}
+		t.Run(a.GetTSStringOperation(), func(t *testing.T) {
+			node := &input.Node{Fields: []*input.Field{
+				{Name: "id", Type: &input.FieldType{DBType: input.UUID}, PrimaryKey: true},
+				{Name: "balance", Type: &input.FieldType{DBType: input.Int}},
+			}}
+			edge := &input.EdgeAction{Operation: op, TransactionScope: "serializable", CanFail: true}
+			switch op {
+			case ent.AddEdgeAction:
+				node.AssocEdges = []*input.AssocEdge{{
+					Name: "watchers", SchemaName: "User", EdgeActions: []*input.EdgeAction{edge},
+				}}
+			case ent.EdgeGroupAction:
+				node.AssocEdgeGroups = []*input.AssocEdgeGroup{{
+					Name: "reviews", GroupStatusName: "ReviewStatus", EdgeAction: edge,
+					AssocEdges: []*input.AssocEdge{
+						{Name: "approved", SchemaName: "User"},
+						{Name: "rejected", SchemaName: "User"},
+					},
+				}}
+			default:
+				node.Actions = []*input.Action{a}
+			}
+			_, err := ParseFromInputNode(&codegenapi.DummyConfig{}, "Account", node, base.TypeScript)
+			require.ErrorContains(t, err, "transactionScope")
+			require.ErrorContains(t, err, "__canFailBETA")
+		})
+	}
 }

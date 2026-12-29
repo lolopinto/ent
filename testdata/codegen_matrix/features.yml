@@ -143,6 +143,7 @@ fixtures:
       - action.action_only_fields
       - action.can_viewer_do
       - action.can_fail
+      - action.transaction_scope
       - action_field.scalar
       - action_field.object
       - action_field.list
@@ -207,6 +208,7 @@ fixtures:
       - field.uuid
       - field.string
       - field.int
+      - field.fetch_on_demand
       - field.nullable
       - field.index
       - field.foreign_key
@@ -225,6 +227,7 @@ fixtures:
       - action.edit
       - action.delete
       - action.mutations
+      - action.transaction_scope
   - id: postgres_schema_smoke
     path: fixtures/postgres_schema_smoke
     includes:
@@ -263,6 +266,7 @@ fixtures:
       - field.uuid
       - field.string
       - field.int
+      - field.fetch_on_demand
       - field.timestamptz
       - field.nullable
       - field.index
@@ -285,6 +289,7 @@ fixtures:
       - action.edit
       - action.delete
       - action.mutations
+      - action.transaction_scope
 
 features:
   - id: builder.immutable_create_defaults
@@ -688,6 +693,7 @@ features:
     mode: representative
     rationale: Convert functions alter generated imports and accessors.
   - id: field.fetch_on_demand
+    dialect_coverage: [sqlite, postgres]
     owns: [input.Field.FetchOnDemand]
     mode: representative
     rationale: Fetch-on-demand changes base class accessors and privacy behavior.
@@ -838,6 +844,11 @@ features:
     owns: [input.Action.CanViewerDo, input.EdgeAction.CanViewerDo, input.CanViewerDo.AddAllFields, input.CanViewerDo.InputFields]
     mode: representative
     rationale: CanViewerDo adds GraphQL fields and action input plumbing.
+  - id: action.transaction_scope
+    dialect_coverage: [sqlite, postgres]
+    owns: [input.Action.TransactionScope, input.EdgeAction.TransactionScope]
+    mode: representative
+    rationale: Generated mutations wrap the initial load and save. The action base enforces serializable isolation for direct callers.
   - id: action.can_fail
     owns: [input.Action.CanFail, input.EdgeAction.CanFail]
     mode: representative

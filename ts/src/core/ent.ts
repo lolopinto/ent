@@ -1,3 +1,5 @@
+import { getTransactionState, readVersion, assertReader } from "./transaction_context";
+import { getContextCache } from "./context";
 import { cacheDiagnosticKey } from "./cache_utils";
 import {
   Context,
@@ -269,14 +271,15 @@ export function getEntLoader<TViewer extends Viewer, TEnt extends Ent<TViewer>>(
   viewer: TViewer,
   options: LoadEntOptions<TEnt, TViewer>,
 ): EntLoader<TViewer, TEnt> {
-  if (!viewer.context?.cache) {
+  const cache = getContextCache(viewer.context);
+  if (!cache) {
     return new EntLoader(viewer, options);
   }
   const name = `ent-loader:${viewer.instanceKey()}:${
     options.loaderFactory.name
   }`;
 
-  return viewer.context.cache.getLoaderWithLoadMany(
+  return cache.getLoaderWithLoadMany(
     name,
     () => new EntLoader(viewer, options),
   ) as EntLoader<TViewer, TEnt>;
@@ -322,7 +325,7 @@ async function applyPrivacyPolicyForRowAndStoreInEntLoader<
   // An old result can finish for its caller, but must neither consult nor
   // populate a loader created after the read was invalidated.
   const current =
-    version === viewer.context?.cache?.queryCacheVersion
+    version === getContextCache(viewer.context)?.queryCacheVersion
       ? (loader ?? getEntLoader(viewer, options))
       : undefined;
   const id = row.id;
@@ -333,7 +336,7 @@ async function applyPrivacyPolicyForRowAndStoreInEntLoader<
 
   const r = await applyPrivacyPolicyForRowImpl(viewer, options, row);
   const result = rowIsError(r) ? new ErrorWrapper(r) : r;
-  if (version === viewer.context?.cache?.queryCacheVersion) {
+  if (version === getContextCache(viewer.context)?.queryCacheVersion) {
     current?.prime(id, result);
   }
   return result;
@@ -350,7 +353,7 @@ export async function loadEntViaKey<
   options: LoadEntOptions<TEnt, TViewer>,
   field?: Field,
 ): Promise<TEnt | null> {
-  const version = viewer.context?.cache?.queryCacheVersion;
+  const version = getContextCache(viewer.context)?.queryCacheVersion;
   const row = await options.loaderFactory
     .createLoader(viewer.context)
     .loadUnique(key, field);
@@ -398,7 +401,7 @@ export async function loadEntXViaKey<
   options: LoadEntOptions<TEnt, TViewer>,
   field?: Field,
 ): Promise<TEnt> {
-  const version = viewer.context?.cache?.queryCacheVersion;
+  const version = getContextCache(viewer.context)?.queryCacheVersion;
   const row = await options.loaderFactory
     .createLoader(viewer.context)
     .loadUnique(key, field);
@@ -537,7 +540,7 @@ export async function loadCustomEnts<
   options: LoadCustomEntOptions<TEnt, TViewer, TResultData>,
   query: CustomQuery<TQueryData, TKey>,
 ) {
-  const version = viewer.context?.cache?.queryCacheVersion;
+  const version = getContextCache(viewer.context)?.queryCacheVersion;
   const rows = await loadCustomData<TQueryData, TResultData, TKey>(
     options,
     query,
@@ -618,7 +621,7 @@ export async function loadCustomData<
   query: CustomQuery<TQueryData, K>,
   context: Context | undefined,
 ): Promise<TResultData[]> {
-  const version = context?.cache?.queryCacheVersion;
+  const version = getContextCache(context)?.queryCacheVersion;
   const rows = await loadCustomDataImpl<TQueryData, TResultData, K>(
     options,
     query,
@@ -626,7 +629,7 @@ export async function loadCustomData<
   );
 
   // prime the data so that subsequent fetches of the row with this id are a cache hit.
-  if (options.prime && version === context?.cache?.queryCacheVersion) {
+  if (options.prime && version === getContextCache(context)?.queryCacheVersion) {
     const loader = options.loaderFactory.createLoader(context);
     if (isPrimableLoader(loader) && loader.primeAll !== undefined) {
       for (const row of rows) {
@@ -649,9 +652,12 @@ export async function loadCustomCount<T extends Data = Data, K = keyof T>(
     return options.loaderFactory.createCountLoader<K>(context).load(query);
   }
 
-  const rows = await loadCustomDataImpl(
+  // Register the request cache like any other custom read. A count row
+  // cannot prime the Ent loader, even if the caller normally primes rows.
+  const rows = await loadCustomData(
     {
       ...options,
+      prime: false,
       fields: ["count(1) as count"],
       disableFieldsAlias: true,
     },
@@ -681,16 +687,14 @@ async function loadCustomDataImpl<
   context: Context | undefined,
 ): Promise<TResultData[]> {
   if (typeof query === "string") {
-    // no caching, perform raw query
-    return performRawQuery(query, [], []) as Promise<TResultData[]>;
+    return performReadQuery(query, [], []) as Promise<TResultData[]>;
   } else if (isClause(query)) {
     const r = await options.loaderFactory
       .createTypedLoader<TQueryData, TResultData, K>(context)
       .load(query);
     return r as unknown as TResultData[];
   } else if (isParameterizedQuery(query)) {
-    // no caching, perform raw query
-    return performRawQuery(
+    return performReadQuery(
       query.query,
       query.values || [],
       query.logValues,
@@ -775,13 +779,22 @@ async function applyPrivacyPolicyForEnt<
   data: Data,
   fieldPrivacyOptions: FieldPrivacyOptions<TEnt, TViewer>,
 ): Promise<TEnt | Error> {
+  const version = readVersion();
+  if (version?.fresh.has(data)) {
+    version.fresh.add(ent);
+  }
   const error = await applyPrivacyPolicyImpl(
     viewer,
     ent.getPrivacyPolicy(),
     ent,
   );
   if (error === null) {
-    return doFieldPrivacy(viewer, ent, data, fieldPrivacyOptions);
+    const result = await doFieldPrivacy(viewer, ent, data, fieldPrivacyOptions);
+    assertReader(version);
+    if (version?.fresh.has(data)) {
+      version.fresh.add(result);
+    }
+    return result;
   }
   return error;
 }
@@ -866,7 +879,7 @@ export async function loadRowX(options: LoadRowOptions): Promise<Data> {
 
 // primitive data fetching. called by loaders
 export async function loadRow(options: LoadRowOptions): Promise<Data | null> {
-  const cache = options.context?.cache;
+  const cache = getContextCache(options.context);
   if (cache?.loadCachedRow) {
     return (await cache.loadCachedRow(options, () => queryRow(options))) ?? null;
   }
@@ -886,7 +899,7 @@ export async function loadRow(options: LoadRowOptions): Promise<Data | null> {
 async function queryRow(options: LoadRowOptions) {
   const queryData = buildQueryData(options);
   logQuery(queryData.query, queryData.logValues);
-  const pool = DB.getInstance().getPool();
+  const pool = getTransactionState()?.framework ?? DB.getInstance().getPool();
 
   const res = await pool.query(queryData.query, queryData.values);
   if (res.rowCount > 1) {
@@ -908,8 +921,16 @@ export async function performRawQuery(
   values: any[],
   logValues?: any[],
 ): Promise<Data[]> {
-  const pool = DB.getInstance().getPool();
+  return performQuery(DB.getInstance().getPool(), query, values, logValues);
+}
 
+/** @internal Framework reads keep other cached rows valid. */
+export function performReadQuery(query: string, values: any[], logValues?: any[]) {
+  const pool = getTransactionState()?.framework ?? DB.getInstance().getPool();
+  return performQuery(pool, query, values, logValues);
+}
+
+async function performQuery(pool: Queryer, query: string, values: any[], logValues?: any[]) {
   logQuery(query, logValues || []);
   try {
     const res = await pool.queryAll(query, values);
@@ -926,7 +947,7 @@ export async function performRawQuery(
 }
 
 export async function loadRows(options: LoadRowsOptions): Promise<Data[]> {
-  const cache = options.context?.cache;
+  const cache = getContextCache(options.context);
   if (cache?.loadCachedRows) {
     return cache.loadCachedRows(options, () => queryRows(options));
   }
@@ -944,7 +965,7 @@ export async function loadRows(options: LoadRowsOptions): Promise<Data[]> {
 
 function queryRows(options: LoadRowsOptions) {
   const {query, values, logValues} = buildQueryData(options);
-  return performRawQuery(query, values, logValues);
+  return performReadQuery(query, values, logValues);
 }
 
 interface GroupQueryOptions<T extends Data, K = keyof T> {
@@ -1020,7 +1041,7 @@ async function mutateRow(
 ) {
   logQuery(query, logValues);
 
-  let cache = options.context?.cache;
+  let cache = getContextCache(options.context);
   let res: QueryResult<QueryResultRow>;
   try {
     if (isSyncQueryer(queryer)) {
@@ -1050,7 +1071,7 @@ function mutateRowSync(
 ) {
   logQuery(query, logValues);
 
-  let cache = options.context?.cache;
+  let cache = getContextCache(options.context);
   try {
     const res = queryer.execSync(query, values);
     if (cache) {
@@ -1365,12 +1386,22 @@ const assocEdgeFields = [
   "edge_table",
 ];
 
-export const assocEdgeLoader = createAssocEdgeConfigLoader({
+const edgeConfigOptions = {
   tableName: "assoc_edge_config",
   fields: assocEdgeFields,
   key: "edge_type",
   keyType: "uuid",
-});
+};
+export const assocEdgeLoader = createAssocEdgeConfigLoader(edgeConfigOptions);
+
+function edgeConfigLoader() {
+  const version = readVersion();
+  if (!version) {
+    return assocEdgeLoader;
+  }
+  version.edgeLoader ??= createAssocEdgeConfigLoader(edgeConfigOptions);
+  return version.edgeLoader;
+}
 
 // we don't expect assoc_edge_config information to change
 // so not using ContextCache but just caching it as needed once per server
@@ -1378,7 +1409,7 @@ export const assocEdgeLoader = createAssocEdgeConfigLoader({
 export async function loadEdgeData(
   edgeType: string,
 ): Promise<AssocEdgeData | null> {
-  const row = await assocEdgeLoader.load(edgeType);
+  const row = await edgeConfigLoader().load(edgeType);
   if (!row) {
     return null;
   }
@@ -1392,7 +1423,7 @@ export async function loadEdgeDatas(
     return new Map();
   }
 
-  const rows = await assocEdgeLoader.loadMany(edgeTypes);
+  const rows = await edgeConfigLoader().loadMany(edgeTypes);
   const m = new Map<string, AssocEdgeData>();
   rows.forEach((row) => {
     if (!row) {
@@ -1548,7 +1579,7 @@ async function loadEdgeRow(options: loadEdgesOptions, id2?: ID) {
       cls,
     ),
   };
-  const cache = context?.cache;
+  const cache = getContextCache(context);
   if (!cache?.loadCachedRow) {
     return loadRow({ ...query, context });
   }
@@ -1563,7 +1594,7 @@ async function loadEdgeRow(options: loadEdgesOptions, id2?: ID) {
         { tableName, fields, clause: cls },
         key,
         queryRow,
-        performRawQuery,
+        performReadQuery,
       ),
     );
     return loader.load({ id1, id2, query });
@@ -1740,7 +1771,7 @@ export async function applyPrivacyPolicyForRows<
   viewer: TViewer,
   rows: Data[],
   options: LoadEntOptions<TEnt, TViewer>,
-  version = viewer.context?.cache?.queryCacheVersion,
+  version = getContextCache(viewer.context)?.queryCacheVersion,
 ) {
   const result: TEnt[] = new Array(rows.length);
 
@@ -1749,7 +1780,7 @@ export async function applyPrivacyPolicyForRows<
   }
 
   const entLoader =
-    version === viewer.context?.cache?.queryCacheVersion
+    version === getContextCache(viewer.context)?.queryCacheVersion
       ? getEntLoader(viewer, options)
       : undefined;
 

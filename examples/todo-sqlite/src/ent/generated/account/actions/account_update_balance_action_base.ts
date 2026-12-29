@@ -81,18 +81,24 @@ export class AccountUpdateBalanceActionBase
     input: AccountUpdateBalanceRelativeInput,
   ) {
     this.viewer = viewer;
-    let expressions = new Map<string, Clause>();
+    const expressions = new Map<string, Clause>();
     const data = account.___getRawDBData();
-    // @ts-expect-error converted below
-    this.input = input;
+    // Preserve the caller's relative operands across retries. Copy only
+    // when the first expression needs an absolute value for the builder.
+    let convertedInput: AccountUpdateBalanceRelativeInput | undefined;
     if (input.credits !== undefined) {
-      input.credits = maybeConvertRelativeInputPlusExpressions(
+      const value = maybeConvertRelativeInputPlusExpressions(
         input.credits,
         "credits",
         data.credits,
         expressions,
       );
+      if (expressions.has("credits")) {
+        convertedInput ??= { ...input };
+        convertedInput.credits = value;
+      }
     }
+    this.input = (convertedInput ?? input) as AccountUpdateBalanceInput;
     this.builder = new AccountBuilder(
       this.viewer,
       WriteOperation.Edit,

@@ -42,6 +42,7 @@ import {
   loadUniqueEdge,
   loadUniqueNode,
 } from "@snowtop/ent";
+import { assertFresh } from "@snowtop/ent/core/transaction_context";
 import {
   getFields,
   getFieldsWithEditPrivacy,
@@ -290,6 +291,7 @@ export class UserBase
   }
 
   async superNestedObject(): Promise<UserSuperNestedObject | null> {
+    assertFresh(this);
     if (this._superNestedObject === undefined) {
       const row = await superNestedObjectLoader
         .createLoader(this.viewer.context)
@@ -308,6 +310,7 @@ export class UserBase
   }
 
   async onDemandWithPrivacy(): Promise<UserOnDemandWithPrivacy | null> {
+    assertFresh(this);
     if (this._onDemandWithPrivacy === undefined) {
       const row = await onDemandWithPrivacyLoader
         .createLoader(this.viewer.context)
@@ -338,6 +341,7 @@ export class UserBase
   }
 
   async onDemandNonNullable(): Promise<UserOnDemandNonNullable | null> {
+    assertFresh(this);
     if (this._onDemandNonNullable === undefined) {
       const row = await onDemandNonNullableLoader
         .createLoader(this.viewer.context)
@@ -358,6 +362,7 @@ export class UserBase
   async onDemandNonNullableList(): Promise<
     UserOnDemandNonNullableList[] | null
   > {
+    assertFresh(this);
     if (this._onDemandNonNullableList === undefined) {
       const row = await onDemandNonNullableListLoader
         .createLoader(this.viewer.context)

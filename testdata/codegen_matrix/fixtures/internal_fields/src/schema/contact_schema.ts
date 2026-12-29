@@ -34,5 +34,6 @@ export default new EntSchema({
   actions: [
     { operation: ActionOperation.Create },
     { operation: ActionOperation.Edit },
+    { operation: ActionOperation.Delete, transactionScope: "serializable" },
   ],
 });

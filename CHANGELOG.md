@@ -11,6 +11,7 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 
 ### Added
 
+- PostgreSQL and SQLite applications can use `withTransactionScope` to include reads, action preparation and writes in one transaction, opt into whole-callback retries, and check the final state with `validateBeforeCommit`. Helpers can join a compatible scope, keep per-attempt and per-read data, and register keyed after-commit callbacks. Use `withReadSnapshot` for consistent read-only views. Set `transactionScope: "serializable"` on a schema action to require a scope and open or join it automatically in the generated GraphQL mutation. This option is incompatible with `__canFailBETA: true` (#2109).
 - Enable streaming multipart uploads on Node and Bun with `createGraphQLFetchHandler({ schema, uploads: {} })`. Resolvers can use `file.stream()` for a Web stream or `file.createReadStream()` for a Node stream (#2088).
 - Native Bun SQL now decodes registered PostgreSQL extension types, including PostGIS and pgvector, on Bun 1.4.4 or later. Both drivers preserve nested extension arrays and honor type-specific separators (#2083).
 - Fetch applications can use `buildFetchContext` and `createGraphQLFetchHandler` for GraphQL JSON requests. Bun now opens SQLite databases with `bun:sqlite` and enforces foreign keys like Node (#2070).
@@ -73,6 +74,7 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 
 ### Fixed
 
+- Generated edit actions now preserve relative inputs like `{ balance: { subtract: 30 } }` so a retry applies the debit to the latest balance. Generated `fetchOnDemand` getters reject stale Ents inside transaction scopes so a rolled-back value cannot leak through a retained Ent. Run `tsent codegen --write-all` with the updated generator to refresh existing actions and Ents (#2109).
 - `ObjectLoader.loadMany()` without a context now returns the matching row at every position where an ID repeats, even across batches (#2100).
 - Filtered queries and counts now stay separate in a shared context, and late reads can no longer restore stale rows or edges after a write (#2090).
 - Upserts preserve multiple conditional edges of the same type on insert and skip them on conflict, including edges added before calling `upsert_BETA` or `upsert_BETAX`. Validators and triggers can inspect and clear both regular and conditional inputs (#2097).

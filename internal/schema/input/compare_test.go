@@ -575,3 +575,25 @@ func TestNullableListContents(t *testing.T) {
 	require.Equal(t, "[Date]", typ.GetGraphQLType())
 	require.False(t, fieldTypeEqual(field.Type, &FieldType{DBType: List, ListElemType: &FieldType{DBType: Date}}))
 }
+
+func TestTransactionScopeAffectsSchemaComparison(t *testing.T) {
+	node := &Node{
+		Actions: []*Action{{Operation: ent.EditAction}},
+		AssocEdges: []*AssocEdge{{
+			Name: "friends", SchemaName: "User",
+			EdgeActions: []*EdgeAction{{Operation: ent.AddEdgeAction}},
+		}},
+		AssocEdgeGroups: []*AssocEdgeGroup{{EdgeAction: &EdgeAction{Operation: ent.EdgeGroupAction}}},
+	}
+	other := marshallAndUnmarshallNode(t, node)
+	require.True(t, NodeEqual(node, other))
+	for _, scope := range []*string{
+		&other.Actions[0].TransactionScope,
+		&other.AssocEdges[0].EdgeActions[0].TransactionScope,
+		&other.AssocEdgeGroups[0].EdgeAction.TransactionScope,
+	} {
+		*scope = "serializable"
+		require.False(t, NodeEqual(node, other))
+		*scope = ""
+	}
+}

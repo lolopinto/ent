@@ -1,3 +1,4 @@
+import { assertReader, assertFresh, readVersion } from "../transaction_context";
 import { isPromise } from "util/types";
 import {
   Data,
@@ -10,7 +11,7 @@ import {
 } from "../base";
 import { getDefaultLimit } from "../ent";
 import { AlwaysAllowPrivacyPolicy, applyPrivacyPolicy } from "../privacy";
-import { memoizeNoArgs } from "../memoize";
+import { memoizeQuery } from "../memoize";
 import {
   emptyPaginationInfo,
   PaginationInfo,
@@ -99,13 +100,12 @@ export abstract class BaseEdgeQuery<
   private pagination?: Map<ID, PaginationInfo>;
   private memoizedloadEdges: () => Promise<Map<ID, TEdge[]>>;
   protected genIDInfosToFetch: () => Promise<IDInfo[]>;
-  private idMap?: Map<ID, TSource>;
-  private idsToFetch: ID[] = [];
 
   // if the column we're sorting by is not unique e.g. created_at, we add a secondary sort column which is used in the cursor
   // to break ties and ensure that we can paginate correctly
   protected cursorCol: string;
   private cursorPagination: QueryPagination<TEdge>;
+  private readonly read = readVersion();
   private limitAdded = false;
 
   constructor(
@@ -117,8 +117,8 @@ export abstract class BaseEdgeQuery<
     );
     this.cursorCol = options.cursorCol;
 
-    this.memoizedloadEdges = memoizeNoArgs(this.loadEdges.bind(this));
-    this.genIDInfosToFetch = memoizeNoArgs(
+    this.memoizedloadEdges = memoizeQuery(this.loadEdges.bind(this));
+    this.genIDInfosToFetch = memoizeQuery(
       this.genIDInfosToFetchImpl.bind(this),
     );
   }
@@ -262,6 +262,7 @@ export abstract class BaseEdgeQuery<
   };
 
   paginationInfo(): Map<ID, PaginationInfo> {
+    assertReader(this.read);
     this.assertQueryDispatched("paginationInfo");
     this.pagination ??= new Map();
     return this.pagination;
@@ -292,27 +293,21 @@ export abstract class BaseEdgeQuery<
     options: EdgeQueryableDataOptions,
   ): Promise<void>;
 
-  private addID(id: ID | TSource) {
-    if (typeof id === "object") {
-      this.idMap ??= new Map();
-      this.idMap.set(id.id, id);
-      this.idsToFetch.push(id.id);
-    } else {
-      this.idsToFetch.push(id);
-    }
-  }
-
   abstract getTableName(): string | Promise<string>;
 
   protected async genIDInfosToFetchImpl() {
-    await this.loadRawIDs(this.addID.bind(this));
-
-    return applyPrivacyPolicyForEdgeQ(
-      this.viewer,
-      this,
-      this.idsToFetch,
-      this.idMap,
-    );
+    const ids: ID[] = [];
+    let sources: Map<ID, TSource> | undefined;
+    await this.loadRawIDs((source) => {
+      if (typeof source === "object") {
+        sources ??= new Map();
+        sources.set(source.id, source);
+        ids.push(source.id);
+      } else {
+        ids.push(source);
+      }
+    });
+    return applyPrivacyPolicyForEdgeQ(this.viewer, this, ids, sources);
   }
 
   private _defaultEdgeQueryableOptions: EdgeQueryableDataOptions | undefined;
@@ -435,6 +430,9 @@ async function applyPrivacyPolicyForEdgeQ<
   await Promise.all(
     ids.map(async (id) => {
       const ent = map?.get(id) ?? (await edgeQ.sourceEnt(id));
+      if (ent) {
+        assertFresh(ent);
+      }
       const r = await applyPrivacyPolicy(
         viewer,
         edgeQ.getPrivacyPolicy(),

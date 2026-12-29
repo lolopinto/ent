@@ -13,6 +13,7 @@ const RegistrationSchema = new EntSchema({
   actions: [
     {
       operation: ActionOperation.Create,
+      transactionScope: "serializable",
       actionName: "AddRegistrationAction",
     },
   ],

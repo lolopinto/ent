@@ -109,6 +109,7 @@ func TestEntityOwnsOverriddenMixinReads(t *testing.T) {
 			"@snowtop/ent": ["src/index.ts"], "@snowtop/ent/*": ["src/*"], "src/*": [process.argv[1]+"/src/*"],
 		}});
 		const {DB, IDViewer} = require("@snowtop/ent");
+		const {withReadSnapshot, withTransactionScope} = require("@snowtop/ent/action");
 		delete process.env.DB_CONNECTION_STRING;
 		DB.initDB({connectionString: "sqlite:///"});
 		const {Profile, Account} = require("src/ent/internal");
@@ -126,6 +127,16 @@ func TestEntityOwnsOverriddenMixinReads(t *testing.T) {
 				const profile = await Profile.loadX(new IDViewer("person"), "person");
 				db.execSync("UPDATE profiles SET description = 'after'");
 				assert.equal(await profile.description(), "after");
+				// Cached values must not bypass the receiver check.
+				await assert.rejects(withReadSnapshot(() => profile.description()), /reload/);
+				await assert.rejects(withTransactionScope(async tx => {
+					const current = await Profile.loadX(profile.viewer, "person");
+					assert.equal(await current.description(), "after");
+					await tx.exec("UPDATE profiles SET description = 'provisional'");
+					const fresh = await Profile.loadX(profile.viewer, "person");
+					assert.equal(await fresh.description(), "provisional");
+					await current.description();
+				}), /reload/);
 				db.execSync("CREATE TABLE accounts (id TEXT, bio TEXT, account_code TEXT, account_tags TEXT, ranks TEXT, statuses TEXT)");
 				const tags = ["ONE", null, "TWO"], ranks = [1, null, 2], statuses = ["OPEN", null, "CLOSED"];
 				db.execSync("INSERT INTO accounts VALUES ('person', 'before', 'abc', ?, ?, ?)",
@@ -136,6 +147,11 @@ func TestEntityOwnsOverriddenMixinReads(t *testing.T) {
 				assert.deepEqual(account.ranks, ranks);
 				assert.deepEqual(account.statuses, statuses);
 				db.execSync("UPDATE accounts SET bio = 'after'");
+				// A failed attempt must not prime an unloaded field on the outer Ent.
+				await assert.rejects(withTransactionScope(async tx => {
+					await tx.exec("UPDATE accounts SET bio = 'rolled back'");
+					await account.description();
+				}), /reload/);
 				assert.equal(await account.description(), "after");
 			} finally {
 				await DB.getInstance().endPool();

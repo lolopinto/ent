@@ -1,3 +1,4 @@
+import { getContextCache } from "../context";
 import {
   ConfigurableLoaderFactory,
   Data,
@@ -274,7 +275,7 @@ export abstract class CustomEdgeQueryBase<
       this.edges.set(this.id, []);
       return;
     }
-    this.rowsVersion = this.viewer.context?.cache?.queryCacheVersion;
+    this.rowsVersion = getContextCache(this.viewer.context)?.queryCacheVersion;
     const rows = await loader.load(this.id);
 
     this.edges.set(this.id, rows);

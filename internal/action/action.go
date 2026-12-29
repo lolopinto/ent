@@ -19,7 +19,24 @@ import (
 	"github.com/lolopinto/ent/internal/field"
 )
 
+// Validate the declared options before expanding ActionOperation.Mutations.
+func validateTransactionScope(scope string, canFail bool) error {
+	if scope == "" {
+		return nil
+	}
+	if scope != "serializable" {
+		return fmt.Errorf("unsupported transactionScope %q", scope)
+	}
+	if canFail {
+		return errors.New("transactionScope cannot be combined with __canFailBETA")
+	}
+	return nil
+}
+
 func parseActionsFromInput(cfg codegenapi.Config, nodeName string, action *input.Action, fieldInfo *field.FieldInfo, opt *option) ([]Action, error) {
+	if err := validateTransactionScope(action.TransactionScope, action.CanFail); err != nil {
+		return nil, fmt.Errorf("%s %s: %w", nodeName, action.GetTSStringOperation(), err)
+	}
 	// exposeToGraphQL is inverse of HideFromGraphQL
 	exposeToGraphQL := !action.HideFromGraphQL
 	typ, err := getActionTypeFromOperation(action.Operation)
@@ -50,6 +67,7 @@ func parseActionsFromInput(cfg codegenapi.Config, nodeName string, action *input
 			action.CustomGraphQLName,
 			action.CustomInputName,
 			exposeToGraphQL,
+			action.TransactionScope,
 			fields,
 			nonEntFields,
 			opt,
@@ -98,6 +116,7 @@ func getActionsForMutationsType(cfg codegenapi.Config, nodeName string, fieldInf
 			"",
 			"",
 			exposeToGraphQL,
+			action.TransactionScope,
 			fields,
 			[]*field.NonEntField{},
 			opt,
@@ -119,6 +138,7 @@ func getActionsForMutationsType(cfg codegenapi.Config, nodeName string, fieldInf
 			"",
 			"",
 			exposeToGraphQL,
+			action.TransactionScope,
 			fields,
 			[]*field.NonEntField{},
 			opt,
@@ -140,6 +160,7 @@ func getActionsForMutationsType(cfg codegenapi.Config, nodeName string, fieldInf
 			"",
 			"",
 			exposeToGraphQL,
+			action.TransactionScope,
 			fields,
 			[]*field.NonEntField{},
 			opt,
@@ -321,9 +342,12 @@ func getNonEntFieldsFromAssocGroup(
 	return fields, nil
 }
 
-func getEdgeActionType(actionStr string) (concreteEdgeActionType, error) {
+func getEdgeActionType(nodeName string, action *edge.EdgeAction) (concreteEdgeActionType, error) {
+	if err := validateTransactionScope(action.TransactionScope, action.CanFail); err != nil {
+		return nil, fmt.Errorf("%s %s: %w", nodeName, action.Action, err)
+	}
 	var typ concreteEdgeActionType
-	switch actionStr {
+	switch action.Action {
 	case "ent.AddEdgeAction":
 		typ = &addEdgeActionType{}
 	case "ent.RemoveEdgeAction":
@@ -331,7 +355,7 @@ func getEdgeActionType(actionStr string) (concreteEdgeActionType, error) {
 	case "ent.EdgeGroupAction":
 		typ = &groupEdgeActionType{}
 	default:
-		return nil, fmt.Errorf("invalid action type %s for edge action", actionStr)
+		return nil, fmt.Errorf("invalid action type %s for edge action", action.Action)
 	}
 	return typ, nil
 }
@@ -344,7 +368,7 @@ func processEdgeActions(cfg codegenapi.Config, nodeName string, assocEdge *edge.
 	actions := make([]Action, len(edgeActions))
 
 	for idx, edgeAction := range edgeActions {
-		typ, err := getEdgeActionType(edgeAction.Action)
+		typ, err := getEdgeActionType(nodeName, edgeAction)
 		if err != nil {
 			return nil, err
 		}
@@ -388,7 +412,7 @@ func processEdgeGroupActions(cfg codegenapi.Config, nodeName string, assocGroup 
 	actions := make([]Action, len(edgeActions))
 
 	for idx, edgeAction := range edgeActions {
-		actionType, err := getEdgeActionType(edgeAction.Action)
+		actionType, err := getEdgeActionType(nodeName, edgeAction)
 		if err != nil {
 			return nil, err
 		}
@@ -509,6 +533,7 @@ func getCommonInfo(
 	typ concreteNodeActionType,
 	customActionName, customGraphQLName, customInputName string,
 	exposeToGraphQL bool,
+	transactionScope string,
 	fields []*field.Field,
 	nonEntFields []*field.NonEntField,
 	opt *option) commonActionInfo {
@@ -522,6 +547,7 @@ func getCommonInfo(
 		ActionInputName:  getActionInputNameForNodeActionType(cfg, typ, nodeName, customInputName),
 		GraphQLInputName: getGraphQLInputNameForNodeActionType(cfg, typ, nodeName, customInputName),
 		ExposeToGraphQL:  exposeToGraphQL,
+		transactionScope: transactionScope,
 		Fields:           fields,
 		NonEntFields:     nonEntFields,
 		NodeInfo:         nodeinfo.GetNodeInfo(nodeName),
@@ -548,6 +574,7 @@ func getCommonInfoForEdgeAction(
 		ActionInputName:  getActionInputNameForEdgeActionType(cfg, typ, assocEdge, nodeName, edgeAction.CustomInputName),
 		GraphQLInputName: getGraphQLInputNameForEdgeActionType(cfg, typ, assocEdge, nodeName, edgeAction.CustomInputName),
 		ExposeToGraphQL:  edgeAction.ExposeToGraphQL,
+		transactionScope: edgeAction.TransactionScope,
 		Edges: []*edge.AssociationEdge{
 			assocEdge,
 		},
@@ -583,6 +610,7 @@ func getCommonInfoForGroupEdgeAction(
 		ActionInputName:  getActionInputNameForEdgeActionType(cfg, typ, assocEdgeGroup, nodeName, edgeAction.CustomInputName),
 		GraphQLInputName: getGraphQLInputNameForEdgeActionType(cfg, typ, assocEdgeGroup, nodeName, edgeAction.CustomInputName),
 		ExposeToGraphQL:  edgeAction.ExposeToGraphQL,
+		transactionScope: edgeAction.TransactionScope,
 		NonEntFields:     fields,
 		NodeInfo:         nodeinfo.GetNodeInfo(nodeName),
 		Operation:        typ.getOperation(),

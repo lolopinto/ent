@@ -119,18 +119,24 @@ export class EditUserAllFieldsActionBase
     input: EditUserAllFieldsRelativeInput,
   ) {
     this.viewer = viewer;
-    let expressions = new Map<string, Clause>();
+    const expressions = new Map<string, Clause>();
     const data = user.___getRawDBData();
-    // @ts-expect-error converted below
-    this.input = input;
+    // Preserve the caller's relative operands across retries. Copy only
+    // when the first expression needs an absolute value for the builder.
+    let convertedInput: EditUserAllFieldsRelativeInput | undefined;
     if (input.timeInMs !== undefined) {
-      input.timeInMs = maybeConvertRelativeInputPlusExpressions(
+      const value = maybeConvertRelativeInputPlusExpressions(
         input.timeInMs,
         "time_in_ms",
         data.time_in_ms,
         expressions,
       );
+      if (expressions.has("time_in_ms")) {
+        convertedInput ??= { ...input };
+        convertedInput.timeInMs = value;
+      }
     }
+    this.input = (convertedInput ?? input) as EditUserAllFieldsInput;
     this.builder = new UserBuilder(
       this.viewer,
       WriteOperation.Edit,
