@@ -274,6 +274,74 @@ test("grouped edge reads preserve Ent, edge, and metadata caches", async () => {
   expect(sql.some((query) => query.includes("row_number()"))).toBe(true);
 });
 
+test.each(["grouped", "clause", "edge"])(
+  "final validation returns every repeated %s loader result",
+  async (kind) => {
+    const owner = await create();
+    const edgeType = randomUUID();
+    if (kind === "edge") {
+      const target = await create();
+      await DB.getInstance()
+        .getPool()
+        .query(
+          "INSERT INTO assoc_edge_config (edge_type, edge_name, symmetric_edge, edge_table, created_at, updated_at) VALUES ($1, 'ValidationPeers', false, 'cached_account_edges', now(), now())",
+          [edgeType],
+        );
+      const action = new SimpleAction(
+        viewer,
+        schema,
+        new Map(),
+        WriteOperation.Edit,
+        owner,
+      );
+      action.builder.orchestrator.addOutboundEdge(
+        target.id,
+        edgeType,
+        target.nodeType,
+      );
+      await action.saveX();
+    }
+    const factory =
+      kind === "edge"
+        ? new AssocEdgeLoaderFactory(edgeType, AssocEdge)
+        : new QueryLoaderFactory({
+            ...loader,
+            ...(kind === "grouped"
+              ? { groupCol: "id" }
+              : { clause: Eq("id", owner.id) }),
+          });
+    const ids =
+      kind === "clause" ? [owner.id, owner.id] : [owner.id, randomUUID(), owner.id];
+    const expected = kind === "clause" ? [1, 1] : [1, 0, 1];
+    const readBatch = async () => {
+      const reader = factory.createLoader(context);
+      const groups = await Promise.all(ids.map((id) => reader.load(id)));
+      return groups.map((rows) => rows.length);
+    };
+    let finalCounts: number[] | undefined;
+    await withTransactionScope(async () => {
+      expect(await readBatch()).toEqual(expected);
+      const action = Object.assign(
+        new SimpleAction(
+          viewer,
+          schema,
+          new Map([["balance", 80]]),
+          WriteOperation.Edit,
+          await load(owner.id),
+        ),
+        {
+          async validateBeforeCommit() {
+            finalCounts = await readBatch();
+          },
+        },
+      );
+      await action.saveX();
+    });
+    expect(finalCounts).toEqual(expected);
+    expect((await load(owner.id)).data.balance).toBe(80);
+  },
+);
+
 test.each([
   "query",
   "queryAll",

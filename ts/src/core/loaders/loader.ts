@@ -160,6 +160,28 @@ function batchIdentity(
       };
 }
 
+// DataLoader normally coalesces repeated keys through its cache. During
+// final validation keep that guarantee only within the dispatched batch.
+// Grouped loaders assign each key to one result slot.
+function uncachedBatch<K, V>(load: BatchLoadFn<K, V>): BatchLoadFn<K, V> {
+  return async (keys) => {
+    const positions = new Map<K, number>();
+    for (const key of keys) {
+      if (!positions.has(key)) {
+        positions.set(key, positions.size);
+      }
+    }
+    if (positions.size === keys.length) {
+      return load(keys);
+    }
+    const results = await load(Array.from(positions.keys()));
+    if (results.length !== positions.size) {
+      throw new Error("expected one loader result per distinct key");
+    }
+    return keys.map((key) => results[positions.get(key)!]);
+  };
+}
+
 export class InstrumentedDataLoader<K, V> extends DataLoader<K, V> {
   private readonly version = readVersion();
 
@@ -207,6 +229,7 @@ export class InstrumentedDataLoader<K, V> extends DataLoader<K, V> {
       }
       return batchLoadFn(keys);
     };
+    const validating = getTransactionState()?.validating;
     const loaderOptions =
       options.cacheMap && metrics.tableName
         ? {
@@ -219,10 +242,8 @@ export class InstrumentedDataLoader<K, V> extends DataLoader<K, V> {
           }
         : options;
     super(
-      wrappedBatchFn,
-      getTransactionState()?.validating
-        ? { ...loaderOptions, cache: false }
-        : loaderOptions,
+      validating ? uncachedBatch(wrappedBatchFn) : wrappedBatchFn,
+      validating ? { ...options, cache: false } : loaderOptions,
     );
   }
 }

@@ -1,10 +1,10 @@
-import type { GraphQLSchema } from "graphql";
+import type { GraphQLFieldResolver, GraphQLSchema } from "graphql";
 import {
   withTransactionScope,
   type TransactionOptions,
 } from "../core/transaction";
 
-const wrapped = new WeakSet<object>();
+const wrapped = new WeakSet<GraphQLFieldResolver<unknown, unknown>>();
 
 /**
  * Opt selected mutation resolvers into a transaction at schema composition.

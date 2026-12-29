@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import type { Builder } from "../action/action";
 import type { Context, Data, Ent, ID } from "./base";
 import type { assocEdgeLoader } from "./ent";
 import type { Client, Queryer } from "./db";
@@ -82,7 +83,7 @@ export class TransactionAttempt {
   executing = false;
   validating = false;
   readonly validators = new Set<ScopeValidator>();
-  readonly written = new WeakSet<object>();
+  readonly written = new WeakSet<Builder<Ent>>();
   readonly afterCommit: (() => Promise<void>)[] = [];
   private readonly locals = new Map<unknown, unknown>();
   private readonly reads = new Map<unknown, unknown>();

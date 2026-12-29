@@ -51,7 +51,7 @@ await withTransactionScope(async () => {
 });
 ```
 
-Here the outer command uses the default of zero retries. Calling `removeAdmin` independently allows two retries. Nested writes require explicit joining and the same isolation level as the owner. A rejected joined callback fails the writer even if its caller catches the error. There are no savepoints or independent inner commits. Keep initial loads, generated helper calls and action construction inside the callback so a failure at any of those steps can abort the operation.
+Here the outer command uses the default of zero retries. Calling `removeAdmin` independently allows two retries. Nested writes require explicit joining and the same isolation level as the owner. A rejected joined callback fails the writer even if its caller catches the error. There are no savepoints or independent inner commits. A generated helper like `saveXFromID` can fail during its initial load, before Ent starts the save. Let that error escape the transaction callback, or wrap the whole helper in a joined callback as above if the caller needs to catch it.
 
 When replacing a shared application lock, migrate every writer of the protected data together, including background jobs and scripts. Keep operation IDs and submitted review inputs stable. On every attempt, recheck permissions, receipts and expected revisions against fresh data. A changed decision may require a new review. Return responses only after the transaction resolves.
 
