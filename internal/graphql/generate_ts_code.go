@@ -3463,7 +3463,12 @@ func buildActionFieldConfig(processor *codegen.Processor, nodeData *schema.NodeD
 		}
 	}
 
-	// TODO these are just all imports, we don't care where from
+	if scope := a.GetTransactionScope(); scope != "" {
+		// Include saveXFromID's initial load, before the action even exists.
+		argImports = append(argImports, tsimport.NewEntActionImportPath("withTransactionScope"))
+		result.FunctionContents = append([]string{"return withTransactionScope(async () => {"}, result.FunctionContents...)
+		result.FunctionContents = append(result.FunctionContents, fmt.Sprintf("}, { isolationLevel: %q, join: true });", scope))
+	}
 	result.ArgImports = argImports
 
 	return result, nil

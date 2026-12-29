@@ -4,10 +4,6 @@ import { EditSearchDocumentActionBase } from "../../generated/search_document/ac
 export type { SearchDocumentEditInput } from "../../generated/search_document/actions/edit_search_document_action_base";
 
 export default class EditSearchDocumentAction extends EditSearchDocumentActionBase {
-  requiresTransactionScope() {
-    return "serializable" as const;
-  }
-
   async validateBeforeCommit() {
     const reserved = await SearchDocument.loadCustomCount({
       query: "SELECT count(*) AS count FROM matrix_pg_search_documents WHERE id = $1 AND title = $2",

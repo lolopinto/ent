@@ -651,6 +651,7 @@ type EdgeAction struct {
 	ActionOnlyFields  []*ActionField      `json:"actionOnlyFields,omitempty"`
 	CanViewerDo       *CanViewerDo        `json:"canViewerDo,omitempty"`
 	CanFail           bool                `json:"__canFailBETA,omitempty"`
+	TransactionScope  string              `json:"transactionScope,omitempty"`
 }
 
 func getTSStringOperation(op ent.ActionOperation) string {
@@ -699,6 +700,7 @@ type Action struct {
 	ActionOnlyFields  []*ActionField      `json:"actionOnlyFields,omitempty"`
 	CanViewerDo       *CanViewerDo        `json:"canViewerDo,omitempty"`
 	CanFail           bool                `json:"__canFailBETA,omitempty"`
+	TransactionScope  string              `json:"transactionScope,omitempty"`
 }
 
 func (a *Action) GetTSStringOperation() string {

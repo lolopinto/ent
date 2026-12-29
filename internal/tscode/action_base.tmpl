@@ -213,6 +213,12 @@ export class {{$actionName}} implements {{useTypeImport "Action"}}<{{$node}}, {{
     {{end -}}
   }
 
+  {{if $action.GetTransactionScope -}}
+  requiresTransactionScope() {
+    return "{{$action.GetTransactionScope}}" as const;
+  }
+
+  {{end -}}
   getPrivacyPolicy(): {{useTypeImport "PrivacyPolicy"}}<{{$node}},{{$viewerType}}> {
     {{ if .NodeData.HasDefaultActionPrivacy}}
       {{ reserveDefaultImport .NodeData.GetSchemaPath "schema" -}}

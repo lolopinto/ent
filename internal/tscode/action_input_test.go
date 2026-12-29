@@ -64,3 +64,35 @@ func TestRelativeEditInputCopyOnWrite(t *testing.T) {
 	out, err := cmd.CombinedOutput()
 	require.NoError(t, err, "%s", out)
 }
+
+func TestGeneratedActionTransactionScope(t *testing.T) {
+	useSQLiteForCodegen(t)
+	root := t.TempDir()
+	s, err := schema.ParseFromInputSchema(&codegenapi.DummyConfig{}, &input.Schema{
+		Nodes: map[string]*input.Node{"Account": {
+			Fields: []*input.Field{
+				{Name: "id", Type: &input.FieldType{DBType: input.UUID}, PrimaryKey: true},
+				{Name: "balance", Type: &input.FieldType{DBType: input.Int}},
+			},
+			Actions: []*input.Action{
+				{Operation: ent.CreateAction},
+				{Operation: ent.EditAction, HideFromGraphQL: true, TransactionScope: "serializable"},
+			},
+		}},
+	}, base.TypeScript)
+	require.NoError(t, err)
+	processor, err := codegen.NewTestCodegenProcessor(filepath.Join(root, "src/schema"), s, &codegen.CodegenConfig{})
+	require.NoError(t, err)
+	require.NoError(t, processor.Run([]codegen.Step{new(Step)}, "", codegen.DisablePrompts(), codegen.DisableFormat(), codegen.FromTest()))
+
+	read := func(file string) string {
+		t.Helper()
+		b, err := os.ReadFile(filepath.Join(root, "src/ent/generated/account/actions", file))
+		require.NoError(t, err)
+		return string(b)
+	}
+	require.NotContains(t, read("create_account_action_base.ts"), "requiresTransactionScope")
+	edit := read("edit_account_action_base.ts")
+	require.Contains(t, edit, "requiresTransactionScope()")
+	require.Contains(t, edit, `return "serializable" as const`)
+}

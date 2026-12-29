@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { graphql, GraphQLInputObjectType } from "graphql";
 import { LoggedOutViewer } from "@snowtop/ent";
+import { encodeGQLID } from "@snowtop/ent/graphql";
+import DeleteContactAction from "./ent/contact/actions/delete_contact_action";
 import { withReadSnapshot, withTransactionScope } from "@snowtop/ent/action";
 import type { ID } from "@snowtop/ent";
 import DB from "@snowtop/ent/core/db";
@@ -263,6 +265,20 @@ async function main() {
       "PASS: internal INSERT/EDIT assignments persist; dbOnly and untouched server defaults remain DB-owned",
     );
     await verifyInternalRelationships(client, seededID, created.id);
+
+    // The schema requires a scope for direct calls and supplies it to GraphQL.
+    await assert.rejects(
+      DeleteContactAction.saveXFromID(viewer, nullContact.id),
+      /action requires withTransactionScope/,
+    );
+    const deleted = await graphql({
+      schema,
+      source: "mutation Delete($input: ContactDeleteInput!) { contactDelete(input: $input) { __typename } }",
+      variableValues: { input: { id: encodeGQLID(nullContact) } },
+      contextValue: { getViewer: () => viewer },
+    });
+    assert.ifError(deleted.errors?.[0]);
+    assert.equal(await Contact.load(viewer, nullContact.id), null);
   } finally {
     client.release();
     await db.endPool();

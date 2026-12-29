@@ -134,18 +134,18 @@ A generated helper such as `saveXFromID` can fail during its initial load, befor
 
 ### Requiring a scope and checking the final state
 
-Suppose every team must have an administrator. Two actions can each pass a validator and together remove the last two administrators. Use `validateBeforeCommit` to check the team after **all** saves. Use serializable isolation and enforce this check everywhere an administrator can be removed or demoted, including bulk updates and background jobs.
+Suppose every team must have an administrator. Two actions can each pass a validator and together remove the last two administrators. Use `validateBeforeCommit` to check the team after **all** saves. Enforce this check everywhere an administrator can be removed or demoted, including bulk updates and background jobs.
+
+Set [`transactionScope: "serializable"`](/docs/ent-schema/actions#transactionscope) on the membership edit action in the schema. Then implement the check on the action class.
 
 ```ts
 import DB, { Dialect } from "@snowtop/ent/core/db";
 import type { ScopeValidationContext } from "@snowtop/ent/action";
 import { EditMembershipActionBase } from "../../generated/membership/actions/edit_membership_action_base";
 
-export default class EditMembershipAction extends EditMembershipActionBase {
-  requiresTransactionScope() {
-    return "serializable" as const;
-  }
+export type { MembershipEditInput } from "../../generated/membership/actions/edit_membership_action_base";
 
+export default class EditMembershipAction extends EditMembershipActionBase {
   async validateBeforeCommit(ctx: ScopeValidationContext) {
     const param = DB.getDialect() === Dialect.SQLite ? "?" : "$1";
     const result = await ctx.query(
@@ -159,7 +159,7 @@ export default class EditMembershipAction extends EditMembershipActionBase {
 }
 ```
 
-Defining `validateBeforeCommit` requires a scope. To require a scope without a final check, implement `requiresTransactionScope() { return true; }`. These requirements also apply to builder saves and trigger children.
+Defining `validateBeforeCommit` alone requires the caller to open a scope. A hand-written action can also implement `requiresTransactionScope()` and return `true` for any write scope or `"serializable" as const` for serializable isolation. These requirements apply to builder saves and trigger children too. If a trigger needs a scope, start it at the parent action.
 
 Ent runs the check once per executed action. Skipped changesets and standalone validation do not schedule checks. Throwing rolls back the whole transaction and discards its callbacks and observers.
 
@@ -185,55 +185,33 @@ Nested reads reuse an existing snapshot or a serializable writer. Inside a write
 
 ## Generated GraphQL mutations
 
-### One transaction per field
+Set `transactionScope` on the actions whose generated mutations need a scope. For example, this schema gives `membershipEdit` a serializable transaction and leaves `membershipCreate` unchanged.
 
-At schema initialization, pass the mutation field names to `useTransactionScopes`. The scope starts before the resolver's generated ID lookups and commits before GraphQL resolves the payload fields.
+```ts title="src/schema/membership_schema.ts"
+import { ActionOperation, BooleanType, EntSchema, UUIDType } from "@snowtop/ent/schema";
 
-```ts
-import { useTransactionScopes } from "@snowtop/ent/graphql";
-import schema from "./generated/schema";
-
-useTransactionScopes(schema, {
-  accountEdit: { maxRetries: 2 },
-  membershipDelete: {},
+export default new EntSchema({
+  tableName: "members",
+  fields: {
+    teamID: UUIDType(),
+    admin: BooleanType(),
+  },
+  actions: [
+    { operation: ActionOperation.Create },
+    {
+      operation: ActionOperation.Edit,
+      fields: ["admin"],
+      transactionScope: "serializable",
+    },
+  ],
 });
 ```
 
-Throw in the resolver to abort its transaction. Enable retries only if the entire resolver can run again safely. An error in a payload or a later mutation field cannot undo a field that already committed.
+The generated resolver opens the scope before loading the membership by ID. It makes one attempt and commits after the save and [final checks](#requiring-a-scope-and-checking-the-final-state), before GraphQL resolves the payload fields. An error in the payload or a later mutation field cannot undo that commit.
 
-### One transaction for the whole operation
+Only the schema option generates this wrapper. If you call the action directly, open `withTransactionScope` before loading the row. The generated action checks for serializable isolation even when called from a job or a custom resolver.
 
-To commit all mutation fields together, run `graphql()` inside `withTransactionScope`. Leave the fields unwrapped or configure **each** with `join: true` and the same isolation level as the outer scope.
-
-GraphQL can return both data and errors. Throw inside the callback on **any** error, including a payload error. Wrapping `createGraphQLFetchHandler` alone can commit earlier writes because that handler returns an HTTP `Response` even when execution reports errors.
-
-For example, in a Fetch handler that has already parsed and validated a JSON request body, build a fresh context on each attempt and create the response after commit.
-
-```ts
-import { graphql } from "graphql";
-import { withTransactionScope } from "@snowtop/ent/action";
-import { buildFetchContext } from "@snowtop/ent/auth";
-import schema from "./generated/schema";
-
-const { result, headers } = await withTransactionScope(async () => {
-  const context = await buildFetchContext(request, authenticate);
-  const result = await graphql({
-    schema,
-    source: body.query,
-    operationName: body.operationName ?? undefined,
-    variableValues: body.variables,
-    contextValue: context,
-  });
-  if (result.errors?.length) {
-    throw result.errors[0];
-  }
-  return { result, headers: context.responseHeaders };
-});
-
-const response = Response.json(result, { headers });
-```
-
-Handle a rejection outside the scope. Discard any partial data for writes that rolled back.
+If a serializable write scope is already open, the resolver joins it. The outer caller owns the commit and retries. To make several writes atomic, put them in one mutation and [compose the commands](#composing-commands) inside that scope.
 
 ## Application state and commit callbacks
 

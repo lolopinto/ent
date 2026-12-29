@@ -59,6 +59,7 @@ type Action interface {
 	TransformsDelete() bool
 	GetCanViewerDo() *input.CanViewerDo
 	CanFail() bool
+	GetTransactionScope() string
 }
 
 type ActionField interface {
@@ -104,6 +105,9 @@ func (info *ActionInfo) GetByName(name string) Action {
 
 func (info *ActionInfo) addActions(actions ...Action) error {
 	for _, action := range actions {
+		if scope := action.GetTransactionScope(); scope != "" && scope != "serializable" {
+			return fmt.Errorf("unsupported transactionScope %q for action %s", scope, action.GetActionName())
+		}
 		info.Actions = append(info.Actions, action)
 		actionName := action.GetActionName()
 		_, ok := info.actionMap[actionName]
@@ -142,10 +146,11 @@ type commonActionInfo struct {
 	tsEnums          []*enum.Enum
 	gqlEnums         []*enum.GQLEnum
 	nodeinfo.NodeInfo
-	tranformsDelete bool
-	primaryKeyField *field.Field
-	canViewerDo     *input.CanViewerDo
-	canFail         bool
+	tranformsDelete  bool
+	primaryKeyField  *field.Field
+	canViewerDo      *input.CanViewerDo
+	canFail          bool
+	transactionScope string
 }
 
 func (action *commonActionInfo) GetActionName() string {
@@ -254,6 +259,10 @@ func (action *commonActionInfo) getCommonInfo() commonActionInfo {
 
 func (action *commonActionInfo) GetCanViewerDo() *input.CanViewerDo {
 	return action.canViewerDo
+}
+
+func (action *commonActionInfo) GetTransactionScope() string {
+	return action.transactionScope
 }
 
 func (action *commonActionInfo) CanFail() bool {

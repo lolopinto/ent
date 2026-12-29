@@ -14,6 +14,7 @@ import (
 func compareCommonActionInfo(action1, action2 commonActionInfo) bool {
 	return action1.ActionName == action2.ActionName &&
 		action1.ExposeToGraphQL == action2.ExposeToGraphQL &&
+		action1.transactionScope == action2.transactionScope &&
 		action1.ActionInputName == action2.ActionInputName &&
 		action1.GraphQLInputName == action2.GraphQLInputName &&
 		action1.GraphQLName == action2.GraphQLName &&

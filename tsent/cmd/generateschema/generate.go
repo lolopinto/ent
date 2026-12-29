@@ -305,6 +305,7 @@ func getEdgeAction(action *input.EdgeAction) kv.Object {
 	)
 	appendQuotedValue(&actionKv, "actionName", action.CustomActionName)
 	appendQuotedValue(&actionKv, "graphQLName", action.CustomGraphQLName)
+	appendQuotedValue(&actionKv, "transactionScope", action.TransactionScope)
 	appendQuotedValue(&actionKv, "inputName", action.CustomInputName)
 	appendBoolean(&actionKv, action.HideFromGraphQL, "hideFromGraphQL")
 
@@ -369,6 +370,7 @@ func ActionObjectCall(a *input.Action) *kv.Object {
 	appendQuotedValue(o, "actionName", a.CustomActionName)
 	appendQuotedValue(o, "inputName", a.CustomInputName)
 	appendQuotedValue(o, "graphQLName", a.CustomGraphQLName)
+	appendQuotedValue(o, "transactionScope", a.TransactionScope)
 	appendBoolean(o, a.HideFromGraphQL, "hideFromGraphQL")
 
 	if len(a.ActionOnlyFields) > 0 {

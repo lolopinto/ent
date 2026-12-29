@@ -1,7 +1,7 @@
 // The harness must resolve the package installed in this generated app.
 const assert = require("node:assert/strict");
 const { realpathSync } = require("node:fs");
-const { createGraphQLFetchHandler, useTransactionScopes } = require("@snowtop/ent/graphql");
+const { createGraphQLFetchHandler } = require("@snowtop/ent/graphql");
 const {
   DB,
   IDViewer,
@@ -232,6 +232,13 @@ async function run() {
 
   const create = (title) => Create.create(viewer, { ...fields, ...keys(title), title });
   const first = await create("one").saveX();
+  await assert.rejects(
+    withTransactionScope(
+      () => Edit.saveXFromID(viewer, first.id, { title: "weak isolation" }),
+      { isolationLevel: "read committed" },
+    ),
+    /action requires a serializable transaction scope/,
+  );
   const second = await create("two").saveX();
   assert.equal(
     await SearchDocument.load(new LoggedOutViewer(), first.id),
@@ -264,7 +271,6 @@ async function run() {
     );
   assert.deepEqual(rows, []);
 
-  useTransactionScopes(schema, { searchDocumentEdit: {} });
   const handle = createGraphQLFetchHandler({
     schema,
     authenticate: () => viewer,
@@ -302,16 +308,29 @@ async function run() {
   });
   // The resolver must enter the scope before the generated ID load. The
   // action's final check sees the edit and can still roll the write back.
-  const rejected = await execute({
-    schema,
-    source: `mutation Edit($input: SearchDocumentEditInput!) {
-      searchDocumentEdit(input: $input) { searchDocument { title } }
-    }`,
-    variableValues: { input: { id, title: "reserved" } },
-    contextValue: { getViewer: () => viewer },
-  });
+  const editDocument = (title) =>
+    execute({
+      schema,
+      source: `mutation Edit($input: SearchDocumentEditInput!) {
+        searchDocumentEdit(input: $input) { searchDocument { title } }
+      }`,
+      variableValues: { input: { id, title } },
+      contextValue: { getViewer: () => viewer },
+    });
+  const rejected = await editDocument("reserved");
   assert.equal(rejected.errors?.[0].message, "reserved document title");
   assert.equal(getTransactionScope(), undefined);
+
+  // A successful resolver inside an existing writer must leave commit to its owner.
+  await assert.rejects(
+    withTransactionScope(async () => {
+      const edited = await editDocument("provisional");
+      assert.ifError(edited.errors?.[0]);
+      assert.equal(edited.data.searchDocumentEdit.searchDocument.title, "provisional");
+      throw new Error("owner rollback");
+    }),
+    /owner rollback/,
+  );
   assert.equal(
     (await db.getPool().query(
       "SELECT count(*)::int AS count FROM matrix_pg_search_documents WHERE title = 'three'",

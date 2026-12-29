@@ -295,3 +295,37 @@ func TestNestedActionInputImportsReferencedActionInput(t *testing.T) {
 	assert.Regexp(t, `context:\s*Context<`, string(contents))
 	assert.Contains(t, string(contents), "type: AddressEventActivityCreateInput")
 }
+
+func TestGeneratedTransactionScope(t *testing.T) {
+	s := testhelper.ParseSchemaForTest(t, map[string]string{
+		"account.ts": testhelper.GetCodeWithSchema(`
+			import {EntSchema, ActionOperation, IntegerType} from "{schema}";
+			export default new EntSchema({
+				fields: {balance: IntegerType()},
+				actions: [
+					{operation: ActionOperation.Create},
+					{operation: ActionOperation.Edit, transactionScope: "serializable", graphQLName: "debit"},
+					{operation: ActionOperation.Delete, transactionScope: "serializable"},
+				],
+			});`),
+	})
+	processor, err := codegen.NewTestCodegenProcessor("src/schema", s, &codegen.CodegenConfig{})
+	require.NoError(t, err)
+	node := s.Nodes["Account"].NodeData
+	for _, name := range []string{"CreateAccountAction", "EditAccountAction", "DeleteAccountAction"} {
+		t.Run(name, func(t *testing.T) {
+			a := node.ActionInfo.GetByName(name)
+			require.NotNil(t, a)
+			cfg, err := buildActionFieldConfig(processor, node, a)
+			require.NoError(t, err)
+			body := strings.Join(cfg.FunctionContents, "\n")
+			if name == "CreateAccountAction" {
+				require.NotContains(t, body, "withTransactionScope")
+				return
+			}
+			require.True(t, strings.HasPrefix(body, "return withTransactionScope(async () => {"), body)
+			require.Contains(t, body, name+".saveXFromID(")
+			require.Contains(t, body, "join: true")
+		})
+	}
+}

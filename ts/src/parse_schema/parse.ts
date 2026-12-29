@@ -179,11 +179,11 @@ function processEdgeGroups(
     if (group.nullStates && !Array.isArray(group.nullStates)) {
       group.nullStates = [group.nullStates];
     }
-    let group2 = { ...group } as ProcessedAssocEdgeGroup;
-    if (group.edgeAction) {
-      group2.edgeAction = processAction(group.edgeAction);
-    }
-    processedSchema.assocEdgeGroups.push(group2);
+    processedSchema.assocEdgeGroups.push({
+      ...group,
+      assocEdges: processEdges(group.assocEdges),
+      edgeAction: group.edgeAction && processAction(group.edgeAction),
+    });
   }
 }
 
@@ -428,7 +428,11 @@ type ProcessedSchema = Omit<
     hasDefaultActionPrivacy?: boolean;
   };
 
-type ProcessedAssocEdgeGroup = Omit<AssocEdgeGroup, "edgeAction"> & {
+type ProcessedAssocEdgeGroup = Omit<
+  AssocEdgeGroup,
+  "assocEdges" | "edgeAction"
+> & {
+  assocEdges: ProcessedAssocEdge[];
   edgeAction?: OutputAction;
 };
 
@@ -440,6 +444,12 @@ type OutputAction = Omit<Action, "actionOnlyFields" | "canViewerDo"> & {
 function processAction(
   action: Action | EdgeAction | EdgeGroupAction,
 ): OutputAction {
+  if (
+    action.transactionScope !== undefined &&
+    action.transactionScope !== "serializable"
+  ) {
+    throw new Error('transactionScope must be "serializable" when specified');
+  }
   const ret = { ...action } as OutputAction;
   if (action.actionOnlyFields !== undefined) {
     let actionOnlyFields: ProcessedActionField[] = action.actionOnlyFields.map(

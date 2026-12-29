@@ -60,6 +60,7 @@ const AccountSchema = new EntSchema({
     },
     {
       operation: ActionOperation.Delete,
+      transactionScope: "serializable",
     },
   ],
 });

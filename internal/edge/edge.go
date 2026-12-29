@@ -1161,6 +1161,7 @@ type EdgeAction struct {
 	ActionOnlyFields  []*input.ActionField
 	CanViewerDo       *input.CanViewerDo
 	CanFail           bool
+	TransactionScope  string
 }
 
 type AssociationEdgeGroup struct {
@@ -1341,6 +1342,7 @@ func edgeActionsFromInput(actions []*input.EdgeAction) ([]*EdgeAction, error) {
 			ActionOnlyFields:  action.ActionOnlyFields,
 			CanViewerDo:       action.CanViewerDo,
 			CanFail:           action.CanFail,
+			TransactionScope:  action.TransactionScope,
 		}
 	}
 	return ret, nil
