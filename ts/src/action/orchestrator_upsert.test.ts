@@ -411,6 +411,171 @@ function commonTests() {
     });
   });
 
+  test("a plain save keeps the last input for the same edge", async () => {
+    const target = await createUserAction(randomEmail()).saveX();
+    const action = createUserAction(randomEmail());
+    const { orchestrator } = action.builder;
+    orchestrator.addOutboundEdge(target.id, "edge", "User", {
+      conditional: true,
+      data: "first",
+    });
+    orchestrator.addOutboundEdge(target.id, "edge", "User", { data: "last" });
+
+    const user = await action.saveX();
+    expect(await loadEdges({ id1: user.id, edgeType: "edge" })).toMatchObject([
+      { id2: target.id, data: "last" },
+    ]);
+  });
+
+  test.each([
+    "save",
+    "upsert",
+  ])("%s inserts conditional edges queued before choosing how to save", async (method) => {
+    const target = await createUserAction(randomEmail()).saveX();
+    const action = createUserAction(randomEmail());
+    const { orchestrator } = action.builder;
+    orchestrator.addOutboundEdge(target.id, "edge", "User", {
+      conditional: true,
+    });
+    if (method === "upsert") {
+      orchestrator.setOnConflictOptions({ onConflictCols: ["email_address"] });
+    }
+
+    const user = await action.saveX();
+    expect(await loadEdges({ id1: user.id, edgeType: "edge" })).toMatchObject([
+      { id2: target.id },
+    ]);
+  });
+
+  test.each([
+    "nothing",
+    "update",
+  ])("do %s skips a conditional edge queued before the upsert", async (mode) => {
+    const email = randomEmail();
+    const existing = await createUserAction(email).saveX();
+    const regular = await createUserAction(randomEmail()).saveX();
+    const conditional = await createUserAction(randomEmail()).saveX();
+    const action = createUserAction(email);
+    const { orchestrator } = action.builder;
+    orchestrator.addOutboundEdge(regular.id, "edge", "User");
+    orchestrator.addOutboundEdge(conditional.id, "edge", "User", {
+      conditional: true,
+    });
+    orchestrator.setOnConflictOptions({
+      onConflictCols: ["email_address"],
+      updateCols: mode === "update" ? ["updated_at"] : undefined,
+    });
+
+    const user = await action.saveX();
+    expect(user.id).toBe(existing.id);
+    expect(await loadEdges({ id1: user.id, edgeType: "edge" })).toMatchObject([
+      { id2: regular.id },
+    ]);
+    expect(
+      await loadEdges({ id1: conditional.id, edgeType: "inverseEdge" }),
+    ).toEqual([]);
+  });
+
+  test("upsert inserts all conditional edges of the same type", async () => {
+    const first = await createUserAction(randomEmail()).saveX();
+    const second = await createUserAction(randomEmail()).saveX();
+    const action = createUserAction(randomEmail());
+    const { orchestrator } = action.builder;
+    orchestrator.setOnConflictOptions({ onConflictCols: ["email_address"] });
+    for (const target of [first, second]) {
+      orchestrator.addOutboundEdge(target.id, "edge", "User", {
+        conditional: true,
+      });
+    }
+
+    const user = await action.saveX();
+    const saved = await loadEdges({ id1: user.id, edgeType: "edge" });
+    expect(saved.map((edge) => edge.id2).sort()).toEqual(
+      [first.id, second.id].sort(),
+    );
+  });
+
+  async function mixedEdgeUpsert(email = randomEmail()) {
+    const regular = await createUserAction(randomEmail()).saveX();
+    const conditional = await createUserAction(randomEmail()).saveX();
+    const action = createUserAction(email);
+    const { orchestrator } = action.builder;
+    orchestrator.addOutboundEdge(regular.id, "edge", "User");
+    orchestrator.setOnConflictOptions({ onConflictCols: ["email_address"] });
+    const addConditional = {
+      changeset() {
+        orchestrator.addOutboundEdge(conditional.id, "edge", "User", {
+          conditional: true,
+        });
+      },
+    };
+    return { action, regular, conditional, addConditional };
+  }
+
+  test("upsert validators see regular and conditional edge inputs", async () => {
+    const { action, addConditional } = await mixedEdgeUpsert();
+    action.getTriggers = () => [addConditional];
+    action.getValidators = () => [
+      {
+        validate({ orchestrator }) {
+          const edges = orchestrator.getInputEdges(
+            "edge",
+            WriteOperation.Insert,
+          );
+          if (edges.length > 1) {
+            return new Error("only one edge allowed");
+          }
+        },
+      },
+    ];
+
+    await expect(action.saveX()).rejects.toThrow("only one edge allowed");
+    await verifySchemaCount(UserSchemaExtended, 2);
+  });
+
+  test.each([
+    "conditional",
+    "all",
+  ])("a later upsert trigger can clear %s edge inputs", async (scope) => {
+    const { action, regular, conditional, addConditional } =
+      await mixedEdgeUpsert();
+    const clear = {
+      changeset() {
+        action.builder.orchestrator.clearInputEdges(
+          "edge",
+          WriteOperation.Insert,
+          scope === "all" ? undefined : conditional.id,
+        );
+      },
+    };
+    action.getTriggers = () => [addConditional, [clear]];
+
+    const user = await action.saveX();
+    const saved = await loadEdges({ id1: user.id, edgeType: "edge" });
+    expect(saved.map((edge) => edge.id2)).toEqual(
+      scope === "all" ? [] : [regular.id],
+    );
+    expect(
+      await loadEdges({ id1: conditional.id, edgeType: "inverseEdge" }),
+    ).toEqual([]);
+  });
+
+  test("upsert on conflict saves only the regular edge of the same type", async () => {
+    const email = randomEmail();
+    const existing = await createUserAction(email).saveX();
+    const { action, regular, conditional, addConditional } =
+      await mixedEdgeUpsert(email);
+    action.getTriggers = () => [addConditional];
+
+    const user = await action.saveX();
+    expect(user.id).toBe(existing.id);
+    const saved = await loadEdges({ id1: user.id, edgeType: "edge" });
+    expect(saved.map((edge) => edge.id2)).toEqual([regular.id]);
+    expect(
+      await loadEdges({ id1: conditional.id, edgeType: "inverseEdge" }),
+    ).toEqual([]);
+  });
+
   test("do nothing. with trigger with conflicting edge", async () => {
     const email = randomEmail();
 
