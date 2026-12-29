@@ -684,16 +684,14 @@ async function loadCustomDataImpl<
   context: Context | undefined,
 ): Promise<TResultData[]> {
   if (typeof query === "string") {
-    // no caching, perform raw query
-    return performRawQuery(query, [], []) as Promise<TResultData[]>;
+    return performReadQuery(query, [], []) as Promise<TResultData[]>;
   } else if (isClause(query)) {
     const r = await options.loaderFactory
       .createTypedLoader<TQueryData, TResultData, K>(context)
       .load(query);
     return r as unknown as TResultData[];
   } else if (isParameterizedQuery(query)) {
-    // no caching, perform raw query
-    return performRawQuery(
+    return performReadQuery(
       query.query,
       query.values || [],
       query.logValues,

@@ -4,7 +4,7 @@ import {
   withReadSnapshot,
   withTransactionScope,
 } from "./transaction";
-import { loadEntX, loadRows } from "./ent";
+import { loadCustomCount, loadCustomData, loadEntX, loadRows } from "./ent";
 import { Eq } from "./clause";
 import { CustomClauseQuery } from "./query/custom_clause_query";
 import { Allow, Deny } from "./base";
@@ -483,6 +483,77 @@ test("a validator cannot reuse a loader prepared before final validation", async
     }),
   ).rejects.toThrow("cannot cross transaction scopes");
   expect((await rows()).rows).toEqual([]);
+});
+
+test("custom count in read privacy preserves the input of a scoped save", async () => {
+  const original = await make().saveX();
+  class PrivateAccount extends FinalAccount {
+    getPrivacyPolicy() {
+      return {
+        rules: [
+          {
+            apply: async () => {
+              const count = await loadCustomCount(
+                options,
+                {
+                  query: "SELECT count(*) AS count FROM final_accounts WHERE id = $1",
+                  values: [this.id],
+                },
+                context,
+              );
+              return count === 1 ? Allow() : Deny();
+            },
+          },
+        ],
+      };
+    }
+  }
+  const save = async (amount: number) => {
+    const current = await loadEntX(viewer, original.id, {
+      ...options,
+      ent: PrivateAccount,
+    });
+    return make(amount, true, current).saveX();
+  };
+  expect((await save(15)).data.amount).toBe(15);
+  await withTransactionScope(() => save(20));
+  expect((await rows()).rows).toEqual([{ amount: 20, admin: true }]);
+});
+
+test("custom SQL text preserves writer caches", async () => {
+  const original = await make().saveX();
+  await withTransactionScope(async (tx) => {
+    const cached = tx.readLocal("current", () => ({}));
+    const current = await load(original.id as string);
+    const data = await loadCustomData(options, "SELECT 1 AS value", context);
+    expect(data).toEqual([{ value: 1 }]);
+    expect(tx.readLocal("current", () => ({}))).toBe(cached);
+    expect(await load(original.id as string)).toBe(current);
+  });
+});
+
+test("final checks can read the saved state with custom SQL", async () => {
+  const original = await make().saveX();
+  const save = withTransactionScope(async () => {
+    const current = await load(original.id as string);
+    await checked(make(20, true, current), async () => {
+      const count = await loadCustomCount(
+        options,
+        {
+          query: "SELECT count(*) AS count FROM final_accounts WHERE id = $1 AND amount = $2",
+          values: [original.id, 20],
+        },
+        context,
+      );
+      expect(count).toBe(1);
+      expect(
+        await loadCustomData(options, "SELECT amount FROM final_accounts", context),
+      ).toEqual([{ amount: 20 }]);
+      throw new Error("reject new amount");
+    }).saveX();
+  });
+  await expect(save).rejects.toThrow("reject new amount");
+  expect((await rows()).rows).toEqual([{ amount: 10, admin: true }]);
 });
 
 test("fresh Ent reads enforce privacy again during final validation", async () => {

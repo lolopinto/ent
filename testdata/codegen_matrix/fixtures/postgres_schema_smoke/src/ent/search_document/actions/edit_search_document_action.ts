@@ -1,4 +1,4 @@
-import type { ScopeValidationContext } from "@snowtop/ent/action";
+import { SearchDocument } from "../../internal";
 import { EditSearchDocumentActionBase } from "../../generated/search_document/actions/edit_search_document_action_base";
 
 export type { SearchDocumentEditInput } from "../../generated/search_document/actions/edit_search_document_action_base";
@@ -8,12 +8,12 @@ export default class EditSearchDocumentAction extends EditSearchDocumentActionBa
     return "serializable" as const;
   }
 
-  async validateBeforeCommit(ctx: ScopeValidationContext) {
-    const { rows } = await ctx.query(
-      "SELECT title FROM matrix_pg_search_documents WHERE id = $1",
-      [this.builder.existingEnt.id],
-    );
-    if (rows[0].title === "reserved") {
+  async validateBeforeCommit() {
+    const reserved = await SearchDocument.loadCustomCount({
+      query: "SELECT count(*) AS count FROM matrix_pg_search_documents WHERE id = $1 AND title = $2",
+      values: [this.builder.existingEnt.id, "reserved"],
+    });
+    if (reserved) {
       throw new Error("reserved document title");
     }
   }
