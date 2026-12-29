@@ -30,6 +30,7 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 - Requests that create many DataLoaders now retain less memory for cache hit metrics (#2107).
 - Reading entities with field privacy checks uses less memory when all fields are visible (#2102).
 - Write-only requests use less memory because `ContextCache` allocates storage on demand. Its `loaders`, `loaderWithLoadMany`, and `discardedLoaders` properties remain writable but no longer appear in `Object.keys(cache)` (#2093).
+- Bounded DataLoader caches use less memory when query logging is off (#2108).
 - Actions that only change scalar fields use less memory, especially when saving many entities in a transaction (#2094).
 - Regenerated action builders use less memory when hooks never call `storeData()`. Run `tsent codegen --write-all` to update existing builders (#2104).
 - **Breaking for file uploads** — Import the scalar and Express middleware from `@snowtop/ent/graphql/upload` and remove `graphql-upload`. Multipart clients must send `GraphQL-Require-Preflight: true`. Both transports enforce finite limits and reject batches, file deduplication and repeated upload variables. See the [file upload guide](docs/docs/custom-graphql/file-uploads.md) (#2088).
