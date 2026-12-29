@@ -27,6 +27,7 @@ const AccountSchema = new EntSchema({
     }),
     memo: StringType({
       nullable: true,
+      fetchOnDemand: true,
     }),
   },
   constraints: [

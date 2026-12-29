@@ -208,6 +208,7 @@ fixtures:
       - field.uuid
       - field.string
       - field.int
+      - field.fetch_on_demand
       - field.nullable
       - field.index
       - field.foreign_key
@@ -265,6 +266,7 @@ fixtures:
       - field.uuid
       - field.string
       - field.int
+      - field.fetch_on_demand
       - field.timestamptz
       - field.nullable
       - field.index
@@ -691,6 +693,7 @@ features:
     mode: representative
     rationale: Convert functions alter generated imports and accessors.
   - id: field.fetch_on_demand
+    dialect_coverage: [sqlite, postgres]
     owns: [input.Field.FetchOnDemand]
     mode: representative
     rationale: Fetch-on-demand changes base class accessors and privacy behavior.

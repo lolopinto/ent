@@ -30,14 +30,11 @@ export class Transaction<TViewer extends Viewer = Viewer> {
   async run() {
     const state = getTransactionState();
     if (state) {
-      if (this.actions.length > 1) {
-        throw state.fail(new Error("save independent root actions sequentially inside withTransactionScope"));
-      }
-      if (this.actions.length) {
-        const changeset = await this.actions[0].changeset();
-        await changeset.executor().execute();
-      }
-      return;
+      throw state.fail(
+        new Error(
+          "Transaction.run() cannot run inside a transaction scope. Use sequential saves inside withTransactionScope.",
+        ),
+      );
     }
     const changesets: Changeset[] = [];
     await Promise.all(

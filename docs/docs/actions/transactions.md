@@ -10,7 +10,7 @@ sidebar_position: 16
 
 ## Grouping writes with Transaction {#basic-usage}
 
-`Transaction.run()` prepares the actions, including privacy checks, [triggers](/docs/actions/triggers) and validators, before opening the write transaction. If those reads need to share the transaction, [open a scope](#transaction-scopes) before creating the actions.
+`Transaction.run()` prepares the actions, including privacy checks, [triggers](/docs/actions/triggers) and validators, before opening the write transaction. If those reads need to share the transaction, [open a scope](#transaction-scopes) before creating the actions and call each action's `saveX()` in sequence.
 
 Here both contacts are saved together. If either action throws, neither contact is saved.
 
@@ -103,10 +103,17 @@ Pass `async (tx) => { ... }` to read the zero-based attempt number from `tx.atte
 
 ### Using actions inside a scope
 
-- Await each independent save before starting the next one. Triggers can still return child changesets. Ent rejects parallel saves, multiple root actions in `Transaction.run()` and two edits or deletes of the same row in one action graph.
+- Await each independent save before starting the next one. Triggers can still return child changesets. Parallel saves and `Transaction.run()` abort the scope, even when the `Transaction` contains only one action.
 - After calling `valid()`, `validX()` or `validWithErrors()`, create a fresh action to save. Standalone validation consumes the prepared action.
-- Treat returned Ents as snapshots. After a save or direct SQL call, recreate queries and loaders and reload any Ent you plan to edit or delete. An edit can return a row that no longer matches its default read filter, such as a newly archived record. Result privacy still applies.
+- Load Ents inside the current attempt. After a save or direct SQL call, recreate queries and loaders and reload any Ent you plan to edit, delete or use for a `fetchOnDemand` read. Even a cached deferred field requires a current Ent.
+- An edit can return a row that no longer matches its default read filter, such as a newly archived record. Result privacy still applies.
 - Await every helper, query and save. A failed database query or save aborts the attempt even if you catch the error.
+
+### Writing the same row twice
+
+Within an action and its trigger changesets, Ent checks the table and ID of each existing row it updates or deletes. A second explicit edit or delete of that row aborts the scope. **The check excludes upserts and raw SQL.** An upsert can update an existing row through `ON CONFLICT DO UPDATE` even when another action in the same group edits it.
+
+For example, an upsert can change an account's status while a trigger edits its balance. If both write the balance instead, they can overwrite each other. Starting from 100, a trigger might calculate 70 and the upsert 80. The last write can leave 80 even at serializable isolation. To apply both debits, save the first change, reload the account, then calculate and save the second change to leave 50.
 
 ### Composing commands
 

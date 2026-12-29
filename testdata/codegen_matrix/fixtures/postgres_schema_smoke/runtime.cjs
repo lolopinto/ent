@@ -32,7 +32,6 @@ async function run() {
   const schema = require("./src/graphql/generated/schema").default;
   const viewer = new IDViewer("11111111-1111-4111-8111-111111111111");
 
-  // Replay the same generated relative input after a competing debit.
   const CreateUser = require("./src/ent/user/actions/create_user_action").default;
   const CreateAccount =
     require("./src/ent/account/actions/create_account_action").default;
@@ -46,6 +45,18 @@ async function run() {
     accountNumber: "retry",
     balance: 100,
   }).saveX();
+  // The retained account must never cache the aborted edit's deferred value.
+  await assert.rejects(
+    withTransactionScope(async () => {
+      const saved = await EditAccount.saveXFromID(viewer, account.id, { memo: "provisional" });
+      assert.equal(await saved.memo(), "provisional");
+      await account.memo();
+    }),
+    /reload/,
+  );
+  assert.equal(await account.memo(), null);
+
+  // Replay the same relative input and reload deferred fields after a competing debit.
   const input = { balance: { subtract: 30 } };
   const outside = db.getPool();
   const attempts = [];
@@ -53,10 +64,11 @@ async function run() {
     async (tx) => {
       attempts.push(tx.attempt);
       const fresh = await Account.loadX(viewer, account.id);
+      assert.equal(await fresh.memo(), tx.attempt ? "competing debit" : null);
       const debit = EditAccount.create(viewer, fresh, input);
       if (!tx.attempt) {
         await outside.query(
-          "UPDATE matrix_core_accounts SET balance = balance - 20 WHERE id = $1",
+          "UPDATE matrix_core_accounts SET balance = balance - 20, memo = 'competing debit' WHERE id = $1",
           [account.id],
         );
       }

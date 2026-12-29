@@ -191,7 +191,7 @@ describe.each(["query", "queryAll"] as const)(
       async (tail) => {
         const account = await create();
         await expect(edit(read + "; " + tail, 0)).rejects.toThrow(
-          "reload existingEnt",
+          "reload the Ent",
         );
         expect((await load(account.id)).data.balance).toBe(100);
       },

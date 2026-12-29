@@ -423,7 +423,7 @@ describe("transaction-scoped actions (disposable Postgres database)", () => {
     );
     await expect(
       withTransactionScope(async () => edit(account, 1).saveX()),
-    ).rejects.toThrow("reload existingEnt");
+    ).rejects.toThrow("reload the Ent");
     const oldAction = edit(account, 1);
     await expect(
       withTransactionScope(async () => oldAction.saveX()),
@@ -439,13 +439,11 @@ describe("transaction-scoped actions (disposable Postgres database)", () => {
     expect((await load(account.id as string)).data.balance).toBe(100);
   });
 
-  test("privacy denial rolls back an earlier single-action Transaction", async () => {
+  test("privacy denial rolls back an earlier save", async () => {
     const account = await create();
     await expect(
       withTransactionScope(async () => {
-        await new Transaction(viewer, [
-          edit(await load(account.id as string), 50),
-        ]).run();
+        await edit(await load(account.id as string), 50).saveX();
         const deny = edit(await load(account.id as string), 1);
         deny.getPrivacyPolicy = () => AlwaysDenyPrivacyPolicy;
         await deny.saveX();
@@ -593,19 +591,32 @@ describe("transaction-scoped actions (disposable Postgres database)", () => {
     expect(await readEdges()).toEqual([]);
   });
 
-  test("prebuilt scoped sale roots in one Transaction fail before losing an absolute balance update", async () => {
-    const account = await create();
-    await expect(
-      withTransactionScope(async () => {
-        const current = await load(account.id as string);
-        await new Transaction(viewer, [
-          edit(current, 80),
-          edit(current, 70),
-        ]).run();
-      }),
-    ).rejects.toThrow("root actions");
-    expect((await load(account.id as string)).data.balance).toBe(100);
-  });
+  test.each([0, 1, 2])(
+    "Transaction.run rejects %i actions before preparation and aborts the scope",
+    async (count) => {
+      const account = await create();
+      const prepared = jest.fn();
+      const observed = jest.fn();
+      const error = "Transaction.run()";
+      await expect(
+        withTransactionScope(async () => {
+          const current = await edit(await load(account.id), 80).saveX();
+          const actions = Array.from({ length: count }, () => {
+            const action = edit(current, 70);
+            action.getTriggers = () => [{ changeset: prepared }];
+            action.getObservers = () => [{ observe: observed }];
+            return action;
+          });
+          await expect(new Transaction(viewer, actions).run()).rejects.toThrow(
+            error,
+          );
+        }),
+      ).rejects.toThrow(error);
+      expect(prepared).not.toHaveBeenCalled();
+      expect(observed).not.toHaveBeenCalled();
+      expect((await load(account.id)).data.balance).toBe(100);
+    },
+  );
 
   test("parallel scoped root saves roll back, while sequential saves reload fresh state", async () => {
     const account = await create();
@@ -635,7 +646,7 @@ describe("transaction-scoped actions (disposable Postgres database)", () => {
         await edit(old, 80).saveX();
         await edit(old, 70).saveX();
       }),
-    ).rejects.toThrow("reload existingEnt");
+    ).rejects.toThrow("reload the Ent");
     expect((await load(account.id as string)).data.balance).toBe(100);
   });
 

@@ -45,7 +45,7 @@ export function assertFresh(ent: Ent) {
   if (state && !state.version.fresh.has(ent)) {
     throw state.fail(
       new Error(
-        "reload existingEnt inside the withTransactionScope callback after each write",
+        "reload the Ent in the current transaction scope and after each write",
       ),
     );
   }
