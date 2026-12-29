@@ -109,6 +109,8 @@ test.each([
   const { options, query, queryAll } = setup();
   const execute = kind === "row" ? query : queryAll;
   const read = () => (kind === "row" ? loadRow(options) : loadRows(options));
+  const sources: (string | undefined)[] = [];
+  setMetricsHook({ onQueryCacheHit: ({ source }) => sources.push(source) });
   const error = new Error("offline");
   execute
     .mockRejectedValueOnce(error)
@@ -116,8 +118,11 @@ test.each([
   expect(await Promise.allSettled([read(), read()])).toEqual(
     Array(2).fill({ status: "rejected", reason: error }),
   );
+  expect(sources).toEqual(["inflight"]);
   await read();
+  expect(sources).toEqual(["inflight"]);
   await read();
+  expect(sources).toEqual(["inflight", "completed"]);
   expect(execute).toHaveBeenCalledTimes(2);
 });
 
