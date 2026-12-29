@@ -37,7 +37,7 @@ We'll dive into each of these in the following sections.
 
 ## Transactions
 
-Use [Triggers](/docs/actions/triggers) to add writes to an action. A [Transaction](/docs/actions/transactions) groups several actions' writes. On PostgreSQL, open a [transaction scope](/docs/actions/transactions#postgresql-transaction-scopes) before loading inputs when the reads and writes must share a transaction.
+Use [Triggers](/docs/actions/triggers) to add writes to an action. A [Transaction](/docs/actions/transactions) groups several actions' writes. Open a [transaction scope](/docs/actions/transactions#transaction-scopes) before loading inputs when the reads and writes must share a transaction.
 
 ## Default Privacy Policy
 

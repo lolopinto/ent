@@ -627,6 +627,9 @@ export default class DB {
   }
 
   getSQLiteClient(): Sqlite {
+    if (getTransactionState()) {
+      throw new Error("use getPool() inside withTransactionScope");
+    }
     if (this.db.dialect == Dialect.Postgres) {
       throw new Error(`can't call getSQLiteClient when dialect is postgres`);
     }
@@ -857,6 +860,7 @@ interface SqliteRunResult {
 }
 
 export interface SqliteDatabase {
+  readonly inTransaction?: boolean;
   readonly name: string;
   readonly memory: boolean;
   exec(query: string): unknown;
@@ -888,6 +892,9 @@ export function openSQLite(filePath = ""): SqliteDatabase {
     db = {
       name,
       memory: name === ":memory:",
+      get inTransaction() {
+        return native.inTransaction;
+      },
       exec: (sql) => native.exec(sql),
       prepare: (sql) => native.prepare(sql),
       transaction: (fn) => native.transaction(fn),
@@ -909,7 +916,110 @@ export function openSQLite(filePath = ""): SqliteDatabase {
 }
 
 export class Sqlite implements Connection, SyncClient {
-  constructor(public db: SqliteDatabase) {}
+  private reserved?: Promise<void>;
+
+  constructor(private readonly handle: SqliteDatabase) {}
+
+  get db(): SqliteDatabase {
+    if (this.reserved) {
+      throw new Error("SQLite connection is reserved by a transaction scope");
+    }
+    return this.handle;
+  }
+
+  // No await between checking availability and starting the synchronous work.
+  // A second scope may take the handle before another waiter resumes.
+  async whenAvailable<T>(work: () => T): Promise<T> {
+    while (this.reserved) {
+      if (getTransactionState()) {
+        throw new Error(
+          "use the current scope instead of a captured SQLite client",
+        );
+      }
+      await this.reserved;
+    }
+    return work();
+  }
+
+  // Keep one handle even for :memory: databases and connection-local settings.
+  // Only the returned client may use it until the asynchronous attempt ends.
+  reserveTransaction(readOnly: boolean) {
+    return this.whenAvailable(() => {
+      const db = this.db;
+      if (db.inTransaction) {
+        throw new Error("SQLite connection already has an open transaction");
+      }
+      const timeout = db.prepare("PRAGMA busy_timeout").get()!.timeout;
+      const queryOnly = db.prepare("PRAGMA query_only").get()!.query_only;
+      let unlock!: () => void;
+      const reservation = new Promise<void>((resolve) => {
+        unlock = resolve;
+      });
+      this.reserved = reservation;
+      const control = (sql: string) => {
+        if (this.reserved !== reservation) {
+          throw new Error("SQLite transaction client has been released");
+        }
+        db.exec(sql);
+      };
+      const query = async (sql: string, values?: any[]) => {
+        // A conflict can automatically roll back before an outstanding
+        // rejected promise is observed. Never run the next query in autocommit.
+        if (this.reserved !== reservation || db.inTransaction === false) {
+          throw new Error("SQLite transaction is no longer active");
+        }
+        const { statement, params } = this.prepare(sql, values, db);
+        if (statement.reader) {
+          // Consume all RETURNING rows before committing on either driver.
+          const rows = statement.all(params);
+          return { rows, rowCount: rows.length };
+        }
+        if (readOnly) {
+          // query_only blocks writes with RETURNING, but permits PRAGMA changes.
+          throw new Error("a SQLite snapshot is read-only");
+        }
+        return { rows: [], rowCount: statement.run(params).changes };
+      };
+      return {
+        queryer: { query, queryAll: query, exec: query },
+        begin: () => {
+          // A synchronous busy handler can stall the task holding the lock.
+          // Let the scope retry asynchronously instead.
+          control("PRAGMA busy_timeout = 0");
+          if (readOnly) {
+            control("PRAGMA query_only = ON");
+          }
+          control(readOnly ? "BEGIN" : "BEGIN IMMEDIATE");
+        },
+        prepareValidation: async () => control("PRAGMA query_only = ON"),
+        commit: () => control("COMMIT"),
+        rollback: () => {
+          if (db.inTransaction !== false) {
+            control("ROLLBACK");
+          }
+        },
+        release: (discard: boolean) => {
+          if (this.reserved !== reservation) {
+            return;
+          }
+          try {
+            if (discard || db.inTransaction) {
+              db.close();
+            } else {
+              control(`PRAGMA query_only = ${queryOnly}`);
+              control(`PRAGMA busy_timeout = ${timeout}`);
+            }
+          } catch (error) {
+            db.close();
+            throw error;
+          } finally {
+            this.reserved = undefined;
+            unlock();
+          }
+        },
+      };
+    });
+  }
 
   self() {
     return this;
@@ -924,11 +1034,14 @@ export class Sqlite implements Connection, SyncClient {
     query: string,
     values?: any[],
   ): Promise<QueryResult<QueryResultRow>> {
+    if (this.reserved) {
+      return this.whenAvailable(() => this.querySync(query, values));
+    }
     return this.querySync(query, values);
   }
 
-  private prepare(query: string, values: any[] = []) {
-    const statement = this.db.prepare(query);
+  private prepare(query: string, values: any[] = [], db = this.db) {
+    const statement = db.prepare(query);
     // bun:sqlite skips arity checking when no values are supplied. Use the
     // compiled statement so quoted '?' characters and comments don't count.
     if (!values.length && statement.paramsCount) {
@@ -966,6 +1079,9 @@ export class Sqlite implements Connection, SyncClient {
     query: string,
     values?: any[],
   ): Promise<QueryResult<QueryResultRow>> {
+    if (this.reserved) {
+      return this.whenAvailable(() => this.queryAllSync(query, values));
+    }
     return this.queryAllSync(query, values);
   }
 

@@ -6,7 +6,7 @@ sidebar_position: 9
 
 Return changesets from triggers so the executor writes them in the same transaction as the parent action. A trigger error stops the save. Avoid writing directly in a trigger.
 
-By default, the trigger prepares its changesets before the write transaction starts. On PostgreSQL, a [transaction scope](/docs/actions/transactions#postgresql-transaction-scopes) also covers reads performed by triggers and validators.
+By default, the trigger prepares its changesets before the write transaction starts. A [transaction scope](/docs/actions/transactions#transaction-scopes) also covers reads performed by triggers and validators.
 
 ## Trigger Interface
 

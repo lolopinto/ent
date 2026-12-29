@@ -3,9 +3,9 @@ import { log } from "./logger";
 import { getTransactionState, TransactionAttempt } from "./transaction_context";
 
 export interface TransactionOptions {
-  /** Defaults to serializable. Coordinate all writers when using explicit locks. */
+  /** Defaults to serializable. Read committed is PostgreSQL-only. */
   isolationLevel?: "serializable" | "read committed";
-  /** Additional attempts on serialization failures or deadlocks. Defaults to zero. */
+  /** Additional attempts on PostgreSQL conflicts or SQLite busy errors. Defaults to zero. */
   maxRetries?: number;
   /** Participate in a compatible caller's transaction. Only the owner retries. */
   join?: boolean;
@@ -40,7 +40,7 @@ export interface ScopeValidator {
   validateBeforeCommit?(context: ScopeValidationContext): void | Promise<void>;
 }
 
-/** Reserve one PostgreSQL connection before the callback's first read. */
+/** Reserve one connection before the callback's first read. */
 export async function withTransactionScope<T>(
   callback: (scope: TransactionScope) => Promise<T>,
   options: TransactionOptions = {},
@@ -72,7 +72,7 @@ export async function withTransactionScope<T>(
 }
 
 /**
- * A standalone snapshot uses PostgreSQL REPEATABLE READ READ ONLY.
+ * A standalone snapshot uses a read-only transaction with a stable view.
  * Within a snapshot or a serializable writer, reuse the owner's view,
  * including its own writes. Never change an existing transaction's mode.
  */
@@ -89,32 +89,73 @@ export async function withReadSnapshot<T>(
   return runTransaction(callback, "repeatable read", 0);
 }
 
+async function reserveTransaction(
+  db: DB,
+  isolation: TransactionScope["isolationLevel"],
+) {
+  const readOnly = isolation === "repeatable read";
+  if (db.db.dialect === Dialect.SQLite) {
+    if (isolation === "read committed") {
+      throw new Error("read committed transaction scopes require PostgreSQL");
+    }
+    return db.getSQLiteClient().reserveTransaction(readOnly);
+  }
+
+  const client = await db.getNewClient();
+  const mode = readOnly ? " READ ONLY" : "";
+  return {
+    queryer: client,
+    begin: () =>
+      client.query(`BEGIN ISOLATION LEVEL ${isolation.toUpperCase()}${mode}`),
+    prepareValidation: async () => {
+      // PostgreSQL deferred constraint triggers can still change rows.
+      await client.query("SET CONSTRAINTS ALL IMMEDIATE");
+      await client.query("SET TRANSACTION READ ONLY");
+    },
+    commit: () => client.query("COMMIT"),
+    rollback: () => client.query("ROLLBACK"),
+    release: (discard: boolean) => client.release(discard || undefined),
+  };
+}
+
+function retryDelay(dialect: Dialect, error: unknown, attempt: number) {
+  if (dialect === Dialect.SQLite) {
+    const code = (error as { code?: string } | null)?.code;
+    if (typeof code === "string" && /^SQLITE_BUSY(?:_|$)/.test(code)) {
+      return Math.min(2 ** attempt, 50);
+    }
+  } else {
+    const code = getSQLState(error);
+    if (code === "40001" || code === "40P01") {
+      return 0;
+    }
+  }
+  return undefined;
+}
+
 async function runTransaction<T>(
   callback: (scope: TransactionScope) => Promise<T>,
   isolation: TransactionScope["isolationLevel"],
   maxRetries: number,
 ): Promise<T> {
   const db = DB.getInstance();
-  if (db.db.dialect !== Dialect.Postgres) {
-    throw new Error("withTransactionScope only supports PostgreSQL");
-  }
-
   for (let attempt = 0; ; attempt++) {
-    const client = await db.getNewClient();
-    const state = new TransactionAttempt(client, isolation, attempt);
+    const connection = await reserveTransaction(db, isolation);
+    const state = new TransactionAttempt(
+      connection.queryer,
+      isolation,
+      attempt,
+    );
     let discard = false;
     let failure: { error: unknown } | undefined;
     let value: T;
     const observers: (() => void | Promise<void>)[] = [];
     try {
-      const mode = state.scope.readOnly ? " READ ONLY" : "";
-      await client.query(
-        `BEGIN ISOLATION LEVEL ${isolation.toUpperCase()}${mode}`,
-      );
+      await connection.begin();
       value = await state.run(callback);
       state.checkComplete();
       if (state.validators.size) {
-        await state.validate(client);
+        await state.validate(connection.prepareValidation);
       }
       if (!state.scope.readOnly) {
         for (const cache of state.caches.keys()) {
@@ -123,32 +164,33 @@ async function runTransaction<T>(
       }
       observers.push(...state.publications.values(), ...state.afterCommit);
       await state.close();
-      await client.query("COMMIT");
+      await connection.commit();
     } catch (error) {
       failure = { error: state.fail(error) };
       await state.close();
       try {
-        await client.query("ROLLBACK");
+        await connection.rollback();
       } catch (rollbackError) {
         discard = true;
         log("error", rollbackError);
       }
     } finally {
       try {
-        await client.release(discard || undefined);
+        await connection.release(discard);
       } catch (error) {
         discard = true;
         log("error", error);
       }
     }
     if (failure) {
-      const code = getSQLState(failure.error);
-      if (
-        !discard &&
-        attempt < maxRetries &&
-        (code === "40001" || code === "40P01")
-      ) {
-        continue;
+      if (!discard && attempt < maxRetries) {
+        const delay = retryDelay(db.db.dialect, failure.error, attempt);
+        if (delay !== undefined) {
+          if (delay) {
+            await new Promise((resolve) => setTimeout(resolve, delay));
+          }
+          continue;
+        }
       }
       throw failure.error;
     }

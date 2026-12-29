@@ -11,7 +11,7 @@ import { logQuery } from "../core/ent";
 import { Changeset, Executor } from "../action/action";
 import { Builder, WriteOperation } from "../action";
 import { OrchestratorOptions } from "./orchestrator";
-import DB, { Client, Queryer, SyncClient } from "../core/db";
+import DB, { Client, Queryer, Sqlite, SyncClient } from "../core/db";
 import { log } from "../core/logger";
 import { TopologicalGraph } from "./topological_sort";
 import {
@@ -455,7 +455,7 @@ export async function executeOperations(
     }
 
     if (isSyncClient(client)) {
-      client.runInTransaction(() => {
+      const write = () => {
         for (const operation of executor) {
           if (operation.shortCircuit && operation.shortCircuit(executor)) {
             continue;
@@ -468,7 +468,12 @@ export async function executeOperations(
           }
           operation.performWriteSync(client, context);
         }
-      });
+      };
+      if (client instanceof Sqlite) {
+        await client.whenAvailable(() => client.runInTransaction(write));
+      } else {
+        client.runInTransaction(write);
+      }
     } else {
       logQuery("BEGIN", []);
       await client.query("BEGIN");

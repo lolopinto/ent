@@ -4,9 +4,9 @@ sidebar_position: 16
 
 # Transactions
 
-Use `Transaction` to commit several actions' writes together. Actions prepare privacy checks, triggers and validators before the executor opens its write transaction. On PostgreSQL, use `withTransactionScope` when the reads that drive those decisions also need to share the transaction.
+Use `Transaction` to commit several actions' writes together. Actions prepare privacy checks, triggers and validators before the executor opens its write transaction. On PostgreSQL and SQLite, use `withTransactionScope` when the reads that drive those decisions also need to share the transaction.
 
-## PostgreSQL transaction scopes
+## Transaction scopes
 
 Open the scope **before the first read**. Load each input and construct each action inside the callback. Ent uses one reserved connection for reads, preparation, trigger changesets and writes. Observers run after a successful commit and connection release.
 
@@ -27,9 +27,20 @@ await withTransactionScope(
 );
 ```
 
-The default isolation level is `"serializable"` with zero retries. PostgreSQL can abort a transaction on a conflicting decision. A positive `maxRetries` allows the **entire callback** to run again on serialization failure (`40001`) or deadlock (`40P01`). The callback receives a scope with a zero-based `attempt`. Keep external effects such as sending emails out of the callback and its triggers. Commit errors with an unknown outcome and observer errors do not trigger replay.
+The same code runs on PostgreSQL and SQLite. The default isolation level is `"serializable"` with zero retries. A positive `maxRetries` lets Ent retry the **entire callback** on a known conflict. The scope exposes a zero-based `attempt`. A conflict while opening the transaction can consume an attempt before your callback runs.
 
-For `"read committed"`, every cooperating writer must take the same locks before reading the state used for a decision. For example, lock an account with `await tx.query("SELECT id FROM accounts WHERE id = $1 FOR UPDATE", [accountID])` and then load it with Ent. A row lock only protects rows it actually locks. Prefer serializable isolation for decisions based on missing rows.
+| Behavior | PostgreSQL | SQLite |
+| --- | --- | --- |
+| Default writer | `BEGIN ISOLATION LEVEL SERIALIZABLE` | `BEGIN IMMEDIATE` reserves the writer before the first read |
+| Standalone snapshot | `REPEATABLE READ READ ONLY` | `BEGIN` with `PRAGMA query_only = ON` |
+| Retryable conflicts | Serialization failure (`40001`) or deadlock (`40P01`) | `SQLITE_BUSY` and its extended codes |
+| SQL parameters | `$1`, `$2`, … | `?`, `?`, … |
+
+Keep external effects such as sending emails out of the callback and its triggers. Commit errors with an unknown outcome and observer errors do not trigger replay.
+
+On SQLite, Ent reserves its single connection across every `await`, including for in-memory databases. Other asynchronous Ent reads and saves on that connection wait for release. Direct synchronous access fails while the connection is reserved. Keep scopes short and avoid waiting for another request that needs the same connection. Ent temporarily disables SQLite's blocking busy timeout and waits asynchronously between retries. It restores the connection settings on release.
+
+Only PostgreSQL accepts `isolationLevel: "read committed"`. With this option, every cooperating writer must take the same locks before reading the state used for a decision. For example, lock an account with `await tx.query("SELECT id FROM accounts WHERE id = $1 FOR UPDATE", [accountID])` and then load it with Ent. A row lock only protects rows it actually locks. Prefer serializable isolation for decisions based on missing rows.
 
 ### Composing commands
 
@@ -57,7 +68,7 @@ When replacing a shared application lock, migrate every writer of the protected 
 
 ### Reading a consistent snapshot
 
-`withReadSnapshot` opens a PostgreSQL `REPEATABLE READ READ ONLY` transaction. Here both views of the account see the same snapshot even if another request commits an update between them.
+`withReadSnapshot` opens a read-only transaction on either database. The scope reports `isolationLevel: "repeatable read"`. Here both views of the account see the same snapshot even if another request commits an update between them.
 
 ```ts
 import { withReadSnapshot } from "@snowtop/ent/action";
@@ -69,7 +80,7 @@ const page = await withReadSnapshot(async () => {
 });
 ```
 
-Ent rejects action preparation and execution inside a standalone snapshot. PostgreSQL enforces read-only SQL. Custom reads preserve existing loaders and application read caches. A snapshot can handle an expected lookup error from a nested read helper. SQL failures still abort the transaction.
+Ent rejects action preparation and execution inside a standalone snapshot. Both databases enforce read-only SQL. Custom reads preserve existing loaders and application read caches. A snapshot can handle an expected lookup error from a nested read helper. SQL failures still abort the transaction.
 
 Nested reads share an existing snapshot or a serializable writer. In a writer, the helper sees provisional writes and inherits the writer's permissions, failure handling and cache invalidation. Check `tx.readOnly` for the owner's mode. A read-committed transaction cannot provide a stable snapshot across statements, so joining one with `withReadSnapshot` rejects.
 
@@ -103,16 +114,17 @@ Use distinct keys for independent data. Include viewer identity in keys for perm
 - Create a fresh action after calling `valid()`, `validX()`, or `validWithErrors()` in a scope. A standalone validation consumes its prepared graph.
 - Treat returned Ents as snapshots. In a writer, recreate queries and loaders and reload mutation inputs after each save or direct SQL call on the transaction. An edit can return a row that no longer matches its default read filter, such as a newly archived record. Result privacy still applies, and ordinary loads still use the filter.
 - Use `loadCustom`, `loadCustomData` and `loadCustomCount` for read-only queries. These preserve existing readers and can run during final validation. Use the transaction methods for writes and locks so Ent invalidates earlier reads.
-- Use the supplied `tx.query`, `tx.queryAll` or `tx.exec` for raw SQL. `DB.getInstance().getPool()` inside the callback also uses the scope. A previously captured pool or a separate client is outside it. Leave transaction control to Ent.
-- Await every helper, query and save. A failed database query or save aborts the attempt even if the caller catches it. SQLite supports the ordinary write transaction below.
+- Use the supplied `tx.query`, `tx.queryAll` or `tx.exec` for raw SQL. `DB.getInstance().getPool()` inside the callback also uses the scope. Avoid previously captured pools, native handles and prepared statements. They cannot follow the scope. Leave transaction control and connection settings to Ent.
+- Await every helper, query and save. A failed database query or save aborts the attempt even if the caller catches it.
 
 ### Requiring a scope and checking the final state
 
 Add `requiresTransactionScope() { return true; }` to an action to require a caller-owned boundary. Return `"serializable" as const` to require that isolation level. This precondition also applies to builder saves and trigger children.
 
-Two children can each pass an ordinary validator and together remove the last administrator. Add a final check to the action that owns the rule. Ent runs it once per executed action, after all saves and deferred constraint triggers, before committing. Defining this method also requires a scope.
+Two children can each pass an ordinary validator and together remove the last administrator. Add a final check to the action that owns the rule. Ent runs it once per executed action after all saves and before committing. PostgreSQL flushes deferred constraint triggers before the checks. SQLite can still reject the commit for a deferred foreign key violation. In either case a failed commit discards the callbacks and observers. Defining this method also requires a scope.
 
 ```ts
+import DB, { Dialect } from "@snowtop/ent/core/db";
 import type { ScopeValidationContext } from "@snowtop/ent/action";
 import { EditMembershipActionBase } from "../../generated/membership/actions/edit_membership_action_base";
 
@@ -122,8 +134,9 @@ export default class EditMembershipAction extends EditMembershipActionBase {
   }
 
   async validateBeforeCommit(ctx: ScopeValidationContext) {
+    const param = DB.getDialect() === Dialect.SQLite ? "?" : "$1";
     const result = await ctx.query(
-      "SELECT 1 FROM members WHERE team_id = $1 AND admin LIMIT 1",
+      `SELECT 1 FROM members WHERE team_id = ${param} AND admin LIMIT 1`,
       [this.builder.existingEnt.teamId],
     );
     if (!result.rows.length) {
@@ -135,7 +148,7 @@ export default class EditMembershipAction extends EditMembershipActionBase {
 
 Reload the data the rule needs. Ent reads run privacy again and bypass caches in this phase. Both application stores call their factories on every access. Joining helpers and registering commit callbacks are disabled during final validation. A thrown check rolls back the whole attempt and discards its observers. Skipped changesets and standalone validation do not schedule checks.
 
-During `validateBeforeCommit`, PostgreSQL enforces read-only mode. SQL passed to `ctx.query`, `loadCustom`, `loadCustomData` or `loadCustomCount` must be a single read that can run as a subquery. Ent rejects any semicolon in the SQL text, even inside a quoted literal or at the end of a statement. Pass values containing semicolons as parameters, for example `await ctx.query("SELECT $1::text AS value", [";"])`.
+During `validateBeforeCommit`, both databases enforce read-only mode. SQL passed to `ctx.query`, `loadCustom`, `loadCustomData` or `loadCustomCount` must be a single read that can run as a subquery. Ent rejects any semicolon in the SQL text, even inside a quoted literal or at the end of a statement. Pass values containing semicolons as parameters. Use `await ctx.query("SELECT $1::text AS value", [";"])` on PostgreSQL or `await ctx.query("SELECT ? AS value", [";"])` on SQLite.
 
 ### Generated GraphQL mutations
 

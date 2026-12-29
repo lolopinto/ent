@@ -356,11 +356,11 @@ describe("scoped transaction lifecycle", () => {
     expect(clients[0].release).toHaveBeenCalledTimes(1);
   });
 
-  test("unsupported dialects and options reject before acquiring resources", async () => {
+  test("unsupported isolation and options reject before acquiring resources", async () => {
     DB.instance.db.dialect = Dialect.SQLite;
-    await expect(withTransactionScope(async () => {})).rejects.toThrow(
-      "only supports PostgreSQL",
-    );
+    await expect(
+      withTransactionScope(async () => {}, { isolationLevel: "read committed" }),
+    ).rejects.toThrow("require PostgreSQL");
     DB.instance.db.dialect = Dialect.Postgres;
     await expect(
       withTransactionScope(async () => {}, {

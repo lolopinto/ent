@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type { Builder } from "../action/action";
 import type { Context, Data, Ent, ID } from "./base";
 import type { assocEdgeLoader } from "./ent";
-import type { Client, Queryer } from "./db";
+import type { Queryer } from "./db";
 import type {
   ScopeValidator,
   ScopeValidationContext,
@@ -125,7 +125,7 @@ export class TransactionAttempt {
   }
 
   constructor(
-    client: Client,
+    client: Queryer,
     isolationLevel: TransactionScope["isolationLevel"],
     attempt: number,
   ) {
@@ -150,8 +150,8 @@ export class TransactionAttempt {
               ),
             );
           }
-          // PostgreSQL parses the read as a subquery. Keep the statement
-          // boundary explicit on both drivers, including simple-query mode.
+          // Parse the read as a subquery and keep the statement boundary
+          // explicit, including PostgreSQL simple-query mode.
           if (sql.includes(";")) {
             throw this.fail(
               new Error(
@@ -254,12 +254,9 @@ ${sql}
     }
   }
 
-  async validate(client: Client) {
+  async validate(prepareReads: () => Promise<void>) {
     this.validating = true;
-    // Deferred constraint triggers can still change rows. Flush them before
-    // switching the transaction to read-only and invalidating earlier reads.
-    await client.query("SET CONSTRAINTS ALL IMMEDIATE");
-    await client.query("SET TRANSACTION READ ONLY");
+    await prepareReads();
     this.invalidate();
     const context: ScopeValidationContext = Object.freeze({
       attempt: this.scope.attempt,

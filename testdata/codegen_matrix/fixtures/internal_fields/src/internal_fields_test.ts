@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { graphql, GraphQLInputObjectType } from "graphql";
 import { LoggedOutViewer } from "@snowtop/ent";
+import { withReadSnapshot, withTransactionScope } from "@snowtop/ent/action";
 import type { ID } from "@snowtop/ent";
 import DB from "@snowtop/ent/core/db";
 import { loadConfig } from "@snowtop/ent/core/config";
@@ -115,6 +116,18 @@ async function main() {
     assert.equal((await reload(seededID)).primaryEmail, "after@example.com");
     console.log(
       "PASS: nullable EDIT trigger replaces a previously stored value",
+    );
+
+    // The scoped SQLite path uses RETURNING for the generated write projection.
+    const edited = await withTransactionScope(() =>
+      EditContactAction.saveXFromID(viewer, seededID, {
+        email: " SCOPED@EXAMPLE.COM ",
+      }),
+    );
+    assert.equal(edited.primaryEmail, "scoped@example.com");
+    assert.equal(
+      (await withReadSnapshot(() => reload(seededID))).primaryEmail,
+      edited.primaryEmail,
     );
 
     const created = await CreateContactAction.create(viewer, {
