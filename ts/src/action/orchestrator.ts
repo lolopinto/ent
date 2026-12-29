@@ -20,7 +20,6 @@ import {
 } from "../core/base";
 import {
   loadEdgeDatas,
-  loadRow,
   applyPrivacyPolicyForRow,
   parameterizedQueryOptions,
   loadEdgeData,
@@ -54,6 +53,7 @@ import {
   ConditionalOperation,
   ConditionalNodeOperation,
   NoOperation,
+  loadWriteResult,
 } from "./operations";
 import { WriteOperation, Builder, Action } from "../action";
 import { applyPrivacyPolicy, applyPrivacyPolicyX } from "../core/privacy";
@@ -1670,19 +1670,16 @@ export class Orchestrator<
   async returnedRow(): Promise<Data | null> {
     if (this.mainOp && this.mainOp.returnedRow) {
       const row = this.mainOp.returnedRow();
-      // Reload after graph invalidation, including rows returned by skipped
-      // edits. Use the write projection even if the row left transformRead.
-      // The result still goes through viewer and field privacy below.
+      const state = getTransactionState();
+      // SQLite postFetch already refreshed the operation for this graph.
+      // Reload skipped edits and results retired by a later save or raw SQL.
       if (
         row &&
-        getTransactionState()?.executedBuilders.has(this.options.builder)
+        state?.executedBuilders.has(this.options.builder) &&
+        !state.version.fresh.has(row)
       ) {
         const { tableName, key, loaderOptions } = this.options;
-        return loadRow({
-          tableName,
-          fields: loaderOptions.fields.length ? loaderOptions.fields : ["*"],
-          clause: keyEq(loaderOptions.loaderFactory.options, key, row[key]),
-        });
+        return loadWriteResult(tableName, key, loaderOptions, row);
       }
       return row;
     }

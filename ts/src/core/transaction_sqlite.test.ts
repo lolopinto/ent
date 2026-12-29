@@ -136,6 +136,52 @@ async function balancesThrough(check: ScopeValidationContext) {
   return rows.map((row) => row.balance);
 }
 
+test.each(["ordinary", "scoped"])(
+  "%s SQLite observers see AFTER trigger values for inserts, edits and child changesets",
+  async (mode) => {
+    open();
+    const sqlite = DB.getInstance().getSQLiteClient();
+    for (const event of ["INSERT", "UPDATE"]) {
+      sqlite.execSync(`CREATE TRIGGER adjust_${event} AFTER ${event} ON accounts
+        WHEN NEW.balance IN (20, 40, 60)
+        BEGIN UPDATE accounts SET balance = NEW.balance + 10 WHERE id = NEW.id; END`);
+    }
+
+    const observed: number[] = [];
+    function observe(action: SimpleAction<Account>) {
+      action.getObservers = () => [
+        {
+          async observe(builder) {
+            observed.push((await builder.editedEntX()).data.balance);
+          },
+        },
+      ];
+      return action;
+    }
+    const write = async () => {
+      const parent = observe(make(20));
+      parent.getTriggers = () => [
+        { changeset: () => observe(make(40)).changeset() },
+      ];
+      const created = await parent.saveX();
+      expect(created.data.balance).toBe(30);
+      const edited = await observe(make(60, created)).saveX();
+      expect(edited.data.balance).toBe(70);
+      if (mode === "scoped") {
+        expect(observed).toEqual([]);
+      }
+    };
+    if (mode === "scoped") {
+      await withTransactionScope(write);
+    } else {
+      await write();
+    }
+    // Observer exceptions are logged, so assert their results after commit.
+    expect(await balances()).toEqual([50, 70]);
+    expect(observed.sort((a, b) => a - b)).toEqual([30, 50, 70]);
+  },
+);
+
 test("SQLite validation failures discard writes and callbacks and restore the handle", async () => {
   open();
   const notify = jest.fn();
@@ -213,12 +259,13 @@ test("SQLite handles caught failures and restores the original connection settin
   open();
   const sqlite = DB.getInstance().getSQLiteClient();
   sqlite.execSync("PRAGMA busy_timeout = 123");
+  // A native SQLite error can belong to the Jest realm that loaded the driver first.
   await expect(
     withTransactionScope(async (tx) => {
       await make(5).saveX();
       await tx.exec("UPDATE missing SET balance = 10").catch(() => {});
     }),
-  ).rejects.toThrow("missing");
+  ).rejects.toMatchObject({ message: expect.stringContaining("missing") });
   await expect(
     withReadSnapshot(async (tx) => {
       expect(tx.readOnly).toBe(true);
@@ -297,7 +344,7 @@ test("deferred foreign key failures roll back validated actions before observers
         seen.push("published");
       });
     }),
-  ).rejects.toThrow(/foreign key/i);
+  ).rejects.toMatchObject({ message: expect.stringMatching(/foreign key/i) });
   expect(seen).toEqual(["validated"]);
   expect(await balances()).toEqual([]);
   expect(sqlite.db.inTransaction).toBe(false);
@@ -317,7 +364,7 @@ test("an automatic SQLite rollback cannot let a concurrent query escape the scop
         tx.exec("INSERT INTO entries VALUES (2)"),
       ]);
     }),
-  ).rejects.toThrow(/unique/i);
+  ).rejects.toMatchObject({ message: expect.stringMatching(/unique/i) });
   expect(sqlite.queryAllSync("SELECT * FROM entries").rows).toEqual([]);
 });
 

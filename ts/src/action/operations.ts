@@ -13,7 +13,8 @@ import {
   Viewer,
 } from "../core/base";
 import * as clause from "../core/clause";
-import { Queryer, SyncQueryer } from "../core/db";
+import DB, { Dialect, Queryer, SyncQueryer } from "../core/db";
+import { getTransactionState } from "../core/transaction_context";
 import {
   AssocEdgeData,
   createRow,
@@ -23,6 +24,7 @@ import {
   editRow,
   editRowSync,
   loadEdgeData,
+  loadRow,
   logQuery,
   parameterizedQueryOptions,
 } from "../core/ent";
@@ -188,6 +190,21 @@ export class NoOperation<
   }
 }
 
+// Use the actual returned key (including conflict updates) and the write
+// projection. An edit may move a row outside its default read filter.
+export function loadWriteResult(
+  tableName: string,
+  key: string,
+  options: Pick<LoadEntOptions<Ent>, "fields" | "loaderFactory">,
+  row: Data,
+) {
+  return loadRow({
+    tableName,
+    fields: options.fields.length ? options.fields : ["*"],
+    clause: keyEq(options.loaderFactory.options, key, row[key]),
+  });
+}
+
 export class EditNodeOperation<
   TEnt extends Ent<TViewer>,
   TViewer extends Viewer = Viewer,
@@ -307,6 +324,15 @@ export class EditNodeOperation<
           operation: WriteOperation.Edit,
         };
       }
+    }
+  }
+
+  async postFetch() {
+    if (this.row && DB.getDialect() === Dialect.SQLite && getTransactionState()) {
+      // SQLite RETURNING precedes AFTER triggers. Capture the persisted row
+      // for observers now, including children that never call saveX().
+      const { tableName, key, loadEntOptions } = this.options;
+      this.row = await loadWriteResult(tableName, key, loadEntOptions, this.row);
     }
   }
 
