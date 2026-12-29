@@ -12,21 +12,21 @@ In an observer, `builder.editedEnt()` and `builder.editedEntX()` use the row cap
 
 For example, an action inserts an account with a balance of 100. A trigger changeset runs an SQL update that reduces the balance to 80. A second save in the same transaction reduces it to 50. The first action's observer can still see 100 on PostgreSQL or 80 in a SQLite transaction scope.
 
-**For the current balance**, load the account by ID inside `observe()`.
+**For the current balance**, load the account by ID inside `observe()`. Suppose the trigger also activates the account and the viewer can read only active accounts. On PostgreSQL, `builder.editedEnt()` can return `null` for the captured inactive row even though the committed account is visible. In that case, `builder.editedEntX()` throws.
+
+Use the account ID if you already know it. Ent also generates `builder.getEntID()` when the `id` field has `defaultValueOnCreate`, as in this example.
 
 ```ts
-const saved = await builder.editedEnt();
-if (!saved) {
-  return;
-}
-
-const current = await Account.load(saved.viewer, saved.id);
+const id = await builder.getEntID();
+const current = await Account.load(builder.viewer, id);
 if (current) {
   await sendBalanceUpdate(current.id, current.balance);
 }
 ```
 
-The load applies the viewer's read policy and default filters. It can return `null` if the account was deleted or is no longer visible. Here the observer reads 50 unless another transaction changes the balance before the load.
+`Account.load()` applies default filters and checks the current row against the viewer's read policy. This example uses the action's viewer (`builder.viewer`), which can differ from the viewer returned by [`viewerForEntLoad`](/docs/actions/viewer-ent-load).
+
+Here the observer reads 50 unless another transaction changes the balance before the load. If the account was deleted or is no longer visible, the load returns `null`.
 
 **For the balance after the first save**, capture the value returned by `saveX()` inside [`withTransactionScope`](/docs/actions/transactions#transaction-scopes). Use the callback argument `tx` to [send it after commit](/docs/actions/transactions#application-state-and-commit-callbacks). This sends 80 even though the final balance is 50.
 
