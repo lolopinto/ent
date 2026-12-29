@@ -62,10 +62,11 @@ describe("postgres", () => {
       "INSERT INTO count_groups VALUES ($1, $2), ($1, $3), ($1, $3)",
       [id, id, upper],
     );
-    const counts = (groupCol: string, keys: string[]) => {
+    const counts = (groupCol: string, keys: string[], groupColType?: string) => {
       const loader = new RawCountLoaderFactory({
         tableName: "count_groups",
         groupCol,
+        groupColType,
       }).createLoader(new TestContext());
       return Promise.all(keys.map((key) => loader.load(key)));
     };
@@ -78,8 +79,11 @@ describe("postgres", () => {
       1, 2, 0,
     ]);
     expect(
+      await counts("count_groups.owner_id", [id, uuidv4()], "uuid"),
+    ).toEqual([3, 0]);
+    expect(
       ml.logs.filter((l) => l.query?.includes("FROM count_groups")),
-    ).toHaveLength(3);
+    ).toHaveLength(4);
   });
   commonTests();
 });
@@ -135,6 +139,30 @@ function commonTests() {
     expect(
       ml.logs.filter((l) => l.query?.includes("FROM permissions")),
     ).toHaveLength(1);
+  });
+
+  test("UUID-shaped keys still honor the collation of a custom column", async () => {
+    const postgres = DB.getDialect() === Dialect.Postgres;
+    const pool = DB.getInstance().getPool();
+    if (postgres) {
+      await pool.query("CREATE EXTENSION IF NOT EXISTS citext");
+    }
+    const type = postgres ? "citext" : "TEXT COLLATE NOCASE";
+    await pool.query(`CREATE TABLE custom_edges (id1 ${type})`);
+    const id = "a03135b7-9f8d-4b3f-81f1-b968d90f1940";
+    await pool.query(
+      `INSERT INTO custom_edges VALUES (${postgres ? "$1" : "?"})`,
+      [id.toUpperCase()],
+    );
+    const loader = new RawCountLoaderFactory({
+      tableName: "custom_edges",
+      groupCol: "id1",
+    }).createLoader(new TestContext());
+    ml.clear();
+    expect(await Promise.all([loader.load(uuidv4()), loader.load(id)])).toEqual([
+      0, 1,
+    ]);
+    expect(ml.logs.filter((log) => log.query)).toHaveLength(1);
   });
 
   test("large grouped counts infer the type of non-UUID columns", async () => {

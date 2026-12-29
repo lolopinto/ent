@@ -11,7 +11,7 @@ import {
   WriteOperation,
 } from "../base";
 import { buildQuery } from "../query_impl";
-import DB, { Dialect } from "../db";
+import DB from "../db";
 import {
   clearGlobalSchema,
   setGlobalSchema,
@@ -29,6 +29,7 @@ import {
 } from "../../testutils/fake_data/index";
 import {
   createAllContacts,
+  createEdges,
   setupTempDB,
   tempDBTables,
 } from "../../testutils/fake_data/test_helpers";
@@ -78,6 +79,32 @@ describe("postgres", () => {
     ml.restore();
     await tdb.afterAll();
   });
+
+  test("maps equivalent UUID spellings and missing IDs in a single batch", async () => {
+    const [user] = await createAllContacts({ slice: 2 });
+    const id = String(user.id);
+    const ids = [id, id.toUpperCase(), uuidv4(), id.replace(/-/g, ""), `{${id}}`];
+    const loader = getNewLoader();
+    ml.clear();
+    expect(await Promise.all(ids.map((key) => loader.load(key)))).toEqual([
+      2, 2, 0, 2, 2,
+    ]);
+    expect(ml.logs.filter((log) => log.query)).toHaveLength(1);
+  });
+
+  test("large canonical UUID batches use the original grouped query", async () => {
+    const [user] = await createAllContacts({ slice: 1 });
+    const missing = Array.from({ length: 80 }, () => uuidv4());
+    const ids = [user.id, ...missing];
+    const loader = getNewLoader();
+    ml.clear();
+    expect(await Promise.all(ids.map((key) => loader.load(key)))).toEqual([
+      1,
+      ...missing.map(() => 0),
+    ]);
+    verifyGroupedQuery(ids);
+  });
+
   commonTests();
 });
 
@@ -118,6 +145,30 @@ describe("sqlite", () => {
 
   afterAll(async () => {
     ml.restore();
+  });
+
+  test("mixed numeric and text IDs use SQLite binding semantics", async () => {
+    await createEdges();
+    const db = DB.getInstance().getSQLiteClient();
+    // Generated SQLite edge IDs are TEXT. The shared UUID fixture has numeric affinity.
+    db.execSync(
+      "CREATE TEMP TABLE user_to_contacts_table (id1 TEXT, edge_type TEXT)",
+    );
+    try {
+      db.execSync("INSERT INTO user_to_contacts_table VALUES (?, ?)", [
+        1,
+        EdgeType.UserToContacts,
+      ]);
+      const loader = getNewLoader();
+      ml.clear();
+      const ids = [uuidv4(), 1, "1.0", "1"];
+      expect(await Promise.all(ids.map((key) => loader.load(key)))).toEqual([
+        0, 1, 1, 0,
+      ]);
+      expect(ml.logs.filter((log) => log.query)).toHaveLength(1);
+    } finally {
+      db.execSync("DROP TABLE temp.user_to_contacts_table");
+    }
   });
 
   commonTests();
@@ -600,7 +651,7 @@ function verifyGroupedQuery(ids: ID[], disableTransformations?: boolean) {
   // loader, we combine the query...
   const expQuery = buildQuery({
     tableName: "user_to_contacts_table",
-    fields: ["count(1) as count", "id1 as group_key"],
+    fields: ["count(1) as count", "id1"],
     clause: clause.AndOptional(
       clause.UuidIn("id1", ids),
       clause.Eq("edge_type", EdgeType.UserToContacts),
@@ -611,13 +662,10 @@ function verifyGroupedQuery(ids: ID[], disableTransformations?: boolean) {
     groupby: "id1",
   });
   expect(ml.logs.length).toBe(1);
-  expect(ml.logs[0].query).toContain(expQuery);
-  expect(ml.logs[0].query).toContain("JOIN __ent_inputs ON group_key = input_key");
-  expect(ml.logs[0].values).toEqual([
-    ...ids,
-    EdgeType.UserToContacts,
-    ...(DB.getDialect() === Dialect.SQLite ? ids : []),
-  ]);
+  expect(ml.logs[0]).toEqual({
+    query: expQuery,
+    values: [...ids, EdgeType.UserToContacts],
+  });
 }
 
 function verifyGroupedCacheHit(ids: ID[]) {
