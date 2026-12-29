@@ -397,6 +397,47 @@ function commonTests() {
     });
   });
 
+  test("upsert inserts all conditional edges of the same type", async () => {
+    const first = await createUserAction(randomEmail()).saveX();
+    const second = await createUserAction(randomEmail()).saveX();
+    const action = createUserAction(randomEmail());
+    const { orchestrator } = action.builder;
+    orchestrator.setOnConflictOptions({ onConflictCols: ["email_address"] });
+    for (const target of [first, second]) {
+      orchestrator.addOutboundEdge(target.id, "edge", "User", {
+        conditional: true,
+      });
+    }
+
+    const user = await action.saveX();
+    const saved = await loadEdges({ id1: user.id, edgeType: "edge" });
+    expect(saved.map((edge) => edge.id2).sort()).toEqual(
+      [first.id, second.id].sort(),
+    );
+  });
+
+  test("upsert on conflict saves only the regular edge of the same type", async () => {
+    const email = randomEmail();
+    const existing = await createUserAction(email).saveX();
+    const regular = await createUserAction(randomEmail()).saveX();
+    const conditional = await createUserAction(randomEmail()).saveX();
+    const action = createUserAction(email);
+    const { orchestrator } = action.builder;
+    orchestrator.setOnConflictOptions({ onConflictCols: ["email_address"] });
+    orchestrator.addOutboundEdge(regular.id, "edge", "User");
+    orchestrator.addOutboundEdge(conditional.id, "edge", "User", {
+      conditional: true,
+    });
+
+    const user = await action.saveX();
+    expect(user.id).toBe(existing.id);
+    const saved = await loadEdges({ id1: user.id, edgeType: "edge" });
+    expect(saved.map((edge) => edge.id2)).toEqual([regular.id]);
+    expect(
+      await loadEdges({ id1: conditional.id, edgeType: "inverseEdge" }),
+    ).toEqual([]);
+  });
+
   test("do nothing. with trigger with conflicting edge", async () => {
     const email = randomEmail();
 

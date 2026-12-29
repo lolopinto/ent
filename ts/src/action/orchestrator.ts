@@ -313,23 +313,15 @@ export class Orchestrator<
   ) {
     this.edgeSet.add(edge.edgeType);
 
-    let m1: OperationMap<TViewer> = this.edges.get(edge.edgeType) || new Map();
-    let m2: IDMap<TViewer> = m1.get(op) || new Map();
-    let id: ID;
-    if (edge.isBuilder(edge.id)) {
-      id = edge.id.placeholderID;
-    } else {
-      id = edge.id;
-    }
-    //    let id = edge.id.toString(); // TODO confirm that toString for builder is placeholderID. if not, add it or change this...
-    // set or overwrite the new edge data for said id
-    m2.set(id, edge);
-    m1.set(op, m2);
-    if (conditional && this.onConflict) {
-      this.conditionalEdges.set(edge.edgeType, m1);
-    } else {
-      this.edges.set(edge.edgeType, m1);
-    }
+    const queue =
+      conditional && this.onConflict ? this.conditionalEdges : this.edges;
+    const operations: OperationMap<TViewer> =
+      queue.get(edge.edgeType) ?? new Map();
+    const targets: IDMap<TViewer> = operations.get(op) ?? new Map();
+    const id = edge.isBuilder(edge.id) ? edge.id.placeholderID : edge.id;
+    targets.set(id, edge);
+    operations.set(op, targets);
+    queue.set(edge.edgeType, operations);
   }
 
   setDisableTransformations(val: boolean) {
