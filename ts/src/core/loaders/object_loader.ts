@@ -117,21 +117,44 @@ async function loadRowsForIDLoader<K, V = Data>(
 ) {
   const col = options.key;
   const typ = options.keyType || "uuid";
+  const extension = options.fieldExtensions?.get(col);
+  const singleID = ids[0];
+  let keys = ids;
+  let positions: Map<K, number | number[]> | undefined;
+  // Extension keys use database equality and already carry their positions.
+  // Ordinary keys need an array of positions only when an ID repeats.
+  if (!extension && ids.length > 1) {
+    positions = new Map();
+    for (let i = 0; i < ids.length; i++) {
+      const id = ids[i];
+      const previous = positions.get(id);
+      if (previous === undefined) {
+        positions.set(id, i);
+      } else if (typeof previous === "number") {
+        positions.set(id, [previous, i]);
+      } else {
+        previous.push(i);
+      }
+    }
+    if (positions.size < ids.length) {
+      keys = Array.from(positions.keys());
+    }
+  }
+
   const batchSize = getLoaderMaxBatchSize();
   // Snapshot every chunk before awaiting the first query. Most calls fit
   // in one batch and can use the original array directly.
   let batches: K[][] | undefined;
-  if (batchSize > 0 && ids.length > batchSize) {
+  if (batchSize > 0 && keys.length > batchSize) {
     batches = [];
-    for (let i = 0; i < ids.length; i += batchSize) {
-      batches.push(ids.slice(i, i + batchSize));
+    for (let i = 0; i < keys.length; i += batchSize) {
+      batches.push(keys.slice(i, i + batchSize));
     }
   }
 
-  const extension = options.fieldExtensions?.get(col);
   if (extension) {
     if (!batches) {
-      return loadExtensionKeys<K, V>(options, extension, ids, context);
+      return loadExtensionKeys<K, V>(options, extension, keys, context);
     }
     const rows: (V | null)[] = [];
     for (const batch of batches) {
@@ -143,18 +166,9 @@ async function loadRowsForIDLoader<K, V = Data>(
   }
 
   const result = new Array<V | null>(ids.length).fill(null);
-  const singleID = ids[0];
-  let positions: Map<K, number> | undefined;
-  if (ids.length > 1) {
-    positions = new Map();
-    for (let i = 0; i < ids.length; i++) {
-      positions.set(ids[i], i);
-    }
-  }
-
   const batchCount = batches?.length ?? 1;
   for (let i = 0; i < batchCount; i++) {
-    const batch = batches ? batches[i] : ids;
+    const batch = batches ? batches[i] : keys;
     const cls = getCombinedClause(options, clause.DBTypeIn(col, batch, typ));
     const rowOptions: LoadRowOptions = {
       ...options,
@@ -181,7 +195,13 @@ async function loadRowsForIDLoader<K, V = Data>(
           `malformed query. got ${id} back but didn't query for it`,
         );
       }
-      result[idx] = row;
+      if (typeof idx === "number") {
+        result[idx] = row;
+      } else {
+        for (const position of idx) {
+          result[position] = row;
+        }
+      }
     }
   }
   return result;
