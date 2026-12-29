@@ -76,9 +76,16 @@ describe("custom_graphql script", () => {
 });
 
 test("the project loader captures .js decorator imports and runs dynamic TS without a global CLI", async () => {
-  const root = await mkdtemp(path.join(tmpdir(), "ent-decorators-"));
+  const caller = await mkdtemp(path.join(tmpdir(), "ent-decorators-"));
+  const root = path.join(caller, "app");
   const src = path.join(root, "src");
   try {
+    // The invoking directory can have its own unrelated src tree.
+    await mkdir(path.join(caller, "src"));
+    await writeFile(
+      path.join(caller, "src/slug.ts"),
+      'throw new Error("wrong application")',
+    );
     const resolvers = path.join(src, "graphql/resolvers");
     await mkdir(resolvers, { recursive: true });
     await mkdir(path.join(root, "node_modules/@snowtop"), { recursive: true });
@@ -95,13 +102,24 @@ test("the project loader captures .js decorator imports and runs dynamic TS with
         },
       }),
     );
-    await writeFile(path.join(root, "custom.json"), "{}");
+    await writeFile(
+      path.join(root, "custom.json"),
+      JSON.stringify({
+        customTypes: {
+          AbsoluteSlug: {
+            type: "AbsoluteSlug",
+            importPath: path.join(src, "slug"),
+          },
+        },
+      }),
+    );
     await writeFile(
       path.join(src, "slug.ts"),
       `import { GraphQLScalarType } from "graphql";
        export const Slug = new GraphQLScalarType({
          name: "Slug", description: await Promise.resolve("A slug")
-       });`,
+       });
+       export const AbsoluteSlug = new GraphQLScalarType({name: "AbsoluteSlug"});`,
     );
     await symlink(
       path.dirname(require.resolve("graphql/package.json")),
@@ -138,12 +156,12 @@ test("the project loader captures .js decorator imports and runs dynamic TS with
         "--path",
         src,
         "--json_path",
-        "custom.json",
+        path.join(root, "custom.json"),
         "--dynamic_path",
-        "dynamic.ts",
+        path.join(root, "dynamic.ts"),
       ],
       {
-        cwd: root,
+        cwd: caller,
         encoding: "utf8",
         timeout: 15000,
         env: {
@@ -158,11 +176,14 @@ test("the project loader captures .js decorator imports and runs dynamic TS with
     expect(result.status).toBe(0);
     const output = JSON.parse(result.stdout);
     expect(output.queries).toMatchObject([{ gqlName: "ready" }]);
+    expect(output.customTypes.AbsoluteSlug.scalarInfo.name).toBe(
+      "AbsoluteSlug",
+    );
     expect(output.customTypes.Slug.scalarInfo).toMatchObject({
       name: "Slug",
       description: "A slug",
     });
   } finally {
-    await rm(root, { recursive: true, force: true });
+    await rm(caller, { recursive: true, force: true });
   }
 }, 20000);

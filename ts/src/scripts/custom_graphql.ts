@@ -460,6 +460,7 @@ async function main() {
     throw new Error("path required");
   }
 
+  options.path = path.resolve(options.path);
   const gqlPath = process.env.GRAPHQL_PATH || findGraphQLPath(options.path);
   if (!gqlPath) {
     throw new Error("could not find graphql path");
@@ -520,14 +521,20 @@ async function main() {
   // their project-relative paths. The printed schema needs their metadata.
   for (const type of gqlCapture.getCustomTypes().values()) {
     if (
-      !type.scalarInfo &&
-      /^#?src\//.test(type.importPath) &&
-      !type.enumMap &&
-      !type.structFields
+      !type.importPath ||
+      type.scalarInfo ||
+      type.enumMap ||
+      type.structFields
     ) {
-      const mod = await projectLoader.load(
-        path.resolve(type.importPath.replace(/^#/, "")),
-      );
+      continue;
+    }
+    // --path names the application's src directory, which can differ from
+    // the invoker's own src directory when using ent-custom-graphql.
+    const file = /^#?src\//.test(type.importPath)
+      ? path.resolve(options.path, type.importPath.replace(/^#?src\//, ""))
+      : type.importPath;
+    if (path.isAbsolute(file)) {
+      const mod = await projectLoader.load(file);
       captureScalarInfo(type, mod[type.type]);
     }
   }
