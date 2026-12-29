@@ -128,11 +128,6 @@ interface CodegenConfig {
   defaultActionPolicy?: PrivacyConfig;
   // legacy Prettier formatting. prefer biome.json or biome.jsonc in the project root.
   prettier?: PrettierConfig;
-  // use relativeImports in generated files instead of "src/ent/user" etc
-  // needed for legacy scenarios or situations where the custom compiler has issues
-  relativeImports?: boolean;
-  // Generate relative .js and index.js specifiers for Node ESM or CommonJS.
-  explicitImportExtensions?: boolean;
   // the default graphql root is src/graphql/index.ts
   // if integrating into an existing project (with an existing root) or just
   // want to do something different, set this to true

@@ -291,12 +291,8 @@ export function getImportInfo(
   };
 }
 
-export function transformRelative(
-  file: string,
-  importPath: string,
-  relative?: boolean,
-): string {
-  if (!relative || !importPath.startsWith("src")) {
+export function transformRelative(file: string, importPath: string): string {
+  if (!importPath.startsWith("src/")) {
     return importPath;
   }
 
@@ -321,7 +317,6 @@ export interface customInfo {
     path: string;
     name: string;
   };
-  relativeImports?: boolean;
   globalSchemaPath?: string;
 }
 
@@ -329,7 +324,6 @@ export interface customInfo {
 export function getCustomInfo(): customInfo {
   let yaml: ConfigWithCodegen | undefined = {};
 
-  let relativeImports = false;
   try {
     yaml = load(
       fs.readFileSync(path.join(process.cwd(), "ent.yml"), {
@@ -337,12 +331,9 @@ export function getCustomInfo(): customInfo {
       }),
     ) as ConfigWithCodegen;
 
-    relativeImports = yaml?.codegen?.relativeImports || false;
-
     if (yaml?.codegen?.templatizedViewer) {
       return {
         viewerInfo: yaml.codegen.templatizedViewer,
-        relativeImports,
         globalSchemaPath: yaml.globalSchemaPath,
       };
     }
@@ -352,7 +343,6 @@ export function getCustomInfo(): customInfo {
       path: PACKAGE,
       name: "Viewer",
     },
-    relativeImports,
     globalSchemaPath: yaml.globalSchemaPath,
   };
 }

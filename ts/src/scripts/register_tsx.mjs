@@ -5,7 +5,6 @@ import { pathToFileURL } from "node:url";
 
 const require = createRequire(import.meta.url);
 const { projectLoader } = require("./project_loader");
-projectLoader.preload = import.meta.url;
 projectLoader.load = async (file) => {
   const namespace = await import(pathToFileURL(file).href);
   // A CommonJS TS module exports its default as exports.default.

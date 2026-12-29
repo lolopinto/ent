@@ -1,14 +1,17 @@
 // Run from ts/ after prepare-code. Install the tarball below the existing
 // dependencies so the check is offline and exercises the files npm ships.
+import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
   copyFileSync,
+  existsSync,
+  readFileSync,
   mkdirSync,
   mkdtempSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 const app = mkdtempSync(".package-test-");
 try {
@@ -26,7 +29,50 @@ try {
     dest,
     "--strip-components=1",
   ]);
+  const pkg = JSON.parse(readFileSync(join(dest, "package.json"), "utf8"));
+  assert.equal(pkg.bin["ent-custom-compiler"], undefined);
+  assert(!existsSync(join(dest, "scripts/custom_compiler.js")));
+  assert(existsSync(join(dest, "scripts/register_tsx.mjs")));
   writeFileSync(join(app, "package.json"), '{"private":true}');
+  if (!process.argv.includes("--bun")) {
+    // The npm binary also runs without tsent supplying any Node flags.
+    const src = resolve(app, "src");
+    mkdirSync(join(src, "graphql/resolvers"), { recursive: true });
+    writeFileSync(
+      join(app, "package.json"),
+      JSON.stringify({
+        type: "module",
+        imports: {
+          "#src/*": { development: "./src/*.ts", default: "./dist/*.js" },
+        },
+      }),
+    );
+    writeFileSync(
+      join(src, "ready.ts"),
+      "export const ready: boolean = await Promise.resolve(true);",
+    );
+    writeFileSync(
+      join(src, "graphql/resolvers/resolver.ts"),
+      `import { gqlQuery } from "@snowtop/ent/graphql";
+       import { ready } from "#src/ready";
+       export class Resolver {
+         @gqlQuery({ class: "Resolver", name: "isReady", type: Boolean })
+         isReady(): boolean { return ready; }
+       }`,
+    );
+    const result = execFileSync(
+      process.execPath,
+      [
+        resolve(dest, pkg.bin["ent-custom-graphql"]),
+        "--path",
+        src,
+        "--files",
+        "src/graphql/resolvers/resolver.ts",
+      ],
+      { cwd: app, input: "", encoding: "utf8" },
+    );
+    assert.equal(JSON.parse(result).queries[0].gqlName, "isReady");
+  }
   copyFileSync("scripts/package_consumer.mjs", join(app, "consumer.mjs"));
   const runtime = process.argv.includes("--bun") ? "bun" : process.execPath;
   execFileSync(runtime, ["consumer.mjs"], { cwd: app, stdio: "inherit" });

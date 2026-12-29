@@ -6,47 +6,38 @@ import (
 	"strings"
 )
 
-// always src/
-// may eventually be something else but we don't support that yet
-var prefix = "src/"
-
 func getImportPath(cfg Config, filePath, importPath string) (string, error) {
-	explicit := cfg.ExplicitImportExtensions()
 	if strings.HasPrefix(importPath, "./") || strings.HasPrefix(importPath, "../") || importPath == "." || importPath == ".." {
-		if explicit {
-			return runtimePath(importPath), nil
-		}
-		return importPath, nil
+		return runtimePath(importPath), nil
 	}
-	if !cfg.ShouldUseRelativePaths() || filePath == "" || !strings.HasPrefix(importPath, prefix) {
+	if filePath == "" {
 		return importPath, nil
 	}
 
-	// Resolve a file before computing the relative path. A model and its
-	// actions directory can share a name (user.ts and user/).
-	if explicit {
-		importPath = runtimePath(importPath)
+	// Handwritten metadata can use the same #src/ alias as application
+	// imports. Generated code never needs an alias or a custom resolver.
+	if strings.HasPrefix(importPath, "#src/") {
+		importPath = strings.TrimPrefix(importPath, "#")
+	}
+	if !strings.HasPrefix(importPath, "src/") {
+		return importPath, nil
 	}
 	wd := cfg.GetAbsPathToRoot()
 	if !filepath.IsAbs(filePath) {
 		filePath = filepath.Join(wd, filePath)
 	}
-	trimTS := !explicit && !strings.HasSuffix(importPath, "/")
-	if trimTS {
-		importPath += ".ts"
-	}
-	relPath, err := filepath.Rel(filepath.Dir(filePath), filepath.Join(wd, importPath))
+	// Resolve a file before computing the relative path. A model and its
+	// actions directory can share a name (user.ts and user/).
+	target := filepath.Join(wd, runtimePath(importPath))
+	rel, err := filepath.Rel(filepath.Dir(filePath), target)
 	if err != nil {
 		return "", err
 	}
-	if trimTS {
-		relPath = strings.TrimSuffix(relPath, ".ts")
+	rel = filepath.ToSlash(rel)
+	if !strings.HasPrefix(rel, "../") {
+		rel = "./" + rel
 	}
-	relPath = filepath.ToSlash(relPath)
-	if !strings.HasPrefix(relPath, "..") {
-		relPath = "./" + relPath
-	}
-	return relPath, nil
+	return rel, nil
 }
 
 // A trailing slash identifies a barrel. Other local specifiers are file

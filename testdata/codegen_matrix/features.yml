@@ -41,7 +41,6 @@ fixtures:
       - schema.patterns
       - schema.global_schema
       - runtime.bun
-      - codegen.explicit_import_extensions
       - postgres_driver.bun
       - node.table_name
       - node.field_overrides
@@ -333,10 +332,6 @@ features:
     owns: []
     mode: explicit
     rationale: The matrix exercises generated conversions with native Bun SQL. The core db_search_path tests also select the driver through defineConfig.
-  - id: codegen.explicit_import_extensions
-    owns: [codegen.explicitImportExtensions]
-    mode: explicit
-    rationale: Compile the same generated TypeScript as ESM and CommonJS and execute both graphs with the installed Ent package.
   - id: codegen.prettier_formatter
     owns: [codegen.prettier]
     mode: explicit

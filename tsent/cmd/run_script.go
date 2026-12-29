@@ -27,10 +27,6 @@ var runScriptCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		if cmdInfo.UseSwc {
-			cleanup := cmdInfo.MaybeSetupSwcrc(cfg.GetAbsPathToRoot())
-			defer cleanup()
-		}
 		scriptPath := util.GetPathToScript(script, cfg.GetAbsPathToRoot(), false, cmdInfo.Runtime)
 		cmdArgs := append(cmdInfo.Args, scriptPath)
 		command := exec.Command(cmdInfo.Name, cmdArgs...)

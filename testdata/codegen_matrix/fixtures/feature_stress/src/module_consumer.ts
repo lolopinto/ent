@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { graphql, printSchema } from "graphql";
 import { DB } from "@snowtop/ent";
 import Database, { Dialect } from "@snowtop/ent/core/db";
-import { User } from "./ent/index.js";
-import schema from "./graphql/generated/schema.js";
+import { User } from "#src/ent/index";
+import schema from "#src/graphql/generated/schema";
 
 async function main() {
   assert.equal(Database, DB);

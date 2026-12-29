@@ -265,7 +265,7 @@ func (cfg *Config) getDatabaseMigrationConfig() *DatabaseMigrationConfig {
 // LoadProjectRuntime runs only for TypeScript commands. Database maintenance
 // commands can still use NewConfig without executing application code.
 func (cfg *Config) LoadProjectRuntime() error {
-	runtime, driver, err := cmd.ProjectRuntime(cfg.absPathToRoot, cfg.Runtime(), cfg.PostgresDriver(), cfg.ExplicitImportExtensions())
+	runtime, driver, err := cmd.ProjectRuntime(cfg.absPathToRoot, cfg.Runtime(), cfg.PostgresDriver())
 	if err != nil {
 		return err
 	}
@@ -291,18 +291,6 @@ func (cfg *Config) PostgresDriver() codegenapi.PostgresDriver {
 		return cfg.config.PostgresDriverValue()
 	}
 	return PostgresDriverPG
-}
-
-func (cfg *Config) ExplicitImportExtensions() bool {
-	codegen := cfg.getCodegenConfig()
-	return codegen != nil && codegen.ExplicitImportExtensions
-}
-
-func (cfg *Config) ShouldUseRelativePaths() bool {
-	if codegen := cfg.getCodegenConfig(); codegen != nil {
-		return codegen.RelativeImports || codegen.ExplicitImportExtensions
-	}
-	return false
 }
 
 func (cfg *Config) DisableBase64Encoding() bool {
@@ -818,8 +806,6 @@ type CodegenConfig struct {
 	DefaultEntPolicy               *PrivacyConfig                   `yaml:"defaultEntPolicy"`
 	DefaultActionPolicy            *PrivacyConfig                   `yaml:"defaultActionPolicy"`
 	Prettier                       *PrettierConfig                  `yaml:"prettier"`
-	ExplicitImportExtensions       bool                             `yaml:"explicitImportExtensions"`
-	RelativeImports                bool                             `yaml:"relativeImports"`
 	DisableGraphQLRoot             bool                             `yaml:"disableGraphQLRoot"`
 	GeneratedHeader                string                           `yaml:"generatedHeader"`
 	DisableBase64Encoding          bool                             `yaml:"disableBase64Encoding"`
@@ -866,8 +852,6 @@ func (cfg *CodegenConfig) Clone() *CodegenConfig {
 		DefaultEntPolicy:               clonePrivacyConfig(cfg.DefaultEntPolicy),
 		DefaultActionPolicy:            clonePrivacyConfig(cfg.DefaultActionPolicy),
 		Prettier:                       clonePrettierConfig(cfg.Prettier),
-		RelativeImports:                cfg.RelativeImports,
-		ExplicitImportExtensions:       cfg.ExplicitImportExtensions,
 		DisableGraphQLRoot:             cfg.DisableGraphQLRoot,
 		GeneratedHeader:                cfg.GeneratedHeader,
 		DisableBase64Encoding:          cfg.DisableBase64Encoding,

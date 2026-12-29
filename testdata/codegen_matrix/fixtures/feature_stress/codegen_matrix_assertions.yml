@@ -5,6 +5,10 @@ contains:
     text: 'addField("createdAtOverride", "createdAtOverride", input.createdAtOverride)'
   - path: src/graphql/generated/resolvers/decorated_runtime_ready_query_type.ts
     text: "return r.runtimeReady();"
+  - path: src/graphql/generated/resolvers/decorated_runtime_ready_query_type.ts
+    text: 'from "../../resolvers/decorator_query.js"'
+  - path: src/graphql/generated/resolvers/example_slug_query_type.ts
+    text: 'from "../../slug.js"'
   - path: src/graphql/generated/resolvers/payment_audit_entry_type.ts
     text: "return Horse.load(context.getViewer(), obj.horseId);"
   - path: src/graphql/generated/resolvers/payment_sheep_edge_collision_type.ts

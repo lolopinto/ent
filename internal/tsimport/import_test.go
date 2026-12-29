@@ -16,7 +16,6 @@ type testCase struct {
 	expectedLines []string
 	errorThrown   bool
 	only          bool
-	relPaths      bool
 	skip          bool
 }
 
@@ -206,9 +205,8 @@ func TestImports(t *testing.T) {
 				getLine("import User, {createUser, editUser} from {path};", "src/ent/user"),
 			},
 		},
-		"reserve default. mix used with relPaths": {
+		"reserve default. mix used with relative imports": {
 			filePath: "src/ent/generated/user_base.ts",
-			relPaths: true,
 			fn: func(imps *Imports) {
 				require.Nil(t, reserveDefaultImport(imps, "src/ent/user", "User", "createUser", "editUser"))
 
@@ -219,7 +217,7 @@ func TestImports(t *testing.T) {
 			expectedLines: []string{
 				// just to confirm that we're calling the right thing here.
 				// path_test does all the testing
-				getLine("import User, {createUser, editUser} from {path};", "../user"),
+				getLine("import User, {createUser, editUser} from {path};", "../user.js"),
 			},
 		},
 		"conditionally reserve import. different import": {
@@ -234,23 +232,7 @@ func TestImports(t *testing.T) {
 				require.Nil(t, useImport(imps, "Viewer"))
 			},
 			expectedLines: []string{
-				getLine("import {Viewer} from {path};", "src/lib/viewer/viewer"),
-			},
-		},
-		"conditionally reserve import. different import. relPath": {
-			filePath: "src/ent/generated/user_base.ts",
-			relPaths: true,
-			fn: func(imps *Imports) {
-				require.Nil(t, conditionallyReserveImportPath(imps,
-					&ImportPath{
-						ImportPath: "src/lib/viewer/viewer",
-						Import:     "Viewer",
-					}, false))
-
-				require.Nil(t, useImport(imps, "Viewer"))
-			},
-			expectedLines: []string{
-				getLine("import {Viewer} from {path};", "../../lib/viewer/viewer"),
+				getLine("import {Viewer} from {path};", "../../lib/viewer/viewer.js"),
 			},
 		},
 		"conditionally reserve import. different + same import": {
@@ -271,29 +253,7 @@ func TestImports(t *testing.T) {
 				require.Nil(t, useImportMaybe(imps, "FooInput"))
 			},
 			expectedLines: []string{
-				getLine("import {Viewer} from {path};", "src/lib/viewer/viewer"),
-			},
-		},
-		"conditionally reserve import. relPath. different + same import": {
-			filePath: "src/ent/generated/user_base.ts",
-			relPaths: true,
-			fn: func(imps *Imports) {
-				require.Nil(t, conditionallyReserveImportPath(imps,
-					&ImportPath{
-						ImportPath: "src/lib/viewer/viewer",
-						Import:     "Viewer",
-					}, false))
-				require.Nil(t, conditionallyReserveImportPath(imps,
-					&ImportPath{
-						ImportPath: "src/ent/generated/user_base",
-						Import:     "FooInput",
-					}, false))
-
-				require.Nil(t, useImport(imps, "Viewer"))
-				require.Nil(t, useImportMaybe(imps, "FooInput"))
-			},
-			expectedLines: []string{
-				getLine("import {Viewer} from {path};", "../../lib/viewer/viewer"),
+				getLine("import {Viewer} from {path};", "../../lib/viewer/viewer.js"),
 			},
 		},
 		"conditionally reserve import. different + same import. useImport error": {
@@ -314,34 +274,11 @@ func TestImports(t *testing.T) {
 				require.Error(t, useImport(imps, "FooInput"))
 			},
 			expectedLines: []string{
-				getLine("import {Viewer} from {path};", "src/lib/viewer/viewer"),
-			},
-		},
-		"conditionally reserve import. different + same import. useImport error. relPath": {
-			filePath: "src/ent/generated/user_base.ts",
-			relPaths: true,
-			fn: func(imps *Imports) {
-				require.Nil(t, conditionallyReserveImportPath(imps,
-					&ImportPath{
-						ImportPath: "src/lib/viewer/viewer",
-						Import:     "Viewer",
-					}, false))
-				require.Nil(t, conditionallyReserveImportPath(imps,
-					&ImportPath{
-						ImportPath: "src/ent/generated/user_base",
-						Import:     "FooInput",
-					}, false))
-
-				require.Nil(t, useImport(imps, "Viewer"))
-				require.Error(t, useImport(imps, "FooInput"))
-			},
-			expectedLines: []string{
-				getLine("import {Viewer} from {path};", "../../lib/viewer/viewer"),
+				getLine("import {Viewer} from {path};", "../../lib/viewer/viewer.js"),
 			},
 		},
 
-		"reserve default. mix relPaths. no filePath": {
-			relPaths: true,
+		"reserve default. mix without a file path": {
 			fn: func(imps *Imports) {
 				require.Nil(t, reserveDefaultImport(imps, "src/ent/user", "User", "createUser", "editUser"))
 
@@ -361,7 +298,7 @@ func TestImports(t *testing.T) {
 				require.Nil(t, useImport(imps, "clause"))
 			},
 			expectedLines: []string{
-				getLine("import * as clause from {path};", "./core/clause"),
+				getLine("import * as clause from {path};", "./core/clause.js"),
 			},
 		},
 		"reserve all. not used": {
@@ -393,7 +330,7 @@ func TestImports(t *testing.T) {
 				require.Nil(t, useImport(imps, "clause"))
 			},
 			expectedLines: []string{
-				getLine("import * as clause from {path};", "./core/clause"),
+				getLine("import * as clause from {path};", "./core/clause.js"),
 			},
 		},
 		"sorted_combo": {
@@ -424,7 +361,7 @@ func TestImports(t *testing.T) {
 				getLine("import {GraphQLTime} from {path};", codepath.GraphQLPackage),
 				getLine("import User, {editUser} from {path};", "src/ent/user"),
 				getLine("import {UserType} from {path};", "src/graphql/resolvers/internal"),
-				getLine("import * as clause from {path};", "./core/clause"),
+				getLine("import * as clause from {path};", "./core/clause.js"),
 			},
 		},
 		"reserve separately": {
@@ -628,13 +565,12 @@ func TestImports(t *testing.T) {
 			},
 		},
 		"export relPath": {
-			relPaths: true,
 			filePath: "src/ent/generated/user_base.ts",
 			fn: func(imps *Imports) {
 				require.Nil(t, export(imps, "src/ent/generated/const", "foo", "bar"))
 			},
 			expectedLines: []string{
-				getLine("export {bar, foo} from {path};", "./const"),
+				getLine("export {bar, foo} from {path};", "./const.js"),
 			},
 		},
 		"import + export": {
@@ -665,9 +601,7 @@ func TestImports(t *testing.T) {
 		if filterOnly && !tt.only || tt.skip {
 			continue
 		}
-		cfg := &testCfg{
-			relPaths: tt.relPaths,
-		}
+		cfg := &testCfg{}
 		t.Run(key, func(t *testing.T) {
 			imps := NewImports(cfg, tt.filePath)
 

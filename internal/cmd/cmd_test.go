@@ -16,7 +16,7 @@ func TestGetCommandInfoDefaultsToNodeLauncher(t *testing.T) {
 
 	info, err := GetCommandInfo(dir, false)
 	require.NoError(t, err)
-	require.Equal(t, "ts-node-script", info.Name)
+	require.Equal(t, "node", info.Name)
 	require.Equal(t, "node", info.Runtime)
 
 	scriptPath := util.GetPathToScript("scripts/custom_graphql.ts", dir, false, info.Runtime)
@@ -31,6 +31,7 @@ func TestGetCommandInfoUsesBunRuntimeFromConfig(t *testing.T) {
 	info, err := GetCommandInfo(dir, false)
 	require.NoError(t, err)
 	require.Equal(t, "bun", info.Name)
+	require.Equal(t, []string{"--conditions=development"}, info.Args)
 	require.Equal(t, "bun", info.Runtime)
 	require.Contains(t, info.Env, "ENT_RUNTIME=bun")
 	require.Contains(t, info.Env, "ENT_POSTGRES_DRIVER=pg")
@@ -104,10 +105,7 @@ export default { runtime, postgresDriver: "bun" };`), 0644))
 		}
 		bin := t.TempDir()
 		require.NoError(t, os.Symlink(bun, filepath.Join(bin, "bun")))
-		// npm still installs ts-node-script, whose shebang requires node.
-		t.Setenv("PATH", bin+string(os.PathListSeparator)+filepath.Join(dir, "node_modules/.bin"))
-		_, err = exec.LookPath("ts-node-script")
-		require.NoError(t, err)
+		t.Setenv("PATH", bin)
 		info, err := GetCommandInfo(dir, false)
 		require.NoError(t, err)
 		require.Equal(t, "bun", info.Name)
@@ -131,7 +129,7 @@ export default { runtime, postgresDriver: "bun" };`), 0644))
 		_, err = exec.LookPath("bun")
 		require.Error(t, err)
 		require.NoError(t, os.WriteFile(file, []byte(`export default { runtime: "node" };`), 0644))
-		runtime, driver, err := ProjectRuntime(dir, "bun", "bun", false)
+		runtime, driver, err := ProjectRuntime(dir, "bun", "bun")
 		require.NoError(t, err)
 		require.Equal(t, "node", string(runtime))
 		require.Equal(t, "pg", string(driver))
@@ -151,7 +149,7 @@ func TestGetCommandInfoEnvOverridesConfig(t *testing.T) {
 
 	info, err := GetCommandInfo(dir, false)
 	require.NoError(t, err)
-	require.Equal(t, "ts-node-script", info.Name)
+	require.Equal(t, "node", info.Name)
 	require.Equal(t, "node", info.Runtime)
 	require.Contains(t, info.Env, "ENT_RUNTIME=node")
 	require.Contains(t, info.Env, "ENT_POSTGRES_DRIVER=pg")
@@ -172,31 +170,32 @@ func TestGetCommandInfoRejectsInvalidConfigDriver(t *testing.T) {
 	require.EqualError(t, err, "invalid postgresDriver \"jdbc\". valid values: pg, bun")
 }
 
-func TestGetCommandInfoExplicitExtensions(t *testing.T) {
+func TestGetCommandInfoSourceImports(t *testing.T) {
 	t.Setenv("LOCAL_SCRIPT_PATH", "true")
 	t.Setenv("ENABLE_SWC", "true")
 	for _, kind := range []string{"module", "commonjs"} {
 		t.Run(kind, func(t *testing.T) {
 			dir := t.TempDir()
 			require.NoError(t, os.MkdirAll(filepath.Join(dir, "src"), 0755))
+			// Old build output must not take precedence over TypeScript.
+			require.NoError(t, os.MkdirAll(filepath.Join(dir, "dist"), 0755))
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "dist/target.js"), []byte("throw Error('loaded stale dist')"), 0644))
 			runtime := "export const runtime = 'node';"
 			if kind == "module" {
 				runtime = "export const runtime = await Promise.resolve('node');"
 			}
 			for name, contents := range map[string]string{
-				"package.json":      `{"type":"` + kind + `"}`,
+				"package.json":      `{"type":"` + kind + `","imports":{"#src/*":{"development":"./src/*.ts","default":"./dist/*.js"}}}`,
 				"tsconfig.json":     `{"compilerOptions":{"module":"NodeNext","target":"ES2022"}}`,
-				"ent.yml":           "codegen:\n  explicitImportExtensions: true\n",
 				"src/target.ts":     runtime,
-				"src/ent.config.ts": `import { runtime } from "./target.js"; export default { runtime, postgresDriver: "pg" };`,
+				"src/ent.config.ts": `import { runtime } from "#src/target"; export default { runtime, postgresDriver: "pg" };`,
 			} {
 				require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(contents), 0644))
 			}
 			info, err := GetCommandInfo(dir, false)
 			require.NoError(t, err)
 			require.Equal(t, "node", info.Name)
-			require.False(t, info.UseSwc)
-			require.Equal(t, []string{"--import", util.GetPathToScript("scripts/register_tsx.mjs", dir, false, "node")}, info.Args)
+			require.Equal(t, []string{"--conditions=development", "--import", util.GetPathToScript("scripts/register_tsx.mjs", dir, false, "node")}, info.Args)
 			require.Contains(t, info.Env, "ENT_POSTGRES_DRIVER=pg")
 
 			// A non-default value ensures we actually unwrapped the config

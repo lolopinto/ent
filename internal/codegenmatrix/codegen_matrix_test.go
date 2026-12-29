@@ -566,7 +566,11 @@ func runCodegenFixture(t *testing.T, repo, appRoot string, fixture fixture) {
 	if fixtureHasSurface(fixture, "module_consumer") {
 		// Compile the exact same source tree both ways, without regenerating.
 		esm := runModuleConsumer(t, repo, appRoot)
-		require.NoError(t, os.WriteFile(filepath.Join(appRoot, "package.json"), []byte(`{"private":true,"type":"commonjs"}`), fileMode))
+		pkg := filepath.Join(appRoot, "package.json")
+		data, err := os.ReadFile(pkg)
+		require.NoError(t, err)
+		require.Contains(t, string(data), `"type": "module"`)
+		require.NoError(t, os.WriteFile(pkg, bytes.Replace(data, []byte(`"type": "module"`), []byte(`"type": "commonjs"`), 1), fileMode))
 		require.Equal(t, esm, runModuleConsumer(t, repo, appRoot))
 		return
 	}
@@ -601,6 +605,12 @@ func runModuleConsumer(t *testing.T, repo, appRoot string) string {
 	tsc.Dir = appRoot
 	out, err := tsc.CombinedOutput()
 	require.NoError(t, err, "module consumer did not compile:\n%s", out)
+	// Only the emitted tree is deployed. A source alias must not mask a
+	// broken runtime mapping when running plain Node or Bun.
+	src := filepath.Join(appRoot, "src")
+	hidden := filepath.Join(appRoot, "hidden-src")
+	require.NoError(t, os.Rename(src, hidden))
+	defer func() { require.NoError(t, os.Rename(hidden, src)) }()
 	cmd := exec.Command(os.Getenv("ENT_RUNTIME"), "dist/module_consumer.js")
 	cmd.Dir = appRoot
 	var stderr bytes.Buffer
@@ -621,7 +631,7 @@ func runPostgresConsumer(t *testing.T, repo, appRoot string) {
 	args := []string{"runtime.cjs"}
 	target := os.Getenv("ENT_RUNTIME")
 	if target == "node" {
-		args = append([]string{"-r", "ts-node/register/transpile-only"}, args...)
+		args = append([]string{"--import", "tsx"}, args...)
 	}
 	cmd := exec.Command(target, args...)
 	cmd.Dir = appRoot
@@ -962,7 +972,6 @@ func syntheticOwners() []string {
 		"custom_graphql.gqlConnection",
 		"custom_graphql.mutationReturnType",
 		"codegen.prettier",
-		"codegen.explicitImportExtensions",
 	}
 }
 

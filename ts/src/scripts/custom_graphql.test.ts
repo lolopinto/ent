@@ -25,10 +25,9 @@ describe("custom_graphql script", () => {
         const child = spawn(
           process.execPath,
           [
-            "-r",
-            "ts-node/register/transpile-only",
-            "-r",
-            "tsconfig-paths/register",
+            "--conditions=development",
+            "--import",
+            path.join(__dirname, "register_tsx.mjs"),
             path.join(__dirname, "custom_graphql.ts"),
             "--path",
             sourcePath,
@@ -39,7 +38,7 @@ describe("custom_graphql script", () => {
             cwd: path.resolve(__dirname, "../.."),
             env: {
               ...process.env,
-              GRAPHQL_PATH: "local",
+              GRAPHQL_PATH: path.join(__dirname, "../graphql"),
               LOCAL_SCRIPT_PATH: "1",
             },
           },
@@ -87,7 +86,15 @@ test("the project loader captures .js decorator imports and runs dynamic TS with
       path.resolve(__dirname, ".."),
       path.join(root, "node_modules/@snowtop/ent"),
     );
-    await writeFile(path.join(root, "package.json"), '{"type":"module"}');
+    await writeFile(
+      path.join(root, "package.json"),
+      JSON.stringify({
+        type: "module",
+        imports: {
+          "#src/*": { development: "./src/*.ts", default: "./dist/*.js" },
+        },
+      }),
+    );
     await writeFile(path.join(root, "custom.json"), "{}");
     await writeFile(
       path.join(src, "slug.ts"),
@@ -102,12 +109,12 @@ test("the project loader captures .js decorator imports and runs dynamic TS with
     );
     await writeFile(
       path.join(root, "dynamic.ts"),
-      'import { data } from "./data.js"; console.log(JSON.stringify(data));',
+      'import { data } from "#src/data"; console.log(JSON.stringify(data));',
     );
     await writeFile(
-      path.join(root, "data.ts"),
+      path.join(src, "data.ts"),
       `export const data: object = {
-        customTypes: { Slug: { type: "Slug", importPath: "src/slug" } },
+        customTypes: { Slug: { type: "Slug", importPath: "#src/slug" } },
       };`,
     );
     await writeFile(
@@ -115,21 +122,21 @@ test("the project loader captures .js decorator imports and runs dynamic TS with
       `
       import { gqlQuery } from "@snowtop/ent/graphql/graphql.js";
       await Promise.resolve();
-      export class Resolver { ready(): boolean { return true; } }
-      gqlQuery({class: "Resolver", name: "ready", type: Boolean})(
-        Resolver.prototype, "ready", Object.getOwnPropertyDescriptor(Resolver.prototype, "ready")
-      );
+      export class Resolver {
+        @gqlQuery({class: "Resolver", name: "ready", type: Boolean})
+        ready(): boolean { return true; }
+      }
     `,
     );
     const result = spawnSync(
       process.execPath,
       [
+        "--conditions=development",
         "--import",
         path.join(__dirname, "register_tsx.mjs"),
         path.join(__dirname, "custom_graphql.ts"),
         "--path",
         src,
-        "--explicit_import_extensions",
         "--json_path",
         "custom.json",
         "--dynamic_path",

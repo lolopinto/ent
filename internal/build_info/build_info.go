@@ -56,7 +56,6 @@ func (bi *BuildInfo) PrevHasForceWriteAll() bool {
 
 type Config interface {
 	file.Config
-	ExplicitImportExtensions() bool
 	Runtime() codegenapi.Runtime
 	PostgresDriver() codegenapi.PostgresDriver
 	GetPathToBuildFile() string
@@ -81,8 +80,9 @@ var Time string
 // bi.PostProcess
 func NewBuildInfo(cfg Config) *BuildInfo {
 	bi := &BuildInfo{
-		Runtime:                  cfg.Runtime(),
-		ExplicitImportExtensions: cfg.ExplicitImportExtensions(),
+		Runtime: cfg.Runtime(),
+		// Regenerate files produced by older CLIs even if ent.yml is unchanged.
+		ExplicitImportExtensions: true,
 		PostgresDriver:           cfg.PostgresDriver(),
 		BuildTime:                Time,
 		DockerVersion:            DockerVersion,

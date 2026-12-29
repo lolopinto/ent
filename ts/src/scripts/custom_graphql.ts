@@ -1,5 +1,3 @@
-#!/usr/bin/env node
-
 import * as glob from "glob";
 import * as path from "path";
 import * as fs from "fs";
@@ -192,33 +190,11 @@ async function captureDynamic(filePath: string, gqlCapture: typeof GQLCapture) {
     return;
   }
   return new Promise((resolve, reject) => {
-    const env = {
-      ...process.env,
-    };
-    let cmd = "ts-node";
-    const args: string[] = [];
-    const runtime = isBunRuntime() ? "bun" : "node";
-
-    if (runtime === "bun") {
-      cmd = "bun";
-      args.push(filePath);
-    } else if (projectLoader.preload) {
-      cmd = process.execPath;
-      args.push("--import", projectLoader.preload, filePath);
-    } else {
-      if (process.env.ENABLE_SWC) {
-        cmd = "node";
-        // we seem to get tsconfig-paths by default because child process but not 100% sure...
-        args.push("-r", "@swc-node/register");
-        env.SWCRC = "true";
-      } else {
-        args.push("--transpileOnly");
-      }
-      args.push(filePath);
+    const args = ["--conditions=development"];
+    if (!isBunRuntime()) {
+      args.push("--import", require.resolve("./register_tsx.mjs"));
     }
-    const r = spawn(cmd, args, {
-      env,
-    });
+    const r = spawn(process.execPath, [...args, filePath]);
 
     r.on("error", reject);
     const datas: string[] = [];
@@ -477,10 +453,6 @@ function findGraphQLPath(filePath: string): string | undefined {
   return undefined;
 }
 
-// test as follows:
-// there should be an easier way to do this...
-// also, there should be a way to get the list of objects here that's not manual
-//echo "User\nContact\nContactEmail\nComment" | ts-node-script --log-error --project ./tsconfig.json -r tsconfig-paths/register ../../ts/src/scripts/custom_graphql.ts --path ~/code/ent/examples/simple/src/
 async function main() {
   const options = parseArgs(process.argv.slice(2));
 
@@ -493,22 +465,16 @@ async function main() {
     throw new Error("could not find graphql path");
   }
 
-  // use different variable  so that we use the correct GQLCapture as needed
-  // for local dev, get the one from the file system. otherwise, get the one
-  // from node_modules
-  let gqlCapture: typeof GQLCapture;
-  if (process.env.LOCAL_SCRIPT_PATH || isBunRuntime()) {
-    const r = require("../graphql/graphql");
-    gqlCapture = r.GQLCapture;
-    gqlCapture.enable(true);
-  } else {
-    const r = require(gqlPath);
-    if (!r.GQLCapture) {
-      throw new Error("could not find GQLCapture in module");
-    }
-    gqlCapture = r.GQLCapture;
-    gqlCapture.enable(true);
+  // Source builds resolve the project's decorator imports to this checkout.
+  // Installed Node projects use the registry from their package.
+  const { GQLCapture: gqlCapture }: { GQLCapture: typeof GQLCapture } =
+    process.env.LOCAL_SCRIPT_PATH || isBunRuntime()
+      ? require("../graphql/graphql")
+      : require(gqlPath);
+  if (!gqlCapture) {
+    throw new Error("could not find GQLCapture in module");
   }
+  gqlCapture.enable(true);
 
   // known custom types that are not required
   // if not in the schema, will be ignored
@@ -550,20 +516,19 @@ async function main() {
     captureDynamic(options.dynamic_path, gqlCapture),
     parseImports(options.path),
   ]);
-  // Local scalar paths in codegen metadata are project-relative. Native
-  // ESM projects need no src/* alias. Wait for decorators and dynamic inputs
-  // before collecting metadata for the printed schema.
-  if (options.explicit_import_extensions) {
-    for (const type of gqlCapture.getCustomTypes().values()) {
-      if (
-        !type.scalarInfo &&
-        type.importPath?.startsWith("src/") &&
-        !type.enumMap &&
-        !type.structFields
-      ) {
-        const mod = await projectLoader.load(path.resolve(type.importPath));
-        captureScalarInfo(type, mod[type.type]);
-      }
+  // Load local scalars after both decorators and dynamic inputs register
+  // their project-relative paths. The printed schema needs their metadata.
+  for (const type of gqlCapture.getCustomTypes().values()) {
+    if (
+      !type.scalarInfo &&
+      /^#?src\//.test(type.importPath) &&
+      !type.enumMap &&
+      !type.structFields
+    ) {
+      const mod = await projectLoader.load(
+        path.resolve(type.importPath.replace(/^#/, "")),
+      );
+      captureScalarInfo(type, mod[type.type]);
     }
   }
   const { nodes, nodesMap } = inputsRead;

@@ -52,11 +52,11 @@ The matrix catalog lives in `features.yml`.
   `tsent codegen --step graphql`, generated TypeScript typechecking, and
   idempotence checks over a broad schema surface. This is also the
   [native ESM example](fixtures/feature_stress). It uses the built package,
-  `codegen.explicitImportExtensions`, and its own NodeNext tsconfig. Each
+  a `#src/*` package imports map, and its own NodeNext tsconfig. Each
   runtime executes [the consumer](fixtures/feature_stress/src/module_consumer.ts)
   against the emitted JavaScript, repeats with only the package type changed
   to CommonJS, and compares the printed schemas. Both builds must execute
-  the decorated query without a TypeScript loader or path aliases.
+  the decorated query and custom scalar with the source tree hidden and no loader.
   It runs once with the default Node/pg launcher settings and once with
   Bun/Bun SQL settings, so generated Bun-specific resolver exports and
   Postgres value conversion helpers stay covered by the same broad fixture.

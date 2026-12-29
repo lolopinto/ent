@@ -73,7 +73,7 @@ func TestPostgresPartialEntityAndEnumConverters(t *testing.T) {
 		require.Contains(t, generated("item_base.ts"), `readField(data.custom, "custom", mode, {nullable: true}, value => entConvertNullableDBDate(value), customDate)`)
 	})
 	t.Run("partial structs", func(t *testing.T) {
-		cmd := exec.Command("node", "-r", "ts-node/register/transpile-only", "-e", `
+		cmd := exec.Command("node", "--import", "tsx", "-e", `
 			const assert = require("node:assert/strict");
 			require("tsconfig-paths").register({ baseUrl: process.cwd(), paths: { "@snowtop/ent/*": ["src/*"] } });
 			const { convertItemMeta } = require(process.argv[1]);
@@ -97,7 +97,7 @@ func TestPostgresPartialEntityAndEnumConverters(t *testing.T) {
 		checkGeneratedTypes(t, root, "types.ts", false)
 	})
 	t.Run("enum lists preserve null elements for field validation", func(t *testing.T) {
-		cmd := exec.Command("node", "-r", "ts-node/register/transpile-only", "-e", `
+		cmd := exec.Command("node", "--import", "tsx", "-e", `
 			const assert = require("node:assert/strict");
 			require("tsconfig-paths").register({ baseUrl: process.cwd(), paths: { "@snowtop/ent/*": ["src/*"] } });
 			const {convertListList, convertNullableListList, convertList} = require(process.argv[1]);
@@ -144,7 +144,7 @@ func TestStoredStructRead(t *testing.T) {
 			processor, err := codegen.NewTestCodegenProcessor(filepath.Join(root, "src/schema"), s, &codegen.CodegenConfig{})
 			require.NoError(t, err)
 			require.NoError(t, processor.Run([]codegen.Step{new(Step)}, "", codegen.DisablePrompts(), codegen.DisableFormat(), codegen.FromTest()))
-			cmd := exec.Command("node", "-r", "ts-node/register/transpile-only", "-e", `
+			cmd := exec.Command("node", "--import", "tsx", "-e", `
 				const assert = require("node:assert/strict");
 				require("tsconfig-paths").register({ baseUrl: process.cwd(), paths: { "@snowtop/ent/*": ["src/*"] } });
 				const { convertDetails } = require(process.argv[1]);

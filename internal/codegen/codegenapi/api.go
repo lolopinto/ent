@@ -89,7 +89,6 @@ type Config interface {
 	GetRootPathToConfigs() string
 	GetAbsPathToRoot() string
 	Runtime() Runtime
-	ExplicitImportExtensions() bool
 	PostgresDriver() PostgresDriver
 	DebugMode() bool
 	DebugFilesMode() bool
@@ -120,10 +119,6 @@ func (cfg *DummyConfig) GetRootPathToConfigs() string {
 
 func (cfg *DummyConfig) GetAbsPathToRoot() string {
 	return ""
-}
-
-func (cfg *DummyConfig) ExplicitImportExtensions() bool {
-	return false
 }
 
 func (cfg *DummyConfig) Runtime() Runtime {

@@ -21,12 +21,6 @@ func (c fakeImportConfig) GetAbsPathToRoot() string {
 	return ""
 }
 
-func (c fakeImportConfig) ExplicitImportExtensions() bool { return false }
-
-func (c fakeImportConfig) ShouldUseRelativePaths() bool {
-	return false
-}
-
 func (c fakeImportConfig) DebugMode() bool {
 	return false
 }

@@ -30,16 +30,14 @@ python3 -m pip install auto_schema==0.0.38
 * Install the following TypeScript packages globally:
 
 ```shell
-npm install -g typescript@5.3.2 ts-node@11.0.0-beta.1 @swc/core@1.3.100 @swc/cli@0.1.63 @biomejs/biome@2.4.7
+npm install -g typescript@5.3.2 @swc/core@1.3.100 @swc/cli@0.1.63 @biomejs/biome@2.4.7
 ```
 
 If you want generated TypeScript to follow project-specific formatting, add a `biome.json` or `biome.jsonc` file at the project root. `tsent codegen` will use that file automatically; otherwise it falls back to ent's bundled Biome config.
 
-* Install `tsconfig-paths` and `@swc-node/register` locally:
-
-```shell
-npm install --save-dev tsconfig-paths@4.2.0 @swc-node/register@1.6.8
-```
+* Install the same release of `@snowtop/ent` as your CLI in the application.
+  Ent includes `tsx` for Node codegen. See [ES modules and CommonJS](/docs/advanced-topics/configuration#es-modules-and-commonjs)
+  for compiling with `tsc` and configuring `#src/...` imports.
 
 * Install `rg`
 

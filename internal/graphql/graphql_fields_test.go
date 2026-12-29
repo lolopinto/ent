@@ -270,7 +270,8 @@ func TestNestedActionInputImportsReferencedActionInput(t *testing.T) {
 				}] }],
 			});`),
 	})
-	processor, err := codegen.NewTestCodegenProcessor("src/schema", schema, &codegen.CodegenConfig{})
+	root := t.TempDir()
+	processor, err := codegen.NewTestCodegenProcessor(filepath.Join(root, "src/schema"), schema, &codegen.CodegenConfig{})
 	require.NoError(t, err)
 	nodeData := schema.Nodes["Event"].NodeData
 	createAction := nodeData.ActionInfo.GetByName("CreateEventAction")
@@ -278,7 +279,8 @@ func TestNestedActionInputImportsReferencedActionInput(t *testing.T) {
 	require.NoError(t, err)
 	fieldConfig, err := buildActionFieldConfig(processor, nodeData, createAction)
 	require.NoError(t, err)
-	output := filepath.Join(t.TempDir(), "event_create_type.ts")
+	output := filepath.Join(root, "src/graphql/generated/mutations/event/event_create_type.ts")
+	require.NoError(t, os.MkdirAll(filepath.Dir(output), 0755))
 	require.NoError(t, writeFile(processor, &gqlNode{
 		FilePath: output,
 		ObjData: &gqlobjectData{
@@ -290,7 +292,7 @@ func TestNestedActionInputImportsReferencedActionInput(t *testing.T) {
 	}))
 	contents, err := os.ReadFile(output)
 	require.NoError(t, err)
-	assert.Regexp(t, `import\s*\{\s*AddressEventActivityCreateInput\s*\}\s*from\s*"src/graphql/generated/mutations/event_activity/event_activity_create_type"`, string(contents))
+	assert.Regexp(t, `import\s*\{\s*AddressEventActivityCreateInput\s*\}\s*from\s*"\.\./event_activity/event_activity_create_type\.js"`, string(contents))
 	assert.Contains(t, string(contents), "export const ActivityEventCreateInput")
 	assert.Regexp(t, `context:\s*Context<`, string(contents))
 	assert.Contains(t, string(contents), "type: AddressEventActivityCreateInput")
