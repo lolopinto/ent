@@ -20,7 +20,7 @@ jobs:
           --health-timeout 5s
           --health-retries 10
         ports:
-          - 54330:5432
+          - 5432
 
       postgis:
         image: postgis/postgis:16-3.5@sha256:94146ac37bc61e2322f88016056c5920729cb8c64c8542ed590af8fc2abdac07
@@ -32,7 +32,7 @@ jobs:
           --health-timeout 5s
           --health-retries 10
         ports:
-          - 54329:5432
+          - 5432
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -63,15 +63,17 @@ jobs:
         env:
           ENT_PGVECTOR_TEST: "true"
           ENT_POSTGIS_TEST: "true"
+          PGVECTOR_PORT: ${{ job.services.pgvector.ports['5432'] }}
+          POSTGIS_PORT: ${{ job.services.postgis.ports['5432'] }}
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
         run: |
           npm ci
           for package in ent-postgis ent-pgvector; do
             if [[ "$package" == ent-postgis ]]; then
-              export POSTGRES_PORT=54329
+              export POSTGRES_PORT="$POSTGIS_PORT"
             else
-              export POSTGRES_PORT=54330
+              export POSTGRES_PORT="$PGVECTOR_PORT"
             fi
             npm ci --prefix "packages/$package"
             npm test --prefix "packages/$package" -- --runInBand
@@ -85,7 +87,7 @@ jobs:
       - name: Test pgvector type and index comparisons
         working-directory: python/auto_schema
         env:
-          DB_CONNECTION_STRING: postgresql://postgres:postgres@localhost:54330/postgres
+          DB_CONNECTION_STRING: postgresql://postgres:postgres@localhost:${{ job.services.pgvector.ports['5432'] }}/postgres
         run: |
           python -m pip install pytest==9.0.3 .
           python -m pytest -q tests/dev_schema_test.py -k pgvector_type_and_index_comparison
