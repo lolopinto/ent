@@ -240,8 +240,7 @@ export function buildQueryData(
     startIdx,
   );
 
-  const values = [...fieldInfo.values];
-  const logValues = [...fieldInfo.logValues];
+  const { values, logValues } = fieldInfo;
   let clauseIdx = startIdx + fieldInfo.valuesUsed;
 
   const parts: string[] = [];
@@ -263,9 +262,10 @@ export function buildQueryData(
   }
 
   parts.push(`WHERE ${options.clause.clause(clauseIdx, options.alias)}`);
-  values.push(...options.clause.values());
+  const clauseValues = options.clause.values();
+  values.push(...clauseValues);
   logValues.push(...options.clause.logValues());
-  clauseIdx += options.clause.values().length;
+  clauseIdx += clauseValues.length;
 
   if (options.groupby) {
     parts.push(`GROUP BY ${options.groupby}`);

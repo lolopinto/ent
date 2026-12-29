@@ -7,6 +7,10 @@ export async function mapWithConcurrency<T, U>(
     return [];
   }
 
+  if (items.length === 1) {
+    return [await mapper(items[0], 0)];
+  }
+
   const results = new Array<U>(items.length);
   const concurrency =
     limit === Infinity
