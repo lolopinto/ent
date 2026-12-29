@@ -11,6 +11,7 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 
 ### Added
 
+- ESM and CommonJS consumers now share a single Ent runtime. Enable `codegen.explicitImportExtensions` to generate relative `.js` imports that work with either TypeScript NodeNext output format (#2113).
 - PostgreSQL and SQLite applications can use `withTransactionScope` to include reads, action preparation and writes in one transaction, opt into whole-callback retries, and check the final state with `validateBeforeCommit`. Helpers can join a compatible scope, keep per-attempt and per-read data, and register keyed after-commit callbacks. Use `withReadSnapshot` for consistent read-only views. Set `transactionScope: "serializable"` on a schema action to require a scope and open or join it automatically in the generated GraphQL mutation. This option is incompatible with `__canFailBETA: true` (#2109).
 - Enable streaming multipart uploads on Node and Bun with `createGraphQLFetchHandler({ schema, uploads: {} })`. Resolvers can use `file.stream()` for a Web stream or `file.createReadStream()` for a Node stream (#2088).
 - Native Bun SQL now decodes registered PostgreSQL extension types, including PostGIS and pgvector, on Bun 1.4.4 or later. Both drivers preserve nested extension arrays and honor type-specific separators (#2083).
@@ -23,6 +24,7 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 
 ### Changed
 
+- Remove trailing slashes from Ent package imports when upgrading to the new package exports. For example, use `@snowtop/ent/schema` in place of `@snowtop/ent/schema/` (#2113).
 - Single-edge and unique-edge lookups now batch compatible requests in a shared context, and ID2 queries honor `withoutTransformations()` (#2092).
 - Edge queries use less memory when they only have source IDs or need no pagination details (#2103).
 - Reading SQLite timestamps in the UTC format written by Ent now allocates less memory (#2105).
