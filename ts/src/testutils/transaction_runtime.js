@@ -2,6 +2,7 @@
 const assert = require("node:assert/strict");
 const { PostgresTestDatabase } = require("./db/postgres_test_database");
 const DB = require("../core/db").default;
+const { readVersion } = require("../core/transaction_context");
 const {
   getTransactionScope,
   withReadSnapshot,
@@ -27,6 +28,26 @@ async function main() {
       "CREATE TABLE balances (id integer PRIMARY KEY, amount integer)",
     );
     await pool.query("INSERT INTO balances VALUES (1,100)");
+    // pg returns one QueryResult per statement. Bun SQL nests the sets in rows.
+    const read = "SELECT * FROM balances";
+    const sets = (batch) =>
+      Array.isArray(batch) ? batch.map((r) => r.rows) : batch.rows;
+    await withTransactionScope(async (tx) => {
+      const [first, last] = sets(await tx.query(read + "; " + read));
+      assert.equal(readVersion().fresh.has(first[0]), false);
+      assert.equal(readVersion().fresh.has(last[0]), true);
+
+      const [before, empty] = sets(
+        await tx.queryAll(read + "; UPDATE balances SET amount = amount"),
+      );
+      assert.equal(empty.length, 0);
+      assert.equal(readVersion().fresh.has(before[0]), false);
+    });
+    await withReadSnapshot(async (tx) => {
+      const [first, last] = sets(await tx.query(read + "; " + read));
+      assert.equal(readVersion().fresh.has(first[0]), true);
+      assert.equal(readVersion().fresh.has(last[0]), true);
+    });
     const balance = async () =>
       (await db.getPool().query("SELECT amount FROM balances")).rows[0].amount;
     const attempts = [];

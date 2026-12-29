@@ -160,40 +160,50 @@ test("pending multi-command exec prevents commit", async () => {
   expect((await load(account.id)).data.balance).toBe(100);
 });
 
-test.each([
-  ["query", 0],
-  ["query", 1],
-  ["queryAll", 0],
-  ["queryAll", 1],
-] as const)("%s result set %s retains row provenance", async (method, index) => {
-  const account = await create();
-  await withTransactionScope(async (tx) => {
-    const results = await tx[method](
-      "SELECT * FROM cached_accounts; SELECT * FROM cached_accounts",
+describe.each(["query", "queryAll"] as const)(
+  "%s batch mutation inputs",
+  (method) => {
+    const read = "SELECT * FROM cached_accounts";
+    const debit = "UPDATE cached_accounts SET balance = balance - 20";
+    const edit = async (sql: string, index: number) =>
+      withTransactionScope(async (tx) => {
+        const results = await tx[method](sql);
+        if (!Array.isArray(results)) {
+          throw new Error("expected multiple result sets");
+        }
+        const ent = await applyPrivacyPolicyForRow(
+          viewer,
+          options,
+          results[index].rows[0],
+        );
+        expect(ent?.data.balance).toBe(index === 0 ? 100 : 80);
+        return new SimpleAction(
+          viewer,
+          schema,
+          new Map([["balance", ent!.data.balance - 30]]),
+          WriteOperation.Edit,
+          ent,
+        ).saveX();
+      });
+
+    test.each([read, debit, debit + "; " + read])(
+      "first read cannot feed an edit when followed by %s",
+      async (tail) => {
+        const account = await create();
+        await expect(edit(read + "; " + tail, 0)).rejects.toThrow(
+          "reload existingEnt",
+        );
+        expect((await load(account.id)).data.balance).toBe(100);
+      },
     );
-    if (!Array.isArray(results)) {
-      throw new Error("expected multiple result sets");
-    }
-    const ent = await applyPrivacyPolicyForRow(
-      viewer,
-      options,
-      results[index].rows[0],
-    );
-    expect(ent?.data.balance).toBe(100);
-    const action = Object.assign(
-      new SimpleAction(
-        viewer,
-        schema,
-        new Map([["balance", ent!.data.balance - 20]]),
-        WriteOperation.Edit,
-        ent,
-      ),
-      { requiresTransactionScope: () => true },
-    );
-    await action.saveX();
-  });
-  expect((await load(account.id)).data.balance).toBe(80);
-});
+
+    test("the final read can feed an edit after a write", async () => {
+      const account = await create();
+      await edit([read, debit, read].join("; "), 2);
+      expect((await load(account.id)).data.balance).toBe(50);
+    });
+  },
+);
 
 test.each([
   "Ent",

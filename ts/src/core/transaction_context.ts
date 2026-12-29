@@ -173,10 +173,17 @@ ${sql}
             } else {
               assertReader(version);
             }
-            for (const statement of Array.isArray(result) ? result : [result]) {
-              for (const row of statement.rows) {
-                this.version.fresh.add(row);
-              }
+            // pg returns an array of results for a batch. Bun SQL nests
+            // the result sets in rows. A later statement can invalidate any
+            // earlier row, even when the last statement returns no rows.
+            let rows = Array.isArray(result)
+              ? result.map((statement) => statement.rows)
+              : result.rows;
+            if (Array.isArray(rows[0])) {
+              rows = readOnly ? rows.flat() : rows[rows.length - 1];
+            }
+            for (const row of rows) {
+              this.version.fresh.add(row);
             }
             return result;
           }),
