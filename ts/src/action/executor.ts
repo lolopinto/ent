@@ -27,7 +27,7 @@ export class ListBasedExecutor<T extends Ent> implements Executor {
   }
   private lastOp: DataOperation<T> | undefined;
   private createdEnt: T | null = null;
-  private changedOps: Map<ID, WriteOperation> = new Map();
+  private changedOps?: Map<ID, WriteOperation>;
 
   resolveValue(val: ID): Ent | null {
     if (val === this.placeholderID && val !== undefined) {
@@ -38,7 +38,7 @@ export class ListBasedExecutor<T extends Ent> implements Executor {
   }
 
   builderOpChanged(builder: Builder<any>): boolean {
-    const v = this.changedOps.get(builder.placeholderID);
+    const v = this.changedOps?.get(builder.placeholderID);
     return v !== undefined && v !== builder.operation;
   }
 
@@ -52,7 +52,7 @@ export class ListBasedExecutor<T extends Ent> implements Executor {
     if (createdEnt) {
       this.createdEnt = createdEnt;
     }
-    maybeFlagOpOperationAsChanged(this.lastOp, this.changedOps);
+    this.changedOps = trackChangedOperation(this.lastOp, this.changedOps);
 
     const done = this.idx >= this.operations.length;
     const op = maybeChangeOp(this.operations[this.idx], this.complexOptions);
@@ -94,26 +94,31 @@ export class ListBasedExecutor<T extends Ent> implements Executor {
     await executeOperations(this, this.viewer.context);
   }
 
-  async preFetch?(queryer: Queryer, context: Context): Promise<void> {
-    const prefetches: Promise<void>[] = [];
-
-    for (const op of this.operations) {
-      if (op.preFetch) {
-        prefetches.push(op.preFetch(queryer, context));
-      }
-    }
-    await Promise.all(prefetches);
+  preFetch?(queryer: Queryer, context: Context): Promise<void> {
+    return runFetches(this.operations, "preFetch", queryer, context);
   }
 
-  async postFetch?(queryer: Queryer, context: Context): Promise<void> {
-    const postfetches: Promise<void>[] = [];
+  postFetch?(queryer: Queryer, context: Context): Promise<void> {
+    return runFetches(this.operations, "postFetch", queryer, context);
+  }
+}
 
-    for (const op of this.operations) {
-      if (op.postFetch) {
-        postfetches.push(op.postFetch(queryer, context));
-      }
+async function runFetches(
+  items: Pick<Executor, "preFetch" | "postFetch">[],
+  method: "preFetch" | "postFetch",
+  queryer: Queryer,
+  context: Context,
+) {
+  let pending: Promise<void>[] | undefined;
+  for (const item of items) {
+    const fetch = item[method];
+    if (fetch) {
+      pending ??= [];
+      pending.push(fetch.call(item, queryer, context));
     }
-    await Promise.all(postfetches);
+  }
+  if (pending) {
+    await Promise.all(pending);
   }
 }
 
@@ -127,19 +132,16 @@ function getCreatedEnt<T extends Ent>(
   return null;
 }
 
-function maybeFlagOpOperationAsChanged<T extends Ent>(
+function trackChangedOperation<T extends Ent>(
   op: DataOperation<T> | undefined,
-  changedOps: Map<ID, WriteOperation>,
+  changedOps?: Map<ID, WriteOperation>,
 ) {
-  if (!op || !op.updatedOperation) {
-    return;
+  const update = op?.updatedOperation?.();
+  if (update && update.builder.operation !== update.operation) {
+    changedOps ??= new Map();
+    changedOps.set(update.builder.placeholderID, update.operation);
   }
-  const r = op.updatedOperation();
-  if (!r || r.builder.operation === r.operation) {
-    return;
-  }
-
-  changedOps.set(r.builder.placeholderID, r.operation);
+  return changedOps;
 }
 
 interface ComplexExecutorOptions {
@@ -149,11 +151,11 @@ interface ComplexExecutorOptions {
 
 export class ComplexExecutor<T extends Ent> implements Executor {
   private idx: number = 0;
-  private mapper: Map<ID, Ent> = new Map();
+  private mapper?: Map<ID, Ent>;
   private lastOp: DataOperation<Ent> | undefined;
   private allOperations: DataOperation<Ent>[] = [];
   private executors: Executor[] = [];
-  private changedOps: Map<ID, WriteOperation> = new Map();
+  private changedOps?: Map<ID, WriteOperation>;
   public builder?: Builder<Ent> | undefined;
 
   constructor(
@@ -273,12 +275,13 @@ export class ComplexExecutor<T extends Ent> implements Executor {
       );
     }
 
+    this.mapper ??= new Map();
     this.mapper.set(placeholderID, createdEnt);
   }
 
   next(): IteratorResult<DataOperation<Ent>> {
     this.handleCreatedEnt();
-    maybeFlagOpOperationAsChanged(this.lastOp, this.changedOps);
+    this.changedOps = trackChangedOperation(this.lastOp, this.changedOps);
 
     const done = this.idx >= this.allOperations.length;
     const op = maybeChangeOp(this.allOperations[this.idx], this.complexOptions);
@@ -297,7 +300,7 @@ export class ComplexExecutor<T extends Ent> implements Executor {
   }
 
   resolveValue(val: ID): Ent | null {
-    let ent = this.mapper.get(val);
+    const ent = this.mapper?.get(val);
     if (ent) {
       return ent;
     }
@@ -311,7 +314,7 @@ export class ComplexExecutor<T extends Ent> implements Executor {
   }
 
   builderOpChanged(builder: Builder<any>): boolean {
-    const v = this.changedOps.get(builder.placeholderID);
+    const v = this.changedOps?.get(builder.placeholderID);
     return v !== undefined && v !== builder.operation;
   }
 
@@ -333,26 +336,12 @@ export class ComplexExecutor<T extends Ent> implements Executor {
     await executeOperations(this, this.viewer.context);
   }
 
-  async preFetch?(queryer: Queryer, context: Context): Promise<void> {
-    const prefetches: Promise<void>[] = [];
-
-    for (const exec of this.executors) {
-      if (exec.preFetch) {
-        prefetches.push(exec.preFetch(queryer, context));
-      }
-    }
-    await Promise.all(prefetches);
+  preFetch?(queryer: Queryer, context: Context): Promise<void> {
+    return runFetches(this.executors, "preFetch", queryer, context);
   }
 
-  async postFetch?(queryer: Queryer, context: Context): Promise<void> {
-    const postfetches: Promise<void>[] = [];
-
-    for (const exec of this.executors) {
-      if (exec.postFetch) {
-        postfetches.push(exec.postFetch(queryer, context));
-      }
-    }
-    await Promise.all(postfetches);
+  postFetch?(queryer: Queryer, context: Context): Promise<void> {
+    return runFetches(this.executors, "postFetch", queryer, context);
   }
 }
 
