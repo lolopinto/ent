@@ -17,7 +17,7 @@ import {
 import { loadRow, loadRows, performRawQuery } from "../ent";
 import { mapWithConcurrency } from "../async_utils";
 import * as clause from "../clause";
-import { logIf } from "../logger";
+import { logEnabled, logIf } from "../logger";
 import { getCombinedClause } from "../clause";
 
 import {
@@ -27,8 +27,8 @@ import {
   createLoaderCacheMap,
   getCustomLoader,
   getLoaderMaxBatchSize,
+  getLoaderCacheMaxEntries,
 } from "./loader";
-import { memoizeNoArgs } from "../memoize";
 
 const DEFAULT_CLAUSE_LOADER_CONCURRENCY = 10;
 let clauseLoaderConcurrency = DEFAULT_CLAUSE_LOADER_CONCURRENCY;
@@ -115,20 +115,24 @@ async function loadRowsForIDLoader<K, V = Data>(
   ids: K[],
   context?: Context,
 ) {
-  let col = options.key;
+  const col = options.key;
   const typ = options.keyType || "uuid";
-  const maxBatchSize = getLoaderMaxBatchSize();
-  const batches: K[][] = [];
-  if (maxBatchSize > 0 && ids.length > maxBatchSize) {
-    for (let i = 0; i < ids.length; i += maxBatchSize) {
-      batches.push(ids.slice(i, i + maxBatchSize));
+  const batchSize = getLoaderMaxBatchSize();
+  // Snapshot every chunk before awaiting the first query. Most calls fit
+  // in one batch and can use the original array directly.
+  let batches: K[][] | undefined;
+  if (batchSize > 0 && ids.length > batchSize) {
+    batches = [];
+    for (let i = 0; i < ids.length; i += batchSize) {
+      batches.push(ids.slice(i, i + batchSize));
     }
-  } else {
-    batches.push(ids);
   }
 
   const extension = options.fieldExtensions?.get(col);
   if (extension) {
+    if (!batches) {
+      return loadExtensionKeys<K, V>(options, extension, ids, context);
+    }
     const rows: (V | null)[] = [];
     for (const batch of batches) {
       rows.push(
@@ -138,15 +142,19 @@ async function loadRowsForIDLoader<K, V = Data>(
     return rows;
   }
 
-  let m = new Map<K, number>();
-  let result: (V | null)[] = [];
-  for (let i = 0; i < ids.length; i++) {
-    result.push(null);
-    // store the index....
-    m.set(ids[i], i);
+  const result = new Array<V | null>(ids.length).fill(null);
+  const singleID = ids[0];
+  let positions: Map<K, number> | undefined;
+  if (ids.length > 1) {
+    positions = new Map();
+    for (let i = 0; i < ids.length; i++) {
+      positions.set(ids[i], i);
+    }
   }
 
-  for (const batch of batches) {
+  const batchCount = batches?.length ?? 1;
+  for (let i = 0; i < batchCount; i++) {
+    const batch = batches ? batches[i] : ids;
     const cls = getCombinedClause(options, clause.DBTypeIn(col, batch, typ));
     const rowOptions: LoadRowOptions = {
       ...options,
@@ -162,7 +170,12 @@ async function loadRowsForIDLoader<K, V = Data>(
           `need to query for column ${col} when using an object loader because the query may not be sorted and we need the id to maintain sort order`,
         );
       }
-      const idx = m.get(id);
+      // A single key still needs the same equality check as Map (including NaN).
+      const idx = positions
+        ? positions.get(id)
+        : id === singleID || Object.is(id, singleID)
+          ? 0
+          : undefined;
       if (idx === undefined) {
         throw new Error(
           `malformed query. got ${id} back but didn't query for it`,
@@ -237,11 +250,24 @@ function getBatchConfiguration(options: ObjectLoaderOptions) {
   };
 }
 
-function createDataLoader(options: ObjectLoaderOptions, context?: Context) {
+// Keep the settings in force when the ObjectLoader was constructed, even
+// when the ID and clause paths first run at different times.
+interface BatchOptions {
+  context: Context;
+  maxBatchSize: number;
+  maxCacheEntries: number;
+  logQueries: boolean;
+}
+
+function createDataLoader(options: ObjectLoaderOptions, batch: BatchOptions) {
   const loaderName = `objectLoader:${options.tableName}:${options.key}`;
   const loaderOptions: DataLoader.Options<any, any> = {
-    maxBatchSize: getLoaderMaxBatchSize(),
-    cacheMap: createLoaderCacheMap(options),
+    maxBatchSize: batch.maxBatchSize,
+    cacheMap: createLoaderCacheMap(
+      options,
+      batch.maxCacheEntries,
+      batch.logQueries,
+    ),
   };
 
   return new InstrumentedDataLoader(
@@ -252,7 +278,7 @@ function createDataLoader(options: ObjectLoaderOptions, context?: Context) {
       }
 
       // pass context along so ContextCache is primed alongside DataLoader caching
-      return loadRowsForIDLoader(options, ids, context);
+      return loadRowsForIDLoader(options, ids, batch.context);
     },
     loaderOptions,
     {
@@ -306,18 +332,19 @@ function createClauseCacheMap<
   TQueryData extends Data = Data,
   K = keyof TQueryData,
   V = any,
->(options: DataOptions, count?: boolean) {
+>(options: DataOptions, count?: boolean, maxEntries?: number) {
   return createBoundedCacheMap(
     new clauseCacheMap<TQueryData, K, V>(options, count),
     (key) => key.instanceKey(),
+    maxEntries,
   ) as DataLoader.CacheMap<clause.Clause<TQueryData, K>, Promise<V>>;
 }
 
-function createClauseDataLoder<
+function createClauseDataLoader<
   TQueryData extends Data = Data,
   TResultData extends Data = TQueryData,
   K = keyof TQueryData,
->(options: SelectDataOptions, context?: Context) {
+>(options: SelectDataOptions, batch: BatchOptions) {
   const loaderName = `objectLoader:clause:${options.tableName}`;
   return new InstrumentedDataLoader(
     loaderName,
@@ -332,13 +359,17 @@ function createClauseDataLoder<
           loadRowsForClauseLoader<TQueryData, TResultData, K>(
             options,
             clauseItem,
-            context,
+            batch.context,
           ),
       );
     },
     {
-      cacheMap: createClauseCacheMap<TQueryData, K, TResultData[]>(options),
-      maxBatchSize: getLoaderMaxBatchSize(),
+      cacheMap: createClauseCacheMap<TQueryData, K, TResultData[]>(
+        options,
+        false,
+        batch.maxCacheEntries,
+      ),
+      maxBatchSize: batch.maxBatchSize,
     },
     {
       tableName: options.tableName,
@@ -385,16 +416,16 @@ export class ObjectLoader<
     Loader<ID, TResultData | null>,
     Loader<clause.Clause<TQueryData, K>, TResultData[] | null>
 {
-  private idLoader: DataLoader<ID, TResultData> | undefined;
-  private clauseLoader: DataLoader<
+  private readonly batch?: BatchOptions;
+  private idBatch?: DataLoader<ID, TResultData>;
+  private clauseBatch?: DataLoader<
     clause.Clause<TQueryData, K>,
     TResultData[]
-  > | null;
+  >;
 
   private primedLoaders:
     | Map<string, PrimableLoader<ID, TResultData | null>>
     | undefined;
-  private memoizedInitPrime: () => void;
 
   constructor(
     private options: ObjectLoaderOptions,
@@ -405,21 +436,47 @@ export class ObjectLoader<
       console.trace();
     }
     if (context) {
-      this.idLoader = createDataLoader(options, context);
-      this.clauseLoader = createClauseDataLoder(options, context);
+      this.batch = {
+        context,
+        maxBatchSize: getLoaderMaxBatchSize(),
+        maxCacheEntries: getLoaderCacheMaxEntries(),
+        logQueries: logEnabled("query"),
+      };
     }
-    this.memoizedInitPrime = memoizeNoArgs(this.initPrime.bind(this));
+  }
+
+  private get idLoader() {
+    if (this.batch) {
+      this.idBatch ??= createDataLoader(this.options, this.batch);
+    }
+    return this.idBatch;
+  }
+
+  private get clauseLoader() {
+    if (this.batch) {
+      this.clauseBatch ??= createClauseDataLoader<TQueryData, TResultData, K>(
+        this.options,
+        this.batch,
+      );
+    }
+    return this.clauseBatch;
   }
 
   getOptions(): SelectDataOptions {
     return this.options;
   }
 
-  private initPrime() {
-    if (!this.context || !this.toPrime) {
+  // Consume the factory list on the first ID lookup. It can be populated
+  // after construction, including by factories that refer to each other.
+  private memoizedInitPrime() {
+    if (!this.toPrime) {
       return;
     }
-    let primedLoaders = new Map();
+    if (!this.toPrime.length || !this.context) {
+      this.toPrime = undefined;
+      return;
+    }
+    const primedLoaders = new Map();
     this.toPrime.forEach((prime) => {
       const l2 = prime.createLoader(this.context);
       if ((l2 as PrimableLoader<ID, TResultData | null>).prime === undefined) {
@@ -429,6 +486,7 @@ export class ObjectLoader<
       primedLoaders.set(prime.options.key, l2);
     });
     this.primedLoaders = primedLoaders;
+    this.toPrime = undefined;
   }
 
   async load(key: ID): Promise<TResultData | null>;
@@ -504,15 +562,16 @@ export class ObjectLoader<
   private async loadClause(
     key: clause.Clause<TQueryData, K>,
   ): Promise<TResultData[] | null> {
-    if (this.clauseLoader) {
-      return this.clauseLoader.load(key);
+    const loader = this.clauseLoader;
+    if (loader) {
+      return loader.load(key);
     }
     return loadRowsForClauseLoader(this.options, key, this.context);
   }
 
   clearAll() {
-    this.idLoader && this.idLoader.clearAll();
-    this.clauseLoader && this.clauseLoader.clearAll();
+    this.idBatch?.clearAll();
+    this.clauseBatch?.clearAll();
   }
   async loadMany(keys: ID[]): Promise<Array<TResultData | null>>;
   async loadMany(
@@ -533,9 +592,10 @@ export class ObjectLoader<
   }
 
   private loadIDMany(keys: ID[]): Promise<Array<TResultData | null>> {
-    if (this.idLoader) {
+    const loader = this.idLoader;
+    if (loader) {
       // @ts-expect-error TODO?
-      return this.idLoader.loadMany(keys);
+      return loader.loadMany(keys);
     }
 
     return loadRowsForIDLoader(this.options, keys, this.context);
@@ -544,9 +604,10 @@ export class ObjectLoader<
   private async loadClauseMany(
     keys: clause.Clause<TQueryData, K>[],
   ): Promise<Array<TResultData[] | null>> {
-    if (this.clauseLoader) {
+    const loader = this.clauseLoader;
+    if (loader) {
       // @ts-expect-error TODO?
-      return this.clauseLoader.loadMany(keys);
+      return loader.loadMany(keys);
     }
 
     return mapWithConcurrency(keys, clauseLoaderConcurrency, (key) =>
@@ -559,12 +620,7 @@ export class ObjectLoader<
   }
 
   prime(data: TResultData) {
-    // we have this data from somewhere else, prime it in the c
-    if (this.idLoader) {
-      const col = this.options.key;
-      const key = data[col];
-      this.idLoader.prime(key, data);
-    }
+    this.idLoader?.prime(data[this.options.key], data);
   }
 
   // prime this loader and any other loaders it's aware of

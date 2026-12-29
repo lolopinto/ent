@@ -69,8 +69,11 @@ test.each([
   expect(await Promise.all([read(), read(), read()])).toEqual(
     Array(3).fill([row, rows]),
   );
+  const sources = () => onQueryCacheHit.mock.calls.map(([hit]) => hit.source);
+  expect(sources()).toEqual(Array(4).fill("inflight"));
+  onQueryCacheHit.mockClear();
   expect(await read()).toEqual([row, rows]);
-  expect(onQueryCacheHit).toHaveBeenCalledTimes(6);
+  expect(sources()).toEqual(["completed", "completed"]);
   if (found) {
     await expect(loadRowX(options)).resolves.toEqual(row);
   } else {
@@ -106,6 +109,8 @@ test.each([
   const { options, query, queryAll } = setup();
   const execute = kind === "row" ? query : queryAll;
   const read = () => (kind === "row" ? loadRow(options) : loadRows(options));
+  const sources: (string | undefined)[] = [];
+  setMetricsHook({ onQueryCacheHit: ({ source }) => sources.push(source) });
   const error = new Error("offline");
   execute
     .mockRejectedValueOnce(error)
@@ -113,8 +118,11 @@ test.each([
   expect(await Promise.allSettled([read(), read()])).toEqual(
     Array(2).fill({ status: "rejected", reason: error }),
   );
+  expect(sources).toEqual(["inflight"]);
   await read();
+  expect(sources).toEqual(["inflight"]);
   await read();
+  expect(sources).toEqual(["inflight", "completed"]);
   expect(execute).toHaveBeenCalledTimes(2);
 });
 

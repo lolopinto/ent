@@ -123,7 +123,9 @@ describe.each([
     };
     const p = (offset: number) =>
       dialect === Dialect.Postgres ? `$${startIdx + offset}` : "?";
+    const whereValues = jest.spyOn(options.clause, "values");
     const result = buildQueryData(options, startIdx);
+    expect(whereValues).toHaveBeenCalledTimes(1);
     expect(result.query).toBe(
       `SELECT c.id, c.name = ${p(0)} AS selected FROM contacts AS c JOIN owners o ON o.id = ${p(1)} WHERE c.name = ${p(2)} AND c.active = ${p(3)} ORDER BY c.name = ${p(4)} ASC`,
     );

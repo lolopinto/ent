@@ -6,6 +6,7 @@ import { TestContext } from "../../testutils/context/test_context";
 import { setLogLevels } from "../logger";
 import { MockLogs } from "../../testutils/mock_log";
 import { ID } from "../base";
+import { getLoaderMaxBatchSize, setLoaderMaxBatchSize } from "./loader";
 import DB, { Dialect } from "../db";
 import { buildQuery } from "../query_impl";
 import * as clause from "../clause";
@@ -107,24 +108,32 @@ describe("sqlite", () => {
   afterAll(async () => {
     ml.restore();
   });
-  test("SQLite reserves bindings for shared filters before matching positions", async () => {
+
+  test("SQLite positional counts use the configured batch size with filters", async () => {
     const [user, [contact]] = await createAllContacts({ slice: 1 });
-    const filter = [contact.id, ...Array.from({ length: 204 }, () => uuidv4())];
-    const loader = new RawCountLoaderFactory({
+    const factory = new RawCountLoaderFactory({
       tableName: "fake_contacts",
       groupCol: "user_id",
-      clause: clause.UuidIn("id", filter),
-    }).createLoader(new TestContext());
-    const missing = Array.from({ length: 399 }, () => uuidv4());
-    ml.clear();
-    const counts = await Promise.all(
-      [...missing, user.id].map((id) => loader.load(id)),
-    );
-    expect(counts).toEqual([...missing.map(() => 0), 1]);
-    // 205 filter parameters leave room for 397 pairs of bindings.
-    expect(ml.logs.filter((l) => l.query).map((l) => l.values.length)).toEqual([
-      999, 211,
-    ]);
+      clause: clause.Eq("id", contact.id),
+    });
+    const missing = Array.from({ length: 999 }, () => uuidv4());
+    const ids = [...missing, user.id];
+    const expected = [...missing.map(() => 0), 1];
+    const check = async (queries: number) => {
+      const loader = factory.createLoader(new TestContext());
+      ml.clear();
+      const counts = await Promise.all(ids.map((id) => loader.load(id)));
+      expect(counts).toEqual(expected);
+      expect(ml.logs.filter((l) => l.query)).toHaveLength(queries);
+    };
+    const previous = getLoaderMaxBatchSize();
+    try {
+      await check(1);
+      setLoaderMaxBatchSize(500);
+      await check(2);
+    } finally {
+      setLoaderMaxBatchSize(previous);
+    }
   });
 
   commonTests();

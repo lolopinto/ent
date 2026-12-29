@@ -28,7 +28,7 @@ import {
 import { __getGlobalSchema } from "../core/global_schema";
 import {
   keyEq,
-  type ObjectLoader,
+  ObjectLoaderFactory,
   type ObjectLoaderOptions,
 } from "../core/loaders/object_loader";
 import { SQLParameter } from "../core/query_expression";
@@ -300,12 +300,13 @@ export class EditNodeOperation<
     options: EditNodeOptions<TEnt, TViewer>,
     cls: clause.Clause,
   ) {
-    // TODO this isn't always an ObjectLoader. should throw or figure out a way to get query
-    // and run this on its own...
-    const loader = this.options.loadEntOptions.loaderFactory.createLoader(
-      options.context,
-    ) as ObjectLoader;
-    const opts = loader.getOptions();
+    // Standard loaders expose the factory options unchanged. Custom factories
+    // can still supply a different projection or predicate for this context.
+    const factory = options.loadEntOptions.loaderFactory;
+    const opts =
+      factory.createLoader === ObjectLoaderFactory.prototype.createLoader
+        ? factory.options
+        : factory.createLoader(options.context).getOptions();
     if (opts.clause) {
       let optionClause: clause.Clause | undefined;
       if (typeof opts.clause === "function") {
