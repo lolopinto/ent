@@ -2,6 +2,7 @@ import * as fs from "fs";
 import { load } from "js-yaml";
 import { DateTime } from "luxon";
 import pg, { Pool, PoolClient, PoolConfig } from "pg";
+import { getTransactionState } from "./transaction_context";
 import { log } from "./logger";
 import { resolveRuntime, type RuntimeOptions } from "./runtime";
 import type {
@@ -605,17 +606,23 @@ export default class DB {
   }
 
   getConnection(): Connection {
+    if (getTransactionState()) {
+      throw new Error("use getPool() inside withTransactionScope");
+    }
     return this.q;
   }
 
   // TODO rename all these...
   getPool(): Queryer {
-    return this.q.self();
+    return getTransactionState()?.scope ?? this.q.self();
   }
 
   // TODO rename
   // expect to release client as needed
   async getNewClient(): Promise<Client> {
+    if (getTransactionState()) {
+      throw new Error("use getPool() inside withTransactionScope");
+    }
     return this.q.newClient();
   }
 
