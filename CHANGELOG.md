@@ -23,6 +23,7 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 ### Changed
 
 - A shared context now reuses pending row and list queries, remembers missing rows until invalidation or eviction, and batches custom edge counts (#2091).
+- Direct and batched queries now use less memory when preparing to cache the entities they return (#2098).
 - Write-only requests use less memory because `ContextCache` allocates storage on demand. Its `loaders`, `loaderWithLoadMany`, and `discardedLoaders` properties remain writable but no longer appear in `Object.keys(cache)` (#2093).
 - **Breaking for file uploads** — Import the scalar and Express middleware from `@snowtop/ent/graphql/upload` and remove `graphql-upload`. Multipart clients must send `GraphQL-Require-Preflight: true`. Both transports enforce finite limits and reject batches, file deduplication and repeated upload variables. See the [file upload guide](docs/docs/custom-graphql/file-uploads.md) (#2088).
 - **Breaking for custom PostgreSQL extension parsers** — Ent now calls the scalar parser only for non-null elements of extension arrays, including nested arrays. Handle SQL `NULL` as `null` in the returned array and move any fallback logic out of the parser (#2083).
