@@ -232,6 +232,8 @@ await withTransactionScope(async (tx) => {
 });
 ```
 
+If a callback needs a value from a particular save, [capture it inside the scope](/docs/actions/observers#reading-the-saved-ent) before the next write.
+
 Include viewer identity in keys for permission-dependent reads. Both stores call their factories on every access during final validation. Retries discard prior callbacks. Ent logs callback failures. Use a transactional outbox for durable delivery.
 
 ### SQL inside a scope
