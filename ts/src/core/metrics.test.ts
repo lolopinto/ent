@@ -83,6 +83,9 @@ describe("metrics hooks", () => {
       key: cacheDiagnosticKey(2),
     });
     expect(onQueryCacheHit).toHaveBeenCalledTimes(2);
+    for (const [hit] of onQueryCacheHit.mock.calls) {
+      expect(hit.source).toBe("completed");
+    }
   });
 });
 

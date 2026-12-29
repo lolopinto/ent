@@ -10,6 +10,7 @@ import { loadRow, loadRows, performRawQuery } from "../ent";
 import { buildQueryData, type BuiltQueryData } from "../query_impl";
 import DB, { Dialect } from "../db";
 import * as clause from "../clause";
+import { isCanonicalUUID } from "./edge_id";
 import {
   createLoaderCacheMap,
   InstrumentedDataLoader,
@@ -64,25 +65,14 @@ export function createCountDataLoader<K extends any>(
     : options.clause
       ? `rawCountLoader:${options.tableName}:clause`
       : `rawCountLoader:${options.tableName}`;
-  let maxBatchSize = getLoaderMaxBatchSize();
-  let positionalLimit = maxBatchSize;
-  if (DB.getDialect() === Dialect.SQLite) {
-    // Budget for SQLite builds with a 999-variable limit. Count shared
-    // predicates once. Positional queries bind each key in both IN and VALUES,
-    // so 400 keys leave 199 bindings for filters. Reduce that cap for larger filters.
-    const available = 999 - (options.clause?.values().length ?? 0);
-    positionalLimit = Math.max(1, Math.min(400, Math.floor(available / 2)));
-    const limit = options.isAssocEdge ? Math.max(1, available) : positionalLimit;
-    maxBatchSize = Math.min(maxBatchSize, limit);
-  }
   const loaderOptions: DataLoader.Options<K, number> = {
-    maxBatchSize,
+    maxBatchSize: getLoaderMaxBatchSize(),
     cacheMap: createLoaderCacheMap(options),
   };
 
   return new InstrumentedDataLoader(
     loaderName,
-    async function loadBatch(keys: K[]): Promise<number[]> {
+    async (keys: K[]) => {
       if (!keys.length) {
         return [];
       }
@@ -95,15 +85,6 @@ export function createCountDataLoader<K extends any>(
       // Generated id1 columns round-trip canonical UUIDs unchanged on both
       // databases. A custom column can compare UUID-shaped text differently.
       const byID = options.isAssocEdge && keys.every(isCanonicalUUID);
-      // Only association batches can switch to positional matching at dispatch.
-      if (!byID && keys.length > positionalLimit) {
-        const counts: number[] = [];
-        for (let i = 0; i < keys.length; i += positionalLimit) {
-          counts.push(...(await loadBatch(keys.slice(i, i + positionalLimit))));
-        }
-        return counts;
-      }
-
       let cls: clause.Clause = new clause.inClause(
         options.groupCol,
         keys,
@@ -148,13 +129,6 @@ export function createCountDataLoader<K extends any>(
         clause: options.clause?.instanceKey(),
       }),
     },
-  );
-}
-
-function isCanonicalUUID(key: unknown) {
-  return (
-    typeof key === "string" &&
-    /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(key)
   );
 }
 

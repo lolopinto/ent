@@ -26,6 +26,8 @@ const [first, second] = await Promise.all([loadRow(options), loadRow(options)]);
 // One SELECT, including when both results are null.
 ```
 
+The `onQueryCacheHit` metrics hook fires once per reused read. Its optional `source` field is `"inflight"` when the caller joins a pending query and `"completed"` when a cached result is available, including a missing row or an empty list. An in-flight event records the caller joining the query even if that query later fails.
+
 The cache applies the loader entry limit separately to completed single-row and list results. Pending queries are shared until they finish or the cache is cleared. Raw SQL and parameterized SQL passed to `loadCustomData` run on every call. You can also use [DataLoader](https://github.com/graphql/dataloader) to batch reads for different keys.
 
 ## Single-edge reads
