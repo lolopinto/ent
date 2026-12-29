@@ -338,8 +338,11 @@ export abstract class BaseEdgeQuery<
       this.first(getDefaultLimit());
     }
 
-    let options: EdgeQueryableDataOptions =
-      this._defaultEdgeQueryableOptions ?? {};
+    // Pagination filters mutate the options. Keep the defaults used by
+    // point lookups and counts independent of the page being fetched.
+    let options: EdgeQueryableDataOptions = {
+      ...this._defaultEdgeQueryableOptions,
+    };
 
     // TODO once we add a lot of complex filters, this needs to be more complicated
     // e.g. commutative filters. what can be done in sql or combined together etc

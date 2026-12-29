@@ -190,7 +190,6 @@ export class AssocEdgeLoader<T extends AssocEdge> implements Loader<ID, T[]> {
     });
   }
 
-  // maybe eventually optimize this
   async loadEdgeForID2(id: ID, id2: ID) {
     return loadEdgeForID2({
       id1: id,
