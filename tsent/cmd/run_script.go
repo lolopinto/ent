@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"os"
 	"os/exec"
 
 	cmd2 "github.com/lolopinto/ent/internal/cmd"
@@ -27,14 +26,17 @@ var runScriptCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		scriptPath := util.GetPathToScript(script, cfg.GetAbsPathToRoot(), false, cmdInfo.Runtime)
-		cmdArgs := append(cmdInfo.Args, scriptPath)
-		command := exec.Command(cmdInfo.Name, cmdArgs...)
-		command.Dir = cfg.GetAbsPathToRoot()
-		command.Stderr = os.Stderr
-		command.Stdout = os.Stdout
-		command.Env = cmdInfo.Env
-
-		return command.Run()
+		return runProjectScript(cmd, cfg.GetAbsPathToRoot(), cmdInfo, script)
 	},
+}
+
+func runProjectScript(cmd *cobra.Command, dir string, info *cmd2.CommandInfo, script string, args ...string) error {
+	scriptPath := util.GetPathToScript(script, dir, false, info.Runtime)
+	cmdArgs := append(info.Args, scriptPath)
+	command := exec.Command(info.Name, append(cmdArgs, args...)...)
+	command.Dir = dir
+	command.Stderr = cmd.ErrOrStderr()
+	command.Stdout = cmd.OutOrStdout()
+	command.Env = info.Env
+	return command.Run()
 }

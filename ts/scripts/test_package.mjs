@@ -38,14 +38,10 @@ try {
     // The npm binary also runs without tsent supplying any Node flags.
     const src = resolve(app, "src");
     mkdirSync(join(src, "graphql/resolvers"), { recursive: true });
+    writeFileSync(join(app, "package.json"), '{"type":"module"}');
     writeFileSync(
-      join(app, "package.json"),
-      JSON.stringify({
-        type: "module",
-        imports: {
-          "#src/*": { development: "./src/*.ts", default: "./dist/*.js" },
-        },
-      }),
+      join(app, "tsconfig.json"),
+      '{"compilerOptions":{"outDir":"dist","module":"NodeNext"}}',
     );
     writeFileSync(
       join(src, "ready.ts"),
@@ -54,11 +50,21 @@ try {
     writeFileSync(
       join(src, "graphql/resolvers/resolver.ts"),
       `import { gqlQuery } from "@snowtop/ent/graphql";
-       import { ready } from "#src/ready";
+       import { ready } from "src/ready";
        export class Resolver {
          @gqlQuery({ class: "Resolver", name: "isReady", type: Boolean })
          isReady(): boolean { return ready; }
        }`,
+    );
+    // Run the shipped migration, then load its output via the npm binary.
+    execFileSync(
+      process.execPath,
+      [resolve(dest, "scripts/migrate_imports.js")],
+      { cwd: app },
+    );
+    assert.match(
+      readFileSync(join(src, "graphql/resolvers/resolver.ts"), "utf8"),
+      /"#src\/ready"/,
     );
     const result = execFileSync(
       process.execPath,

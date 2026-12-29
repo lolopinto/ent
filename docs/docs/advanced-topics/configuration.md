@@ -97,13 +97,12 @@ during Node codegen. Run `tsc` separately for type checking.
 #### Upgrading
 
 1. Upgrade `tsent` and `@snowtop/ent` together. Remove `codegen.relativeImports`
-   and `codegen.explicitImportExtensions` from `ent.yml`. Replace
-   `ent-custom-compiler` in build scripts with `tsc -p .`.
-2. Update imports and re-exports in editable Ent classes, actions, resolvers,
-   barrels and application entry points. Codegen preserves user-owned files.
-   Replace bare `src/...` imports with `#src/...` using the map above or use
-   relative `.js` paths. For ESM, include the filename and extension in every
-   relative import, including `export * from "./internal.js"`.
+   and `codegen.explicitImportExtensions` from `ent.yml`.
+2. Preview with `tsent migrate imports --dry-run`, then run
+   [`tsent migrate imports`](/docs/advanced-topics/cli#migrate-imports).
+   Pass `--relative` to use relative paths throughout. Check build scripts
+   and Dockerfiles for remaining `ent-custom-compiler` commands and replace
+   them with `tsc -p .`. Review imports in files outside `src/`.
 3. Run `tsent codegen` and rebuild. If Jest runs TypeScript directly, map
    the two forms back to source files in the Jest config.
 

@@ -57,6 +57,16 @@ type CommandInfo struct {
 }
 
 func GetCommandInfo(dirPath string, fromTest bool) (*CommandInfo, error) {
+	return getCommandInfo(dirPath, fromTest, !fromTest)
+}
+
+// Import migration has to work before ent.config.ts or its imports can load.
+// Select the launcher from the environment and YAML only.
+func MigrationCommandInfo(dirPath string) (*CommandInfo, error) {
+	return getCommandInfo(dirPath, false, false)
+}
+
+func getCommandInfo(dirPath string, fromTest, readProject bool) (*CommandInfo, error) {
 	var cfg *runtimeConfig
 	if !fromTest {
 		var err error
@@ -72,7 +82,7 @@ func GetCommandInfo(dirPath string, fromTest bool) (*CommandInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !fromTest {
+	if readProject {
 		target, driver, err = ProjectRuntime(dirPath, target, driver)
 		if err != nil {
 			return nil, err

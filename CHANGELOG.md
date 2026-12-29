@@ -11,6 +11,7 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 
 ### Added
 
+- Run `tsent migrate imports --dry-run` to preview updates to TypeScript imports, package aliases and build scripts. Run without `--dry-run` to apply them, or add `--relative` to skip aliases (#2113).
 - ESM and CommonJS consumers share a single Ent runtime. Handwritten code can use `#src/...` imports through a `package.json` imports map with source and compiled targets (#2113).
 - PostgreSQL and SQLite applications can use `withTransactionScope` to include reads, action preparation and writes in one transaction, opt into whole-callback retries, and check the final state with `validateBeforeCommit`. Helpers can join a compatible scope, keep per-attempt and per-read data, and register keyed after-commit callbacks. Use `withReadSnapshot` for consistent read-only views. Set `transactionScope: "serializable"` on a schema action to require a scope and open or join it automatically in the generated GraphQL mutation. This option is incompatible with `__canFailBETA: true` (#2109).
 - Enable streaming multipart uploads on Node and Bun with `createGraphQLFetchHandler({ schema, uploads: {} })`. Resolvers can use `file.stream()` for a Web stream or `file.createReadStream()` for a Node stream (#2088).
