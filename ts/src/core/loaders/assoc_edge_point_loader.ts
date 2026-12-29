@@ -8,28 +8,38 @@ import { getLoaderMaxBatchSize, InstrumentedDataLoader } from "./loader";
 interface Point {
   id1: ID;
   id2?: ID;
+  query: LoadRowOptions;
 }
 
 type Result = Data | null | undefined;
 
-function pointID(id: ID) {
-  // Generated edge tables use UUIDs on Postgres and case-sensitive text
-  // on SQLite. Postgres returns a canonical UUID even for other spellings.
-  const value = String(id);
-  if (DB.getDialect() === Dialect.Postgres && value.length >= 32) {
-    const hex = value.replace(/[{}-]/g, "");
-    if (/^[a-f0-9]{32}$/i.test(hex)) {
-      return hex.toLowerCase();
-    }
-  }
-  return value;
+function pointKey(id1: ID, id2?: ID) {
+  return JSON.stringify([String(id1), id2 === undefined ? null : String(id2)]);
 }
 
-function pointKey(id1: ID, id2?: ID) {
-  return JSON.stringify([
-    pointID(id1),
-    id2 === undefined ? null : pointID(id2),
-  ]);
+// PostgreSQL accepts uppercase, compact and braced UUIDs but returns lowercase
+// 8-4-4-4-12 strings. Retry a missed key in that form so a matching edge isn't
+// cached as absent. SQLite TEXT IDs must retain their exact spelling.
+function postgresUUID(id: ID) {
+  if (typeof id !== "string" || id.length < 32) {
+    return id;
+  }
+  if (
+    id.length === 36 &&
+    id[8] === "-" &&
+    id[13] === "-" &&
+    id[18] === "-" &&
+    id[23] === "-" &&
+    id === id.toLowerCase()
+  ) {
+    return id;
+  }
+  const hex = id.replace(/[{}-]/g, "").toLowerCase();
+  const parts =
+    /^([a-f0-9]{8})([a-f0-9]{4})([a-f0-9]{4})([a-f0-9]{4})([a-f0-9]{12})$/.exec(
+      hex,
+    );
+  return parts ? parts.slice(1).join("-") : id;
 }
 
 // Group by destination so queryAllID2 uses one IN list. Independent IN lists
@@ -100,24 +110,24 @@ export function createEdgePointLoader(
   const loader = new InstrumentedDataLoader<Point, Result>(
     "assocEdgePointLoader",
     async (points) => {
-      const query = () => ({
-        ...base,
-        clause: clause.And(pointClause(points), base.clause),
-      });
       if (points.length === 1) {
-        return [await readOne(query())];
+        return [await readOne(points[0].query)];
       }
 
       const unique = points[0].id2 === undefined;
+      const dialect = DB.getDialect();
       const indexed =
-        DB.getDialect() === Dialect.SQLite &&
+        dialect === Dialect.SQLite &&
         points.some(
           ({ id1, id2 }) => typeof id1 === "number" || typeof id2 === "number",
         );
       const matches = new Map<string | number, Result>();
       const batch = indexed
         ? sqlitePointQuery(base, points)
-        : buildQueryData(query());
+        : buildQueryData({
+            ...base,
+            clause: clause.And(pointClause(points), base.clause),
+          });
       const rows = await readMany(batch.query, batch.values, batch.logValues);
       for (const row of rows) {
         const key = indexed
@@ -136,7 +146,18 @@ export function createEdgePointLoader(
       }
       return points.map(({ id1, id2 }, index) => {
         const key = indexed ? index : pointKey(id1, id2);
-        return matches.has(key) ? matches.get(key) : null;
+        if (matches.has(key)) {
+          return matches.get(key);
+        }
+        if (dialect === Dialect.Postgres && matches.size) {
+          const src = postgresUUID(id1);
+          const dst = id2 === undefined ? undefined : postgresUUID(id2);
+          if (src !== id1 || dst !== id2) {
+            const canonical = pointKey(src, dst);
+            return matches.has(canonical) ? matches.get(canonical) : null;
+          }
+        }
+        return null;
       });
     },
     {

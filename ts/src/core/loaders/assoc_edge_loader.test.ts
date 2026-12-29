@@ -152,17 +152,48 @@ describe("postgres", () => {
     await tdb.afterAll();
   });
   test("maps Postgres UUIDs back to the spelling used by each caller", async () => {
-    const [user, [a, b]] = await createAllContacts({ ctx, slice: 2 });
+    const [user, [a]] = await createAllContacts({ ctx, slice: 1 });
+    const [other, [b]] = await createAllContacts({ ctx, slice: 1 });
     const loader = getNewContactsLoader();
-    const [first, second] = await Promise.all([
-      loader.loadEdgeForID2(
-        String(user.id).toUpperCase(),
-        String(a.id).replace(/-/g, ""),
-      ),
-      loader.loadEdgeForID2(user.id, b.id),
-    ]);
-    expect(first?.id2).toBe(a.id);
-    expect(second?.id2).toBe(b.id);
+    const upper = String(user.id).toUpperCase();
+    const compact = String(a.id).replace(/-/g, "");
+    const braced = `{${user.id}}`;
+    // PostgreSQL also accepts hyphens after any group of four hex digits.
+    const regrouped = compact.replace(/^(.{4})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-");
+    const missing = uuidv4();
+    const pairs = () =>
+      Promise.all([
+        loader.loadEdgeForID2(upper, compact),
+        loader.loadEdgeForID2(user.id, regrouped),
+        loader.loadEdgeForID2(user.id, a.id),
+        loader.loadEdgeForID2(other.id, b.id),
+        loader.loadEdgeForID2(braced, missing),
+      ]);
+    const unique = () =>
+      Promise.all(
+        [braced, user.id, missing].map((id1) =>
+          loadUniqueEdge({ id1, edgeType: EdgeType.UserToContacts, context: ctx }),
+        ),
+      );
+
+    ml.clear();
+    for (let i = 0; i < 2; i++) {
+      expect((await pairs()).map((edge) => edge?.id2)).toEqual([
+        a.id,
+        a.id,
+        a.id,
+        b.id,
+        undefined,
+      ]);
+      expect((await unique()).map((edge) => edge?.id2)).toEqual([
+        a.id,
+        a.id,
+        undefined,
+      ]);
+    }
+    expect(
+      ml.logs.filter((l) => l.query?.includes("FROM user_to_contacts_table")),
+    ).toHaveLength(2);
   });
 
   test("a non-unique result does not poison other unique lookups or cache a miss", async () => {
@@ -230,6 +261,23 @@ describe("sqlite", () => {
 
   afterAll(async () => {
     ml.restore();
+  });
+
+  test("SQLite preserves different spellings of UUID-shaped text IDs", async () => {
+    const [user, [contact]] = await createAllContacts({ ctx, slice: 1 });
+    const loader = getNewContactsLoader();
+    const compact = String(contact.id).replace(/-/g, "");
+    ml.clear();
+    const edges = await Promise.all([
+      loader.loadEdgeForID2(user.id, contact.id),
+      loader.loadEdgeForID2(user.id, compact),
+      loader.loadEdgeForID2(`{${user.id}}`, contact.id),
+    ]);
+    expect(edges.map((e) => e?.id2)).toEqual([contact.id, undefined, undefined]);
+    expect(await loader.loadEdgeForID2(user.id, compact)).toBeUndefined();
+    expect(
+      ml.logs.filter((l) => l.query?.includes("FROM user_to_contacts_table")),
+    ).toHaveLength(1);
   });
 
   test("point batches distinguish numeric filters from text filters", async () => {
@@ -376,6 +424,31 @@ function commonTests() {
     const selects = () =>
       ml.logs.filter((l) => l.query?.includes("FROM user_to_contacts_table"));
 
+    function expectedSelect(ids: clause.Clause) {
+      const filter = clause.AndOptional(
+        ids,
+        clause.Eq("edge_type", edgeType),
+        __hasGlobalSchema() ? clause.Eq("deleted_at", null) : undefined,
+      );
+      return {
+        query: buildQuery({
+          tableName: "user_to_contacts_table",
+          fields: [
+            "id1",
+            "id1_type",
+            "edge_type",
+            "id2",
+            "id2_type",
+            "time",
+            "data",
+            ...(__hasGlobalSchema() ? ["deleted_at"] : []),
+          ],
+          clause: filter,
+        }),
+        values: filter.values(),
+      };
+    }
+
     test.each([
       true,
       false,
@@ -406,7 +479,9 @@ function commonTests() {
         await UserToContactsQuery.query(user.viewer, user).queryID2(id2),
       ).toEqual(plain);
       expect(await direct()).toEqual(plain);
-      expect(selects()).toHaveLength(1);
+      expect(selects()).toEqual([
+        expectedSelect(clause.And(clause.Eq("id1", id1), clause.Eq("id2", id2))),
+      ]);
 
       const uncached = getNewContactsLoader(false);
       await Promise.all([1, 2, 3].map(() => uncached.loadEdgeForID2(id1, id2)));
@@ -427,8 +502,14 @@ function commonTests() {
       expect(
         await getNewContactsLoader().loadEdgeForID2(b.id, contact.id),
       ).toBeUndefined();
-      expect(selects()).toHaveLength(1);
-      expect(selects()[0].query).toContain("id1 IN");
+      expect(selects()).toEqual([
+        expectedSelect(
+          clause.And(
+            clause.UuidIn("id1", [a.id, b.id, c.id]),
+            clause.Eq("id2", contact.id),
+          ),
+        ),
+      ]);
 
       // A warmed row cache must not bypass a new query's source policy.
       const denied = UserToContactsQuery.query(a.viewer, [a, b, c]);
@@ -437,6 +518,28 @@ function commonTests() {
         .mockReturnValue(AlwaysDenyPrivacyPolicy);
       expect(await denied.queryAllID2(contact.id)).toEqual(new Map());
       expect(selects()).toHaveLength(1);
+    });
+
+    test("mixed destinations select only the requested pairs", async () => {
+      const [a, [x]] = await createAllContacts({ ctx, slice: 1 });
+      const [b, [y]] = await createAllContacts({ ctx, slice: 1 });
+      const loader = getNewContactsLoader();
+      const lookup = () =>
+        Promise.all([
+          loader.loadEdgeForID2(a.id, x.id),
+          loader.loadEdgeForID2(b.id, y.id),
+        ]);
+      ml.clear();
+      expect((await lookup()).map((e) => e?.id2)).toEqual([x.id, y.id]);
+      expect((await lookup()).map((e) => e?.id2)).toEqual([x.id, y.id]);
+      expect(selects()).toEqual([
+        expectedSelect(
+          clause.Or(
+            clause.And(clause.Eq("id1", a.id), clause.Eq("id2", x.id)),
+            clause.And(clause.Eq("id1", b.id), clause.Eq("id2", y.id)),
+          ),
+        ),
+      ]);
     });
 
     test("batches exact pairs and separates predicates and unique reads", async () => {
@@ -472,6 +575,9 @@ function commonTests() {
       expect([first?.id2, absent, second?.id2]).toEqual([x.id, null, y.id]);
       expect(await readUnique(missing)).toBeNull();
       expect(selects()).toHaveLength(3);
+      expect(selects()).toContainEqual(
+        expectedSelect(clause.UuidIn("id1", [a.id, missing, b.id])),
+      );
       expect(selects().some((l) => l.query.includes(" OR "))).toBe(true);
     });
 

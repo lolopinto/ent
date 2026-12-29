@@ -1575,7 +1575,7 @@ async function loadEdgeRow(options: loadEdgesOptions, id2?: ID) {
         performRawQuery,
       ),
     );
-    return loader.load({ id1, id2 });
+    return loader.load({ id1, id2, query });
   });
 }
 
