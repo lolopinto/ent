@@ -1,6 +1,11 @@
 import { cacheDiagnosticKey } from "../cache_utils";
 import { ObjectLoader, ObjectLoaderFactory } from "./object_loader";
-import { getLoaderMaxBatchSize, setLoaderMaxBatchSize } from "./loader";
+import {
+  getLoaderCacheMaxEntries,
+  getLoaderMaxBatchSize,
+  setLoaderCacheMaxEntries,
+  setLoaderMaxBatchSize,
+} from "./loader";
 import { createRowForTest, editRowForTest } from "../../testutils/write";
 import { TestContext } from "../../testutils/context/test_context";
 import { setLogLevels } from "../logger";
@@ -259,6 +264,52 @@ function transformDeletedAt(row: Data | null) {
 }
 
 function commonTests() {
+  test("metadata, empty batches and clearing leave both loaders unused", async () => {
+    const loader = getNewLoader();
+    expect(loader.getOptions()).toBe(usersLoaderFactory.options);
+    expect(await loader.loadMany([] as ID[])).toEqual([]);
+    loader.clearAll();
+    expect(loader["idBatch"]).toBeUndefined();
+    expect(loader["clauseBatch"]).toBeUndefined();
+  });
+
+  test("clause loading and ID priming initialize independently", async () => {
+    await create();
+    // Exercise DataLoader caching independently of the context's row cache.
+    const context = new TestContext();
+    const loader = usersLoaderFactory.createLoader({
+      getViewer: () => context.getViewer(),
+    });
+    const byID = clause.Eq<LoaderRow>("id", 1);
+    const rows = await loader.load(byID);
+    expect(rows).toEqual([{ id: 1, first_name: "Jon" }]);
+    expect(loader["idBatch"]).toBeUndefined();
+    expect(await loader.load(byID)).toBe(rows);
+
+    const primed = { id: 1, first_name: "Arya" };
+    loader.primeAll(primed);
+    expect(await loader.load(1)).toBe(primed);
+    expect(loader["primedLoaders"]).toBeUndefined();
+    loader.clearAll();
+    expect(await loader.load(1)).toEqual(rows![0]);
+    expect(await loader.load(byID)).not.toBe(rows);
+  });
+
+  test("the ID cache uses the limit in effect at construction", async () => {
+    const previous = getLoaderCacheMaxEntries();
+    let loader: ObjectLoader<LoaderRow>;
+    try {
+      setLoaderCacheMaxEntries(1);
+      loader = getNewLoader();
+    } finally {
+      setLoaderCacheMaxEntries(previous);
+    }
+    loader.prime({ id: 101, first_name: "Jon" });
+    loader.prime({ id: 102, first_name: "Arya" });
+    expect(await loader.load(101)).toBeNull();
+    expect(loader["clauseBatch"]).toBeUndefined();
+  });
+
   test("with context. cache hit", async () => {
     await create();
     const loader = getNewLoader();
@@ -660,6 +711,24 @@ function commonTests() {
       verifyMultiIDsCustomClauseGroupQuery,
       verifyMultiIDsCacheHit,
       createWithNullDeletedAt,
+    );
+  });
+
+  test("single ID batches keep misses and reject unexpected keys", async () => {
+    await create();
+    const loader = getNewLoader(false);
+    expect(await loader.loadMany([1])).toEqual([{ id: 1, first_name: "Jon" }]);
+    expect(await loader.loadMany([2])).toEqual([null]);
+    // The integer column matches the string in SQL, but the JS keys differ.
+    await expect(loader.loadMany(["1"])).rejects.toThrow(
+      "malformed query. got 1 back but didn't query for it",
+    );
+    const missingKey = new ObjectLoader({
+      ...usersLoaderFactory.options,
+      fields: ["first_name"],
+    });
+    await expect(missingKey.loadMany([1])).rejects.toThrow(
+      "need to query for column id",
     );
   });
 
