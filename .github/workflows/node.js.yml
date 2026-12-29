@@ -66,6 +66,11 @@ jobs:
       uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
       with:
         bun-version: 1.4.4
+    - name: Check packed CommonJS and ESM entry points
+      run: npm run prepare-code && npm run test:package
+    - name: Check packed entry points under Bun
+      if: startsWith(matrix.node-version, '24.')
+      run: npm run test:package -- --bun
     - name: Check SQLite and Fetch under Bun
       if: startsWith(matrix.node-version, '24.')
       run: bun test ./src/core/sqlite_contract.test.ts ./src/core/transaction_sqlite.test.ts ./src/core/request_context.test.ts ./src/graphql/fetch.test.ts ./src/graphql/upload.test.ts ./src/graphql/tests/file_upload.test.ts

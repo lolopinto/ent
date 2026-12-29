@@ -1,4 +1,4 @@
-import { gqlQuery } from "@snowtop/ent/graphql";
+import { gqlQuery } from "@snowtop/ent/graphql/graphql.js";
 
 export class DecoratedRuntimeResolver {
   async runtimeReady(): Promise<boolean> {

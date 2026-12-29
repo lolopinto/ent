@@ -1,4 +1,4 @@
-import { ActionOperation, EntSchema, EnumType } from "@snowtop/ent/schema/";
+import { ActionOperation, EntSchema, EnumType } from "@snowtop/ent/schema";
 import { EmailType } from "@snowtop/ent-email";
 import ContactInfo from "./patterns/contact_info";
 import Feedback from "./patterns/feedback";

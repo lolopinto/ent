@@ -1,0 +1,22 @@
+import assert from "node:assert/strict";
+import { graphql, printSchema } from "graphql";
+import { DB } from "@snowtop/ent";
+import Database, { Dialect } from "@snowtop/ent/core/db";
+import { User } from "./ent/index.js";
+import schema from "./graphql/generated/schema.js";
+
+async function main() {
+  assert.equal(Database, DB);
+  assert.ok(Object.values(Dialect).includes(Database.getDialect()));
+  assert.equal(typeof User, "function");
+  const result = await graphql({ schema, source: "{ decoratedRuntimeReady exampleSlug }" });
+  assert.ifError(result.errors?.[0]);
+  assert.equal(result.data?.decoratedRuntimeReady, true);
+  assert.equal(result.data?.exampleSlug, "matrix");
+  console.log(printSchema(schema));
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

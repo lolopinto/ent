@@ -131,7 +131,7 @@ export default { runtime, postgresDriver: "bun" };`), 0644))
 		_, err = exec.LookPath("bun")
 		require.Error(t, err)
 		require.NoError(t, os.WriteFile(file, []byte(`export default { runtime: "node" };`), 0644))
-		runtime, driver, err := ProjectRuntime(dir, "bun", "bun")
+		runtime, driver, err := ProjectRuntime(dir, "bun", "bun", false)
 		require.NoError(t, err)
 		require.Equal(t, "node", string(runtime))
 		require.Equal(t, "pg", string(driver))
@@ -170,4 +170,41 @@ func TestGetCommandInfoRejectsInvalidConfigDriver(t *testing.T) {
 
 	_, err := GetCommandInfo(dir, false)
 	require.EqualError(t, err, "invalid postgresDriver \"jdbc\". valid values: pg, bun")
+}
+
+func TestGetCommandInfoExplicitExtensions(t *testing.T) {
+	t.Setenv("LOCAL_SCRIPT_PATH", "true")
+	t.Setenv("ENABLE_SWC", "true")
+	for _, kind := range []string{"module", "commonjs"} {
+		t.Run(kind, func(t *testing.T) {
+			dir := t.TempDir()
+			require.NoError(t, os.MkdirAll(filepath.Join(dir, "src"), 0755))
+			runtime := "export const runtime = 'node';"
+			if kind == "module" {
+				runtime = "export const runtime = await Promise.resolve('node');"
+			}
+			for name, contents := range map[string]string{
+				"package.json":      `{"type":"` + kind + `"}`,
+				"tsconfig.json":     `{"compilerOptions":{"module":"NodeNext","target":"ES2022"}}`,
+				"ent.yml":           "codegen:\n  explicitImportExtensions: true\n",
+				"src/target.ts":     runtime,
+				"src/ent.config.ts": `import { runtime } from "./target.js"; export default { runtime, postgresDriver: "pg" };`,
+			} {
+				require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(contents), 0644))
+			}
+			info, err := GetCommandInfo(dir, false)
+			require.NoError(t, err)
+			require.Equal(t, "node", info.Name)
+			require.False(t, info.UseSwc)
+			require.Equal(t, []string{"--import", util.GetPathToScript("scripts/register_tsx.mjs", dir, false, "node")}, info.Args)
+			require.Contains(t, info.Env, "ENT_POSTGRES_DRIVER=pg")
+
+			// A non-default value ensures we actually unwrapped the config
+			// from the TS module in each format.
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "src/target.ts"), []byte("export const runtime = 'bun'"), 0644))
+			info, err = GetCommandInfo(dir, false)
+			require.NoError(t, err)
+			require.Equal(t, "bun", info.Name)
+		})
+	}
 }

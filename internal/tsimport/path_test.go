@@ -118,6 +118,7 @@ func TestNewLocalGraphQLInputEntImportPath(t *testing.T) {
 
 type testCfg struct {
 	relPaths bool
+	explicit bool
 }
 
 func (cfg *testCfg) GetAbsPathToRoot() string {
@@ -130,4 +131,30 @@ func (cfg *testCfg) ShouldUseRelativePaths() bool {
 
 func (cfg *testCfg) DebugMode() bool {
 	return false
+}
+
+func (cfg *testCfg) ExplicitImportExtensions() bool { return cfg.explicit }
+
+func TestExplicitImportExtensions(t *testing.T) {
+	cfg := &testCfg{relPaths: true, explicit: true}
+	for spec, expected := range map[string]string{
+		"src/ent/user":             "../../user.js",
+		"src/ent/user/":            "../index.js",
+		"src/ent/edge/custom.edge": "../../edge/custom.edge.js",
+		"src/ent.config.ts":        "../../../ent.config.js",
+		"src/ent/":                 "../../index.js",
+		"./internal":               "./internal.js",
+		"../":                      "../index.js",
+		".":                        "./index.js",
+		"./file.js":                "./file.js",
+		"./file.mts":               "./file.mjs",
+		"../file.cts":              "../file.cjs",
+		"graphql":                  "graphql",
+		"@snowtop/ent/schema":      "@snowtop/ent/schema",
+		"@snowtop/ent/core/db.js":  "@snowtop/ent/core/db.js",
+	} {
+		got, err := getImportPath(cfg, "src/ent/user/actions/create_user_action.ts", spec)
+		require.NoError(t, err)
+		assert.Equal(t, expected, got, spec)
+	}
 }

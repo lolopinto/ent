@@ -1,7 +1,7 @@
 import * as glob from "glob";
 import * as path from "path";
 const { parseArgs } = require("./parse_args");
-import { readEntConfig } from "../parse_schema/config";
+import { projectLoader, readProjectConfig } from "./project_loader";
 import { parseSchema } from "../parse_schema/parse";
 import { getCustomInfo } from "../tsc/ast";
 import { GlobalSchema } from "../schema/schema";
@@ -15,7 +15,7 @@ async function main() {
     throw new Error("path required");
   }
 
-  const config = readEntConfig(options.path);
+  const config = await readProjectConfig(options.path);
   const customInfo = getCustomInfo();
   const globalSchemaPath = customInfo.globalSchemaPath || "__global__schema.ts";
 
@@ -29,7 +29,7 @@ async function main() {
   for (const p of paths) {
     const basename = path.basename(p);
     if (basename === globalSchemaPath) {
-      globalSchema = require(p).default;
+      globalSchema = (await projectLoader.load(p)).default;
       continue;
     }
 
@@ -47,7 +47,7 @@ async function main() {
     if (index !== -1) {
       relativePath = p.substring(index);
     }
-    const s = require(p).default;
+    const s = (await projectLoader.load(p)).default;
     if (relativePath !== undefined) {
       s.schemaPath = relativePath;
     }

@@ -7,7 +7,7 @@ import {
   StructTypeAsList,
   StructType,
   DateType,
-} from "@snowtop/ent/schema/";
+} from "@snowtop/ent/schema";
 import Feedback from "./patterns/feedback";
 
 const ContactSchema = new EntSchema({

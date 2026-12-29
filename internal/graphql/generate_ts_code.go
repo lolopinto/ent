@@ -817,6 +817,9 @@ func ParseRawCustomData(processor *codegen.Processor, fromTest bool) ([]byte, er
 		"--files",
 		strings.Join(customFiles, ","),
 	)
+	if processor.Config.ExplicitImportExtensions() {
+		cmdArgs = append(cmdArgs, "--explicit_import_extensions")
+	}
 	if jsonPath != "" {
 		cmdArgs = append(cmdArgs, "--json_path", jsonPath)
 	}
@@ -1832,10 +1835,12 @@ type typeInfo struct {
 	Exported   bool
 }
 
-const resolverPath = "src/graphql/resolvers"
-
 // get all types to be passed to GraphQLschema
 func getAllTypes(s *gqlSchema, cfg *codegen.Config) []typeInfo {
+	resolverPath := "src/graphql/resolvers"
+	if cfg.ExplicitImportExtensions() {
+		resolverPath += "/"
+	}
 	var nodes []typeInfo
 	var conns []typeInfo
 	var actionTypes []typeInfo
@@ -4525,6 +4530,7 @@ type schemaData struct {
 }
 
 func writeSchemaFile(cfg *codegen.Config, fileToWrite string, hasMutations bool) error {
+	imps := tsimport.NewImports(cfg, fileToWrite)
 	return file.Write(
 		&file.TemplatedBasedFileWriter{
 			Config: cfg,
@@ -4536,6 +4542,8 @@ func writeSchemaFile(cfg *codegen.Config, fileToWrite string, hasMutations bool)
 			},
 			TemplateFS:   templates,
 			TemplatePath: "generate_schema.tmpl",
+			TsImports:    imps,
+			FuncMap:      imps.FuncMap(),
 			PathToFile:   fileToWrite,
 		},
 		file.DisableLog(),

@@ -10,6 +10,7 @@ import {
   ProcessedField,
   ProcessedCustomField,
   addCustomType,
+  captureScalarInfo,
   CustomObject,
   CustomQuery,
   CustomField,
@@ -28,6 +29,7 @@ import { exit } from "process";
 import { Data } from "../core/base";
 import { spawn } from "child_process";
 import { GRAPHQL_PATH } from "../core/const";
+import { projectLoader } from "./project_loader";
 import { writeJSONToStdout } from "./stdout";
 const { parseArgs } = require("./parse_args");
 
@@ -200,6 +202,9 @@ async function captureDynamic(filePath: string, gqlCapture: typeof GQLCapture) {
     if (runtime === "bun") {
       cmd = "bun";
       args.push(filePath);
+    } else if (projectLoader.preload) {
+      cmd = process.execPath;
+      args.push("--import", projectLoader.preload, filePath);
     } else {
       if (process.env.ENABLE_SWC) {
         cmd = "node";
@@ -215,6 +220,7 @@ async function captureDynamic(filePath: string, gqlCapture: typeof GQLCapture) {
       env,
     });
 
+    r.on("error", reject);
     const datas: string[] = [];
     r.stdout.on("data", (data) => {
       datas.push(data.toString());
@@ -361,6 +367,14 @@ const customGraphQLDecoratorImports = new Set([
   "gqlUnionType",
 ]);
 
+const decoratorModules = new Set([
+  GRAPHQL_PATH,
+  GRAPHQL_PATH + "/index",
+  GRAPHQL_PATH + "/index.js",
+  GRAPHQL_PATH + "/graphql",
+  GRAPHQL_PATH + "/graphql.js",
+]);
+
 function fileImportsGraphQLDecorators(file: string) {
   const contents = fs.readFileSync(file, {
     encoding: "utf8",
@@ -380,8 +394,7 @@ function fileImportsGraphQLDecorators(file: string) {
     const moduleSpecifier = statement.moduleSpecifier;
     if (
       !ts.isStringLiteral(moduleSpecifier) ||
-      (moduleSpecifier.text !== "@snowtop/ent/graphql" &&
-        moduleSpecifier.text !== "@snowtop/ent/graphql/graphql")
+      !decoratorModules.has(moduleSpecifier.text)
     ) {
       continue;
     }
@@ -419,7 +432,7 @@ async function requireFiles(files: string[]) {
       if (isBunRuntime()) {
         await import(pathToFileURL(file).href);
       } else {
-        await require(file);
+        await projectLoader.load(file);
       }
     } catch (e) {
       throw new Error(`${(e as Error).message} loading ${file}`);
@@ -537,6 +550,22 @@ async function main() {
     captureDynamic(options.dynamic_path, gqlCapture),
     parseImports(options.path),
   ]);
+  // Local scalar paths in codegen metadata are project-relative. Native
+  // ESM projects need no src/* alias. Wait for decorators and dynamic inputs
+  // before collecting metadata for the printed schema.
+  if (options.explicit_import_extensions) {
+    for (const type of gqlCapture.getCustomTypes().values()) {
+      if (
+        !type.scalarInfo &&
+        type.importPath?.startsWith("src/") &&
+        !type.enumMap &&
+        !type.structFields
+      ) {
+        const mod = await projectLoader.load(path.resolve(type.importPath));
+        captureScalarInfo(type, mod[type.type]);
+      }
+    }
+  }
   const { nodes, nodesMap } = inputsRead;
 
   function fromMap<T extends any>(m: Map<string, T>) {

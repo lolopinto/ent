@@ -1,4 +1,6 @@
 contains:
+  - path: src/graphql/generated/schema.gql
+    text: "scalar MatrixSlug"
   - path: src/ent/generated/payment/actions/payment_builder.ts
     text: 'addField("createdAtOverride", "createdAtOverride", input.createdAtOverride)'
   - path: src/graphql/generated/resolvers/decorated_runtime_ready_query_type.ts

@@ -34,6 +34,9 @@ func GetArgsForTsNodeScript(rootPath string) []string {
 }
 
 type runtimeConfig struct {
+	Codegen struct {
+		ExplicitImportExtensions bool `yaml:"explicitImportExtensions"`
+	} `yaml:"codegen"`
 	Runtime        string `yaml:"runtime"`
 	PostgresDriver string `yaml:"postgresDriver"`
 }
@@ -138,21 +141,21 @@ func GetCommandInfo(dirPath string, fromTest bool) (*CommandInfo, error) {
 		return nil, err
 	}
 	if !fromTest {
-		target, driver, err = ProjectRuntime(dirPath, target, driver)
+		target, driver, err = ProjectRuntime(dirPath, target, driver, cfg.Codegen.ExplicitImportExtensions)
 		if err != nil {
 			return nil, err
 		}
 	}
-	return commandInfo(dirPath, fromTest, target, driver), nil
+	return commandInfo(dirPath, fromTest, target, driver, cfg.Codegen.ExplicitImportExtensions), nil
 }
 
 // CommandForConfig keeps the schema reader, GraphQL scripts and generated
 // exports on the same target already selected for this codegen invocation.
 func CommandForConfig(cfg codegenapi.Config, fromTest bool) *CommandInfo {
-	return commandInfo(cfg.GetAbsPathToRoot(), fromTest, cfg.Runtime(), cfg.PostgresDriver())
+	return commandInfo(cfg.GetAbsPathToRoot(), fromTest, cfg.Runtime(), cfg.PostgresDriver(), cfg.ExplicitImportExtensions())
 }
 
-func commandInfo(dirPath string, fromTest bool, target codegenapi.Runtime, driver codegenapi.PostgresDriver) *CommandInfo {
+func commandInfo(dirPath string, fromTest bool, target codegenapi.Runtime, driver codegenapi.PostgresDriver, explicit bool) *CommandInfo {
 	env := os.Environ()
 	runtime, postgresDriver := string(target), string(driver)
 	cmdName := "ts-node"
@@ -162,6 +165,12 @@ func commandInfo(dirPath string, fromTest bool, target codegenapi.Runtime, drive
 	if target == codegenapi.RuntimeBun {
 		cmdName = "bun"
 		useSwc = false
+	} else if explicit {
+		// Resolve .js specifiers against TypeScript sources before emit.
+		// Load the same hooks for project discovery and every codegen step.
+		cmdName = "node"
+		useSwc = false
+		cmdArgs = []string{"--import", util.GetPathToScript("scripts/register_tsx.mjs", dirPath, fromTest, runtime)}
 	} else {
 		// no swc with tests right now because we need -r configured locally
 		// we'll always use ts-node
@@ -217,14 +226,14 @@ func commandInfo(dirPath string, fromTest bool, target codegenapi.Runtime, drive
 // ProjectRuntime reads only the launcher and driver. The schema reader owns
 // interpretation of ent.config.ts, including imports and choice of file.
 // Projects without a TypeScript config keep the existing YAML/env target.
-func ProjectRuntime(dir string, launcher codegenapi.Runtime, driver codegenapi.PostgresDriver) (codegenapi.Runtime, codegenapi.PostgresDriver, error) {
+func ProjectRuntime(dir string, launcher codegenapi.Runtime, driver codegenapi.PostgresDriver, explicit bool) (codegenapi.Runtime, codegenapi.PostgresDriver, error) {
 	for _, name := range []string{"src/ent.config.ts", "ent.config.ts"} {
 		if _, err := os.Stat(filepath.Join(dir, name)); os.IsNotExist(err) {
 			continue
 		} else if err != nil {
 			return "", "", err
 		}
-		target, pg, err := readProjectRuntime(dir, launcher, launcher, driver)
+		target, pg, err := readProjectRuntime(dir, launcher, launcher, driver, explicit)
 		if err == nil {
 			return target, pg, nil
 		}
@@ -235,7 +244,7 @@ func ProjectRuntime(dir string, launcher codegenapi.Runtime, driver codegenapi.P
 		if launcher == codegenapi.RuntimeBun {
 			other = codegenapi.RuntimeNode
 		}
-		if target, pg, retryErr := readProjectRuntime(dir, other, launcher, driver); retryErr == nil && target == other {
+		if target, pg, retryErr := readProjectRuntime(dir, other, launcher, driver, explicit); retryErr == nil && target == other {
 			return target, pg, nil
 		}
 		return "", "", fmt.Errorf("reading %s: %w", name, err)
@@ -243,8 +252,8 @@ func ProjectRuntime(dir string, launcher codegenapi.Runtime, driver codegenapi.P
 	return launcher, driver, nil
 }
 
-func readProjectRuntime(dir string, launcher, defaultRuntime codegenapi.Runtime, driver codegenapi.PostgresDriver) (codegenapi.Runtime, codegenapi.PostgresDriver, error) {
-	info := commandInfo(dir, false, launcher, driver)
+func readProjectRuntime(dir string, launcher, defaultRuntime codegenapi.Runtime, driver codegenapi.PostgresDriver, explicit bool) (codegenapi.Runtime, codegenapi.PostgresDriver, error) {
+	info := commandInfo(dir, false, launcher, driver, explicit)
 	if info.UseSwc {
 		defer info.MaybeSetupSwcrc(dir)()
 	}

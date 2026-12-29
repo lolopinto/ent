@@ -11,41 +11,63 @@ import (
 var prefix = "src/"
 
 func getImportPath(cfg Config, filePath, importPath string) (string, error) {
-	if !cfg.ShouldUseRelativePaths() || filePath == "" {
+	explicit := cfg.ExplicitImportExtensions()
+	if strings.HasPrefix(importPath, "./") || strings.HasPrefix(importPath, "../") || importPath == "." || importPath == ".." {
+		if explicit {
+			return runtimePath(importPath), nil
+		}
 		return importPath, nil
 	}
-	if filePath == "" {
+	if !cfg.ShouldUseRelativePaths() || filePath == "" || !strings.HasPrefix(importPath, prefix) {
 		return importPath, nil
+	}
+
+	// Resolve a file before computing the relative path. A model and its
+	// actions directory can share a name (user.ts and user/).
+	if explicit {
+		importPath = runtimePath(importPath)
 	}
 	wd := cfg.GetAbsPathToRoot()
-
-	isDir := strings.HasSuffix(importPath, "/")
-
-	// not trying to render src/blah, we don't care
-	if !strings.HasPrefix(importPath, prefix) {
-		return importPath, nil
+	if !filepath.IsAbs(filePath) {
+		filePath = filepath.Join(wd, filePath)
 	}
-	if !path.IsAbs(filePath) {
-		filePath = path.Join(wd, filePath)
+	trimTS := !explicit && !strings.HasSuffix(importPath, "/")
+	if trimTS {
+		importPath += ".ts"
 	}
-	importPath = path.Join(wd, importPath)
-
-	if !isDir {
-		importPath = importPath + ".ts"
-	}
-	relPath, err := filepath.Rel(path.Dir(filePath), importPath)
+	relPath, err := filepath.Rel(filepath.Dir(filePath), filepath.Join(wd, importPath))
 	if err != nil {
 		return "", err
 	}
-	// retrim the suffix we added above
-	if !isDir {
+	if trimTS {
 		relPath = strings.TrimSuffix(relPath, ".ts")
 	}
-
+	relPath = filepath.ToSlash(relPath)
 	if !strings.HasPrefix(relPath, "..") {
 		relPath = "./" + relPath
 	}
 	return relPath, nil
+}
+
+// A trailing slash identifies a barrel. Other local specifiers are file
+// stems, which may contain dots (e.g. "custom.edge" or "ent.config").
+func runtimePath(spec string) string {
+	if spec == "." || spec == ".." {
+		spec += "/"
+	}
+	if strings.HasSuffix(spec, "/") {
+		return spec + "index.js"
+	}
+	ext := path.Ext(spec)
+	switch ext {
+	case ".js", ".mjs", ".cjs", ".json":
+		return spec
+	case ".ts", ".tsx":
+		return strings.TrimSuffix(spec, ext) + ".js"
+	case ".mts", ".cts":
+		return strings.TrimSuffix(spec, "ts") + "js"
+	}
+	return spec + ".js"
 }
 
 func getErrorPath(cfg Config, filePath string) string {
