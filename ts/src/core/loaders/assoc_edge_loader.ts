@@ -20,7 +20,7 @@ import {
   loadTwoWayEdges,
   performRawQuery,
 } from "../ent";
-import { referenceKey, stableStringify } from "../cache_utils";
+import { referenceKey } from "../cache_utils";
 import { memoizeNoArgs } from "../memoize";
 import { getOrderByKey, OrderBy } from "../query_impl";
 import {
@@ -353,7 +353,7 @@ export class AssocEdgeLoaderFactory<T extends AssocEdge>
 
     // This loader caches constructed edges, so the constructor matters.
     const effectiveOptions = getEffectiveOptions(options);
-    const key = stableStringify({
+    const key = JSON.stringify({
       name: this.name,
       constructor: referenceKey(ctr),
       ...getBatchConfiguration(effectiveOptions),
