@@ -169,32 +169,34 @@ export default new EntSchema({
 });
 ```
 
-Implement the check on the action class. Throwing rolls back both saves and discards callbacks and observers.
+Use `Membership.loadCustomCount()` to count the team's administrators. The query sees both saves, so replacing the last administrator succeeds. If no administrator remains, the action throws and Ent rolls back the transaction without running callbacks or observers.
 
 ```ts title="src/ent/membership/actions/edit_membership_action.ts"
-import DB, { Dialect } from "@snowtop/ent/core/db";
-import type { ScopeValidationContext } from "@snowtop/ent/action";
+import { query } from "@snowtop/ent";
+import { Membership } from "../..";
 import { EditMembershipActionBase } from "../../generated/membership/actions/edit_membership_action_base";
 
 export type { MembershipEditInput } from "../../generated/membership/actions/edit_membership_action_base";
 
 export default class EditMembershipAction extends EditMembershipActionBase {
-  async validateBeforeCommit(ctx: ScopeValidationContext) {
-    const param = DB.getDialect() === Dialect.SQLite ? "?" : "$1";
-    const result = await ctx.query(
-      `SELECT 1 FROM members WHERE team_id = ${param} AND admin LIMIT 1`,
-      [this.builder.existingEnt.teamId],
+  async validateBeforeCommit() {
+    const count = await Membership.loadCustomCount(
+      query.And(
+        query.Eq("team_id", this.membership.teamId),
+        query.Eq("admin", true),
+      ),
+      this.viewer.context,
     );
-    if (!result.rows.length) {
+    if (count === 0) {
       throw new Error("A team must have an administrator");
     }
   }
 }
 ```
 
-Ent runs the check once per executed action. Skipped changesets and standalone validation schedule no checks. During validation you can [read data](#sql-inside-a-scope), but cannot write, join another command or register callbacks.
+`loadCustomCount()` counts matching rows without applying each membership's privacy policy, so administrators hidden from the viewer still count. To check whether the viewer can see a membership, use `Membership.load()`. During final validation, it bypasses caches and reapplies the privacy policy.
 
-Reloading an Ent during validation bypasses caches and reapplies its privacy policy. `ctx.query()` runs SQL directly without applying Ent privacy policies. The check above therefore includes administrators the viewer cannot see through `Membership.load()`.
+Ent runs the check once per executed action. Skipped changesets and standalone validation schedule no checks. During validation you can use Ent reads or [direct SQL](#sql-inside-a-scope), but cannot write, join another command or register callbacks.
 
 ## Generated GraphQL mutations
 
@@ -241,6 +243,8 @@ Use `loadCustom`, `loadCustomData` and `loadCustomCount` for reads that preserve
 After a successful write transaction, Ent clears the request caches it encountered. Pass the context to custom reads. A scope using only direct SQL cannot discover a request cache. If it changes cached data, clear that cache after commit with `context.cache?.clearCache()`.
 
 In a PostgreSQL batch, only rows from the final statement can supply mutation inputs. If it returns no rows, reload the Ent.
+
+If a final check needs SQL, accept `ctx: ScopeValidationContext` in `validateBeforeCommit` and call `ctx.query()`. Import the type from `@snowtop/ent/action`. Direct SQL bypasses Ent privacy policies.
 
 During final validation, `ctx.query` and custom SQL reads must be a single read usable as a subquery. Ent rejects semicolons anywhere in the SQL text, including quoted literals. Bind values containing semicolons as parameters.
 
