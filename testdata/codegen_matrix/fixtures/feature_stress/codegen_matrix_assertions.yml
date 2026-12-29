@@ -1,4 +1,6 @@
 contains:
+  - path: src/ent/internal.ts
+    text: 'import "../global_augment/index.js";'
   - path: src/graphql/generated/schema.gql
     text: "scalar MatrixSlug"
   - path: src/ent/generated/payment/actions/payment_builder.ts

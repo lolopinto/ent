@@ -6,6 +6,7 @@ import { User } from "#src/ent/index";
 import schema from "#src/graphql/generated/schema";
 
 async function main() {
+  assert.equal(Reflect.get(globalThis, "matrixAugmentLoaded"), true);
   assert.equal(Database, DB);
   assert.ok(Object.values(Dialect).includes(Database.getDialect()));
   assert.equal(typeof User, "function");

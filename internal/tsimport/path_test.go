@@ -1,6 +1,8 @@
 package tsimport
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -132,4 +134,49 @@ func TestExplicitImportExtensions(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, expected, got, spec)
 	}
+}
+
+type projectConfig struct {
+	testCfg
+	root string
+}
+
+func (c projectConfig) GetAbsPathToRoot() string { return c.root }
+
+func TestLocalImportResolution(t *testing.T) {
+	root := t.TempDir()
+	cfg := &projectConfig{root: root}
+	for _, name := range []string{"src/global_augment/index.ts", "src/ent/user.ts", "src/ent/user/index.ts", "src/ent/no_barrel/actions/create.ts"} {
+		file := filepath.Join(root, name)
+		require.NoError(t, os.MkdirAll(filepath.Dir(file), 0755))
+		require.NoError(t, os.WriteFile(file, nil, 0644))
+	}
+	outside := filepath.Join(root, "src-other", "scalar")
+	for input, want := range map[string]string{
+		"src/global_augment":                            "../global_augment/index.js",
+		"#src/global_augment":                           "../global_augment/index.js",
+		"../global_augment":                             "../global_augment/index.js",
+		"src/ent/user":                                  "./user.js",
+		"src/ent/user/":                                 "./user/index.js",
+		"src/ent/no_barrel":                             "./no_barrel.js",
+		filepath.Join(root, "src", "global_augment"):    "../global_augment/index.js",
+		filepath.Join(root, "src", "graphql", "slug"):   "../graphql/slug.js",
+		filepath.Join(root, "src", "ent", "user.ts"):    "./user.js",
+		filepath.Join(root, "src", "ent", "user") + "/": "./user/index.js",
+		outside: outside,
+	} {
+		got, err := getImportPath(cfg, "src/ent/internal.ts", input)
+		require.NoError(t, err)
+		assert.Equal(t, want, got, input)
+	}
+}
+
+func TestAbsoluteImportThroughSymlink(t *testing.T) {
+	root := t.TempDir()
+	link := filepath.Join(t.TempDir(), "app")
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "src", "graphql"), 0755))
+	require.NoError(t, os.Symlink(root, link))
+	got, err := getImportPath(&projectConfig{root: root}, "src/ent/internal.ts", filepath.Join(link, "src/graphql/slug"))
+	require.NoError(t, err)
+	require.Equal(t, "../graphql/slug.js", got)
 }

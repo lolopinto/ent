@@ -971,6 +971,7 @@ func syntheticOwners() []string {
 		"custom_graphql.gqlMutation",
 		"custom_graphql.gqlConnection",
 		"custom_graphql.mutationReturnType",
+		"codegen.globalImportPath",
 		"codegen.prettier",
 	}
 }

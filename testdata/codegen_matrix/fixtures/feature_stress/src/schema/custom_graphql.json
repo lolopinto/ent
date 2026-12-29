@@ -59,7 +59,7 @@
   "customTypes": {
     "MatrixSlug": {
       "type": "MatrixSlug",
-      "importPath": "#src/graphql/slug",
+      "importPath": "__APP_ROOT__/src/graphql/slug",
       "tsType": "string"
     },
     "ImportedDisciplineType": {
