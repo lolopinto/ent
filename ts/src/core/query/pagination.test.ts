@@ -1,4 +1,4 @@
-import { Data, EdgeQueryableDataOptions, Ent, ID } from "../base";
+import { Allow, Data, Deny, EdgeQueryableDataOptions, Ent, ID } from "../base";
 import { Eq } from "../clause";
 import { LoggedOutViewer } from "../viewer";
 import { AnyEnt } from "../../testutils/builder";
@@ -49,6 +49,61 @@ class GroupedQuery extends BaseEdgeQuery<Ent, AnyEnt, Data> {
     return super.getCursor(row).replace(/=+$/, "");
   }
 }
+
+describe("grouped query storage", () => {
+  test("page fallback leaves both maps unused until paginationInfo is requested", async () => {
+    const query = new GroupedQuery().first(rows.length);
+    expect(() => query.paginationInfo()).toThrow("until query is dispatched");
+    expect(query["pagination"]).toBeUndefined();
+    expect(await query.queryPageInfo()).toEqual({
+      hasNextPage: false,
+      hasPreviousPage: false,
+      startCursor: "",
+      endCursor: "",
+    });
+    expect(query["idMap"]).toBeUndefined();
+    expect(query["pagination"]).toBeUndefined();
+
+    const pages = query.paginationInfo();
+    expect(pages.size).toBe(0);
+    expect(query.paginationInfo()).toBe(pages);
+  });
+
+  test("a paginated result is stored before the map is requested", async () => {
+    const query = new GroupedQuery().first(1);
+    const page = await query.queryPageInfo();
+    expect(page.hasNextPage).toBe(true);
+    expect(query.paginationInfo().get("parent")).toBe(page);
+    expect(query["idMap"]).toBeUndefined();
+  });
+
+  test("privacy uses supplied source entities and resolves only bare IDs", async () => {
+    const source = new AnyEnt(viewer, { id: "supplied" });
+    class MixedQuery extends GroupedQuery {
+      protected async loadRawIDs(add: (src: ID | Ent) => void) {
+        add(source);
+        add("bare");
+      }
+    }
+    const query = new MixedQuery();
+    const resolve = jest.spyOn(query, "sourceEnt");
+    jest.spyOn(query, "getPrivacyPolicy").mockReturnValue({
+      rules: [
+        {
+          async apply(_viewer, ent) {
+            return ent === source ? Allow() : Deny();
+          },
+        },
+      ],
+    });
+    const edges = await query.queryAllEdges();
+    expect(edges.get("supplied")).toEqual(rows);
+    expect(edges.get("bare")).toEqual([]);
+    expect(resolve).toHaveBeenCalledTimes(1);
+    expect(resolve).toHaveBeenCalledWith("bare");
+    expect(query["pagination"]).toBeUndefined();
+  });
+});
 
 class SingleQuery extends CustomClauseQuery<AnyEnt> {
   constructor() {

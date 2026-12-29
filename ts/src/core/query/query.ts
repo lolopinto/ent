@@ -96,10 +96,10 @@ export abstract class BaseEdgeQuery<
   private filters: EdgeQueryFilter<TEdge>[] = [];
   private queryDispatched: boolean;
   protected edges: Map<ID, TEdge[]> = new Map();
-  private pagination: Map<ID, PaginationInfo> = new Map();
+  private pagination?: Map<ID, PaginationInfo>;
   private memoizedloadEdges: () => Promise<Map<ID, TEdge[]>>;
   protected genIDInfosToFetch: () => Promise<IDInfo[]>;
-  private idMap: Map<ID, TSource> = new Map();
+  private idMap?: Map<ID, TSource>;
   private idsToFetch: ID[] = [];
 
   // if the column we're sorting by is not unique e.g. created_at, we add a secondary sort column which is used in the cursor
@@ -171,7 +171,7 @@ export abstract class BaseEdgeQuery<
   async queryPageInfo(): Promise<PaginationInfo> {
     await this.querySingleEdge("queryPageInfo");
     const [id] = this.edges.keys();
-    return this.pagination.get(id) ?? emptyPaginationInfo();
+    return this.pagination?.get(id) ?? emptyPaginationInfo();
   }
 
   private async querySingleEdge(method: string): Promise<TEdge[]> {
@@ -263,6 +263,7 @@ export abstract class BaseEdgeQuery<
 
   paginationInfo(): Map<ID, PaginationInfo> {
     this.assertQueryDispatched("paginationInfo");
+    this.pagination ??= new Map();
     return this.pagination;
   }
 
@@ -293,6 +294,7 @@ export abstract class BaseEdgeQuery<
 
   private addID(id: ID | TSource) {
     if (typeof id === "object") {
+      this.idMap ??= new Map();
       this.idMap.set(id.id, id);
       this.idsToFetch.push(id.id);
     } else {
@@ -393,6 +395,7 @@ export abstract class BaseEdgeQuery<
         if (filter.paginationInfo) {
           const pagination = filter.paginationInfo(id);
           if (pagination) {
+            this.pagination ??= new Map();
             this.pagination.set(id, pagination);
           }
         }
@@ -425,16 +428,13 @@ async function applyPrivacyPolicyForEdgeQ<
   viewer: Viewer,
   edgeQ: EdgeQuery<TSource, TDest, TEdge>,
   ids: ID[],
-  map: Map<ID, TSource>,
+  map?: Map<ID, TSource>,
 ): Promise<IDInfo[]> {
   const result: IDInfo[] = [];
 
   await Promise.all(
     ids.map(async (id) => {
-      let ent: Ent | null | undefined = map.get(id);
-      if (!ent) {
-        ent = await edgeQ.sourceEnt(id);
-      }
+      const ent = map?.get(id) ?? (await edgeQ.sourceEnt(id));
       const r = await applyPrivacyPolicy(
         viewer,
         edgeQ.getPrivacyPolicy(),
