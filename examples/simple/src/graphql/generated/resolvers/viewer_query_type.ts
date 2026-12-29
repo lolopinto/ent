@@ -8,7 +8,7 @@ import type {
   GraphQLFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext } from "@snowtop/ent";
+import type { Context } from "@snowtop/ent";
 import type { ExampleViewer as ExampleViewerAlias } from "../../../viewer/viewer";
 import { GraphQLID, GraphQLNonNull, GraphQLObjectType } from "graphql";
 import { GQLViewer } from "../../resolvers/gql_viewer";
@@ -19,7 +19,7 @@ export const ViewerType = new GraphQLObjectType({
   name: "Viewer",
   fields: (): GraphQLFieldConfigMap<
     GQLViewer,
-    RequestContext<ExampleViewerAlias>
+    Context<ExampleViewerAlias>
   > => ({
     viewerID: {
       description: "the id of the viewer",
@@ -27,7 +27,7 @@ export const ViewerType = new GraphQLObjectType({
       resolve: async (
         obj: GQLViewer,
         args: {},
-        context: RequestContext<ExampleViewerAlias>,
+        context: Context<ExampleViewerAlias>,
       ) => {
         return obj.viewerID();
       },
@@ -37,7 +37,7 @@ export const ViewerType = new GraphQLObjectType({
       resolve: async (
         obj: GQLViewer,
         args: {},
-        context: RequestContext<ExampleViewerAlias>,
+        context: Context<ExampleViewerAlias>,
       ) => {
         return obj.user();
       },
@@ -47,7 +47,7 @@ export const ViewerType = new GraphQLObjectType({
       resolve: (
         obj: GQLViewer,
         args: {},
-        context: RequestContext<ExampleViewerAlias>,
+        context: Context<ExampleViewerAlias>,
       ) => {
         return obj.defaultUserPrefs();
       },
@@ -60,7 +60,7 @@ export const ViewerType = new GraphQLObjectType({
 
 export const ViewerQueryType: GraphQLFieldConfig<
   undefined,
-  RequestContext<ExampleViewerAlias>,
+  Context<ExampleViewerAlias>,
   {}
 > = {
   get type() {
@@ -70,7 +70,7 @@ export const ViewerQueryType: GraphQLFieldConfig<
   resolve: async (
     _source,
     {},
-    context: RequestContext<ExampleViewerAlias>,
+    context: Context<ExampleViewerAlias>,
     _info: GraphQLResolveInfo,
   ) => {
     const r = new ViewerResolver();

@@ -9,7 +9,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext } from "@snowtop/ent";
+import type { Context } from "@snowtop/ent";
 import type { Holiday } from "../../../../ent";
 import type { HolidayCreateInput } from "../../../../ent/holiday/actions/create_holiday_action";
 import type { ExampleViewer as ExampleViewerAlias } from "../../../../viewer/viewer";
@@ -57,7 +57,7 @@ export const HolidayCreatePayloadType = new GraphQLObjectType({
   name: "HolidayCreatePayload",
   fields: (): GraphQLFieldConfigMap<
     HolidayCreatePayload,
-    RequestContext<ExampleViewerAlias>
+    Context<ExampleViewerAlias>
   > => ({
     holiday: {
       type: new GraphQLNonNull(HolidayType),
@@ -67,7 +67,7 @@ export const HolidayCreatePayloadType = new GraphQLObjectType({
 
 export const HolidayCreateType: GraphQLFieldConfig<
   undefined,
-  RequestContext<ExampleViewerAlias>,
+  Context<ExampleViewerAlias>,
   { [input: string]: HolidayCreateInput }
 > = {
   get type() {
@@ -82,7 +82,7 @@ export const HolidayCreateType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<ExampleViewerAlias>,
+    context: Context<ExampleViewerAlias>,
     _info: GraphQLResolveInfo,
   ): Promise<HolidayCreatePayload> => {
     const holiday = await CreateHolidayAction.create(context.getViewer(), {

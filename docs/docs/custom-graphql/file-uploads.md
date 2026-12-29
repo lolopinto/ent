@@ -95,6 +95,9 @@ different file part and path for each entry in a list.
 
 Declare the argument with `gqlFileUpload` from `@snowtop/ent/graphql`. Codegen
 uses the `Upload` scalar and passes the resolver a `Promise<FileUpload>`.
+For viewer access on either transport, add [`gqlContextType()`](/docs/custom-graphql/gql-context)
+to `args` and accept a `Context` parameter in the same position.
+
 For example, this mutation returns the number of records in a CSV file.
 
 ```ts

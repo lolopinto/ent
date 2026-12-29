@@ -146,7 +146,7 @@ const query = {
 
 export { query };
 
-export { ContextCache } from "./core/context";
+export { ContextCache, isRequestContext } from "./core/context";
 export type { RequestContext } from "./core/context";
 
 export { IDViewer, LoggedOutViewer } from "./core/viewer";

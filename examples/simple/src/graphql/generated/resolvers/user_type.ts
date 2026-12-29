@@ -4,7 +4,7 @@
  */
 
 import type { GraphQLFieldConfigMap } from "graphql";
-import type { RequestContext } from "@snowtop/ent";
+import type { Context } from "@snowtop/ent";
 import type { ExampleViewer as ExampleViewerAlias } from "../../../viewer/viewer";
 import {
   GraphQLBoolean,
@@ -80,7 +80,7 @@ import {
 
 class UserCanViewerDo {
   constructor(
-    private context: RequestContext<ExampleViewerAlias>,
+    private context: Context<ExampleViewerAlias>,
     private ent: User,
   ) {}
 
@@ -100,10 +100,7 @@ class UserCanViewerDo {
 
 export const UserType = new GraphQLObjectType({
   name: "User",
-  fields: (): GraphQLFieldConfigMap<
-    User,
-    RequestContext<ExampleViewerAlias>
-  > => ({
+  fields: (): GraphQLFieldConfigMap<User, Context<ExampleViewerAlias>> => ({
     id: {
       type: new GraphQLNonNull(GraphQLID),
       resolve: nodeIDEncoder,
@@ -125,7 +122,7 @@ export const UserType = new GraphQLObjectType({
       resolve: async (
         obj: User,
         args: {},
-        context: RequestContext<ExampleViewerAlias>,
+        context: Context<ExampleViewerAlias>,
       ) => {
         return obj.accountStatus();
       },
@@ -141,7 +138,7 @@ export const UserType = new GraphQLObjectType({
       resolve: async (
         obj: User,
         args: {},
-        context: RequestContext<ExampleViewerAlias>,
+        context: Context<ExampleViewerAlias>,
       ) => {
         return obj.prefs();
       },
@@ -151,7 +148,7 @@ export const UserType = new GraphQLObjectType({
       resolve: async (
         obj: User,
         args: {},
-        context: RequestContext<ExampleViewerAlias>,
+        context: Context<ExampleViewerAlias>,
       ) => {
         return obj.prefsList();
       },
@@ -161,7 +158,7 @@ export const UserType = new GraphQLObjectType({
       resolve: async (
         obj: User,
         args: {},
-        context: RequestContext<ExampleViewerAlias>,
+        context: Context<ExampleViewerAlias>,
       ) => {
         return obj.prefsDiff();
       },
@@ -183,7 +180,7 @@ export const UserType = new GraphQLObjectType({
       resolve: async (
         obj: User,
         args: {},
-        context: RequestContext<ExampleViewerAlias>,
+        context: Context<ExampleViewerAlias>,
       ) => {
         return obj.superNestedObject();
       },
@@ -193,7 +190,7 @@ export const UserType = new GraphQLObjectType({
       resolve: async (
         obj: User,
         args: {},
-        context: RequestContext<ExampleViewerAlias>,
+        context: Context<ExampleViewerAlias>,
       ) => {
         return obj.onDemandWithPrivacy();
       },
@@ -203,7 +200,7 @@ export const UserType = new GraphQLObjectType({
       resolve: async (
         obj: User,
         args: {},
-        context: RequestContext<ExampleViewerAlias>,
+        context: Context<ExampleViewerAlias>,
       ) => {
         return obj.onDemandNonNullable();
       },
@@ -215,7 +212,7 @@ export const UserType = new GraphQLObjectType({
       resolve: async (
         obj: User,
         args: {},
-        context: RequestContext<ExampleViewerAlias>,
+        context: Context<ExampleViewerAlias>,
       ) => {
         return obj.onDemandNonNullableList();
       },
@@ -228,11 +225,7 @@ export const UserType = new GraphQLObjectType({
     },
     selfContact: {
       type: ContactType,
-      resolve: (
-        obj: User,
-        args: {},
-        context: RequestContext<ExampleViewerAlias>,
-      ) => {
+      resolve: (obj: User, args: {}, context: Context<ExampleViewerAlias>) => {
         return obj.loadSelfContact();
       },
     },
@@ -256,11 +249,7 @@ export const UserType = new GraphQLObjectType({
           type: GraphQLString,
         },
       },
-      resolve: (
-        obj: User,
-        args: any,
-        context: RequestContext<ExampleViewerAlias>,
-      ) => {
+      resolve: (obj: User, args: any, context: Context<ExampleViewerAlias>) => {
         return new GraphQLEdgeConnection(
           obj.viewer,
           obj,
@@ -289,11 +278,7 @@ export const UserType = new GraphQLObjectType({
           type: GraphQLString,
         },
       },
-      resolve: (
-        obj: User,
-        args: any,
-        context: RequestContext<ExampleViewerAlias>,
-      ) => {
+      resolve: (obj: User, args: any, context: Context<ExampleViewerAlias>) => {
         return new GraphQLEdgeConnection(
           obj.viewer,
           obj,
@@ -322,11 +307,7 @@ export const UserType = new GraphQLObjectType({
           type: GraphQLString,
         },
       },
-      resolve: (
-        obj: User,
-        args: any,
-        context: RequestContext<ExampleViewerAlias>,
-      ) => {
+      resolve: (obj: User, args: any, context: Context<ExampleViewerAlias>) => {
         return new GraphQLEdgeConnection(
           obj.viewer,
           obj,
@@ -355,11 +336,7 @@ export const UserType = new GraphQLObjectType({
           type: GraphQLString,
         },
       },
-      resolve: (
-        obj: User,
-        args: any,
-        context: RequestContext<ExampleViewerAlias>,
-      ) => {
+      resolve: (obj: User, args: any, context: Context<ExampleViewerAlias>) => {
         return new GraphQLEdgeConnection(
           obj.viewer,
           obj,
@@ -388,11 +365,7 @@ export const UserType = new GraphQLObjectType({
           type: GraphQLString,
         },
       },
-      resolve: (
-        obj: User,
-        args: any,
-        context: RequestContext<ExampleViewerAlias>,
-      ) => {
+      resolve: (obj: User, args: any, context: Context<ExampleViewerAlias>) => {
         return new GraphQLEdgeConnection(
           obj.viewer,
           obj,
@@ -421,11 +394,7 @@ export const UserType = new GraphQLObjectType({
           type: GraphQLString,
         },
       },
-      resolve: (
-        obj: User,
-        args: any,
-        context: RequestContext<ExampleViewerAlias>,
-      ) => {
+      resolve: (obj: User, args: any, context: Context<ExampleViewerAlias>) => {
         return new GraphQLEdgeConnection(
           obj.viewer,
           obj,
@@ -454,11 +423,7 @@ export const UserType = new GraphQLObjectType({
           type: GraphQLString,
         },
       },
-      resolve: (
-        obj: User,
-        args: any,
-        context: RequestContext<ExampleViewerAlias>,
-      ) => {
+      resolve: (obj: User, args: any, context: Context<ExampleViewerAlias>) => {
         return new GraphQLEdgeConnection(
           obj.viewer,
           obj,
@@ -487,11 +452,7 @@ export const UserType = new GraphQLObjectType({
           type: GraphQLString,
         },
       },
-      resolve: (
-        obj: User,
-        args: any,
-        context: RequestContext<ExampleViewerAlias>,
-      ) => {
+      resolve: (obj: User, args: any, context: Context<ExampleViewerAlias>) => {
         return new GraphQLEdgeConnection(
           obj.viewer,
           obj,
@@ -520,11 +481,7 @@ export const UserType = new GraphQLObjectType({
           type: GraphQLString,
         },
       },
-      resolve: (
-        obj: User,
-        args: any,
-        context: RequestContext<ExampleViewerAlias>,
-      ) => {
+      resolve: (obj: User, args: any, context: Context<ExampleViewerAlias>) => {
         return new GraphQLEdgeConnection(
           obj.viewer,
           obj,
@@ -553,11 +510,7 @@ export const UserType = new GraphQLObjectType({
           type: GraphQLString,
         },
       },
-      resolve: (
-        obj: User,
-        args: any,
-        context: RequestContext<ExampleViewerAlias>,
-      ) => {
+      resolve: (obj: User, args: any, context: Context<ExampleViewerAlias>) => {
         return new GraphQLEdgeConnection(
           obj.viewer,
           obj,
@@ -586,11 +539,7 @@ export const UserType = new GraphQLObjectType({
           type: GraphQLString,
         },
       },
-      resolve: (
-        obj: User,
-        args: any,
-        context: RequestContext<ExampleViewerAlias>,
-      ) => {
+      resolve: (obj: User, args: any, context: Context<ExampleViewerAlias>) => {
         return new GraphQLEdgeConnection(
           obj.viewer,
           obj,
@@ -619,11 +568,7 @@ export const UserType = new GraphQLObjectType({
           type: GraphQLString,
         },
       },
-      resolve: (
-        obj: User,
-        args: any,
-        context: RequestContext<ExampleViewerAlias>,
-      ) => {
+      resolve: (obj: User, args: any, context: Context<ExampleViewerAlias>) => {
         return new GraphQLEdgeConnection(
           obj.viewer,
           obj,
@@ -652,11 +597,7 @@ export const UserType = new GraphQLObjectType({
           type: GraphQLString,
         },
       },
-      resolve: (
-        obj: User,
-        args: any,
-        context: RequestContext<ExampleViewerAlias>,
-      ) => {
+      resolve: (obj: User, args: any, context: Context<ExampleViewerAlias>) => {
         return new GraphQLEdgeConnection(
           obj.viewer,
           obj,
@@ -685,11 +626,7 @@ export const UserType = new GraphQLObjectType({
           type: GraphQLString,
         },
       },
-      resolve: (
-        obj: User,
-        args: any,
-        context: RequestContext<ExampleViewerAlias>,
-      ) => {
+      resolve: (obj: User, args: any, context: Context<ExampleViewerAlias>) => {
         return new GraphQLEdgeConnection(
           obj.viewer,
           obj,
@@ -718,11 +655,7 @@ export const UserType = new GraphQLObjectType({
           type: GraphQLString,
         },
       },
-      resolve: (
-        obj: User,
-        args: any,
-        context: RequestContext<ExampleViewerAlias>,
-      ) => {
+      resolve: (obj: User, args: any, context: Context<ExampleViewerAlias>) => {
         return new GraphQLEdgeConnection(
           obj.viewer,
           obj,
@@ -751,11 +684,7 @@ export const UserType = new GraphQLObjectType({
           type: GraphQLString,
         },
       },
-      resolve: (
-        obj: User,
-        args: any,
-        context: RequestContext<ExampleViewerAlias>,
-      ) => {
+      resolve: (obj: User, args: any, context: Context<ExampleViewerAlias>) => {
         return new GraphQLEdgeConnection(
           obj.viewer,
           obj,
@@ -784,11 +713,7 @@ export const UserType = new GraphQLObjectType({
           type: GraphQLString,
         },
       },
-      resolve: (
-        obj: User,
-        args: any,
-        context: RequestContext<ExampleViewerAlias>,
-      ) => {
+      resolve: (obj: User, args: any, context: Context<ExampleViewerAlias>) => {
         return new GraphQLEdgeConnection(
           obj.viewer,
           obj,
@@ -799,31 +724,19 @@ export const UserType = new GraphQLObjectType({
     },
     canViewerSeeInfo: {
       type: new GraphQLNonNull(UserCanViewerSeeType),
-      resolve: (
-        obj: User,
-        args: {},
-        context: RequestContext<ExampleViewerAlias>,
-      ) => {
+      resolve: (obj: User, args: {}, context: Context<ExampleViewerAlias>) => {
         return obj.canViewerSeeInfo();
       },
     },
     canViewerEditInfo: {
       type: new GraphQLNonNull(UserCanViewerEditType),
-      resolve: (
-        obj: User,
-        args: {},
-        context: RequestContext<ExampleViewerAlias>,
-      ) => {
+      resolve: (obj: User, args: {}, context: Context<ExampleViewerAlias>) => {
         return obj.canViewerEditInfo();
       },
     },
     canViewerDo: {
       type: new GraphQLNonNull(UserCanViewerDoType),
-      resolve: (
-        obj: User,
-        args: {},
-        context: RequestContext<ExampleViewerAlias>,
-      ) => {
+      resolve: (obj: User, args: {}, context: Context<ExampleViewerAlias>) => {
         return new UserCanViewerDo(context, obj);
       },
     },
@@ -832,11 +745,7 @@ export const UserType = new GraphQLObjectType({
     },
     bar: {
       type: GraphQLString,
-      resolve: (
-        obj: User,
-        args: {},
-        context: RequestContext<ExampleViewerAlias>,
-      ) => {
+      resolve: (obj: User, args: {}, context: Context<ExampleViewerAlias>) => {
         return obj.getUserBar();
       },
     },
@@ -846,7 +755,7 @@ export const UserType = new GraphQLObjectType({
       resolve: async (
         obj: User,
         args: {},
-        context: RequestContext<ExampleViewerAlias>,
+        context: Context<ExampleViewerAlias>,
       ) => {
         return obj.getFirstContactSameDomain();
       },
@@ -858,7 +767,7 @@ export const UserType = new GraphQLObjectType({
       resolve: async (
         obj: User,
         args: {},
-        context: RequestContext<ExampleViewerAlias>,
+        context: Context<ExampleViewerAlias>,
       ) => {
         return obj.getContactsSameDomain();
       },
@@ -876,7 +785,7 @@ export const UserType = new GraphQLObjectType({
       resolve: async (
         obj: User,
         args: any,
-        context: RequestContext<ExampleViewerAlias>,
+        context: Context<ExampleViewerAlias>,
       ) => {
         return obj.getContactsGivenDomain(args.domain);
       },
@@ -886,7 +795,7 @@ export const UserType = new GraphQLObjectType({
       resolve: async (
         obj: User,
         args: {},
-        context: RequestContext<ExampleViewerAlias>,
+        context: Context<ExampleViewerAlias>,
       ) => {
         return obj.getContactsSameDomainNullable();
       },
@@ -896,7 +805,7 @@ export const UserType = new GraphQLObjectType({
       resolve: async (
         obj: User,
         args: {},
-        context: RequestContext<ExampleViewerAlias>,
+        context: Context<ExampleViewerAlias>,
       ) => {
         return obj.getContactsSameDomainNullableContents();
       },
@@ -906,7 +815,7 @@ export const UserType = new GraphQLObjectType({
       resolve: async (
         obj: User,
         args: {},
-        context: RequestContext<ExampleViewerAlias>,
+        context: Context<ExampleViewerAlias>,
       ) => {
         return obj.getContactsSameDomainNullableContentsAndList();
       },
@@ -931,11 +840,7 @@ export const UserType = new GraphQLObjectType({
           type: GraphQLString,
         },
       },
-      resolve: (
-        obj: User,
-        args: any,
-        context: RequestContext<ExampleViewerAlias>,
-      ) => {
+      resolve: (obj: User, args: any, context: Context<ExampleViewerAlias>) => {
         return new GraphQLEdgeConnection(
           obj.viewer,
           obj,
@@ -946,11 +851,7 @@ export const UserType = new GraphQLObjectType({
     },
     cities: {
       type: new GraphQLNonNull(new GraphQLList(new GraphQLNonNull(CityType))),
-      resolve: (
-        obj: User,
-        args: {},
-        context: RequestContext<ExampleViewerAlias>,
-      ) => {
+      resolve: (obj: User, args: {}, context: Context<ExampleViewerAlias>) => {
         return obj.getCities();
       },
     },
@@ -965,14 +866,14 @@ export const UserCanViewerSeeType = new GraphQLObjectType({
   name: "UserCanViewerSee",
   fields: (): GraphQLFieldConfigMap<
     UserCanViewerSee,
-    RequestContext<ExampleViewerAlias>
+    Context<ExampleViewerAlias>
   > => ({
     accountStatus: {
       type: new GraphQLNonNull(GraphQLBoolean),
       resolve: async (
         obj: UserCanViewerSee,
         args: {},
-        context: RequestContext<ExampleViewerAlias>,
+        context: Context<ExampleViewerAlias>,
       ) => {
         return obj.accountStatus();
       },
@@ -982,7 +883,7 @@ export const UserCanViewerSeeType = new GraphQLObjectType({
       resolve: async (
         obj: UserCanViewerSee,
         args: {},
-        context: RequestContext<ExampleViewerAlias>,
+        context: Context<ExampleViewerAlias>,
       ) => {
         return obj.prefs();
       },
@@ -992,7 +893,7 @@ export const UserCanViewerSeeType = new GraphQLObjectType({
       resolve: async (
         obj: UserCanViewerSee,
         args: {},
-        context: RequestContext<ExampleViewerAlias>,
+        context: Context<ExampleViewerAlias>,
       ) => {
         return obj.prefsList();
       },
@@ -1002,7 +903,7 @@ export const UserCanViewerSeeType = new GraphQLObjectType({
       resolve: async (
         obj: UserCanViewerSee,
         args: {},
-        context: RequestContext<ExampleViewerAlias>,
+        context: Context<ExampleViewerAlias>,
       ) => {
         return obj.prefsDiff();
       },
@@ -1012,7 +913,7 @@ export const UserCanViewerSeeType = new GraphQLObjectType({
       resolve: async (
         obj: UserCanViewerSee,
         args: {},
-        context: RequestContext<ExampleViewerAlias>,
+        context: Context<ExampleViewerAlias>,
       ) => {
         return obj.onDemandWithPrivacy();
       },
@@ -1024,14 +925,14 @@ export const UserCanViewerEditType = new GraphQLObjectType({
   name: "UserCanViewerEdit",
   fields: (): GraphQLFieldConfigMap<
     UserCanViewerEdit,
-    RequestContext<ExampleViewerAlias>
+    Context<ExampleViewerAlias>
   > => ({
     accountStatus: {
       type: new GraphQLNonNull(GraphQLBoolean),
       resolve: async (
         obj: UserCanViewerEdit,
         args: {},
-        context: RequestContext<ExampleViewerAlias>,
+        context: Context<ExampleViewerAlias>,
       ) => {
         return obj.accountStatus();
       },
@@ -1043,14 +944,14 @@ export const UserCanViewerDoType = new GraphQLObjectType({
   name: "UserCanViewerDo",
   fields: (): GraphQLFieldConfigMap<
     UserCanViewerDo,
-    RequestContext<ExampleViewerAlias>
+    Context<ExampleViewerAlias>
   > => ({
     userEdit: {
       type: new GraphQLNonNull(GraphQLBoolean),
       resolve: async (
         obj: UserCanViewerDo,
         args: {},
-        context: RequestContext<ExampleViewerAlias>,
+        context: Context<ExampleViewerAlias>,
       ) => {
         return obj.userEdit(args);
       },

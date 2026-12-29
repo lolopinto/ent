@@ -1,4 +1,4 @@
-import { RequestContext } from "@snowtop/ent";
+import { Context } from "@snowtop/ent";
 import { gqlContextType, gqlQuery } from "@snowtop/ent/graphql";
 import { GraphQLString } from "graphql";
 import { Event } from "src/ent";
@@ -36,7 +36,7 @@ export class EventResolver {
       },
     ],
   })
-  async event(context: RequestContext, slug: string) {
+  async event(context: Context, slug: string) {
     return Event.loadFromSlug(context.getViewer(), slug);
   }
 }

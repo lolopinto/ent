@@ -6,7 +6,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext, Viewer } from "@snowtop/ent";
+import type { Context, Viewer } from "@snowtop/ent";
 import type { Workspace } from "../../../../ent";
 import type { WorkspaceCreateInput } from "../../../../ent/workspace/actions/create_workspace_action";
 import {
@@ -53,7 +53,7 @@ export const WorkspaceCreatePayloadType = new GraphQLObjectType({
   name: "WorkspaceCreatePayload",
   fields: (): GraphQLFieldConfigMap<
     WorkspaceCreatePayload,
-    RequestContext<Viewer>
+    Context<Viewer>
   > => ({
     workspace: {
       type: new GraphQLNonNull(WorkspaceType),
@@ -63,7 +63,7 @@ export const WorkspaceCreatePayloadType = new GraphQLObjectType({
 
 export const WorkspaceCreateType: GraphQLFieldConfig<
   undefined,
-  RequestContext<Viewer>,
+  Context<Viewer>,
   { [input: string]: customWorkspaceCreateInput }
 > = {
   type: new GraphQLNonNull(WorkspaceCreatePayloadType),
@@ -76,7 +76,7 @@ export const WorkspaceCreateType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<Viewer>,
+    context: Context<Viewer>,
     _info: GraphQLResolveInfo,
   ): Promise<WorkspaceCreatePayload> => {
     const workspace = await CreateWorkspaceAction.create(context.getViewer(), {

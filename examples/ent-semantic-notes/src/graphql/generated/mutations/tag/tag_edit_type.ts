@@ -6,7 +6,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext, Viewer } from "@snowtop/ent";
+import type { Context, Viewer } from "@snowtop/ent";
 import type { Tag } from "../../../../ent";
 import type { TagEditInput } from "../../../../ent/tag/actions/edit_tag_action";
 import {
@@ -46,10 +46,7 @@ export const TagEditInputType = new GraphQLInputObjectType({
 
 export const TagEditPayloadType = new GraphQLObjectType({
   name: "TagEditPayload",
-  fields: (): GraphQLFieldConfigMap<
-    TagEditPayload,
-    RequestContext<Viewer>
-  > => ({
+  fields: (): GraphQLFieldConfigMap<TagEditPayload, Context<Viewer>> => ({
     tag: {
       type: new GraphQLNonNull(TagType),
     },
@@ -58,7 +55,7 @@ export const TagEditPayloadType = new GraphQLObjectType({
 
 export const TagEditType: GraphQLFieldConfig<
   undefined,
-  RequestContext<Viewer>,
+  Context<Viewer>,
   { [input: string]: customTagEditInput }
 > = {
   type: new GraphQLNonNull(TagEditPayloadType),
@@ -71,7 +68,7 @@ export const TagEditType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<Viewer>,
+    context: Context<Viewer>,
     _info: GraphQLResolveInfo,
   ): Promise<TagEditPayload> => {
     const tag = await EditTagAction.saveXFromID(

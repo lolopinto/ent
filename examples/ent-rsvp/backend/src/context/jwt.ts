@@ -1,6 +1,5 @@
 import { randomBytes } from "node:crypto";
 import type { RequestContext } from "@snowtop/ent";
-import type { Request } from "express";
 import jwt from "jsonwebtoken";
 
 export type ViewerKind = "user" | "guest";
@@ -61,5 +60,14 @@ export function createJWT(env: NodeJS.ProcessEnv) {
 }
 
 export function getJWT(context: RequestContext): ReturnType<typeof createJWT> {
-  return (context.request as Request).app.get("jwt");
+  const { request } = context;
+  const app = "app" in request && request.app;
+  if (
+    typeof app !== "function" ||
+    !("get" in app) ||
+    typeof app.get !== "function"
+  ) {
+    throw new Error("JWT authentication requires Express");
+  }
+  return app.get("jwt");
 }

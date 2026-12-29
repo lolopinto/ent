@@ -6,7 +6,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext, Viewer } from "@snowtop/ent";
+import type { Context, Viewer } from "@snowtop/ent";
 import type { EventActivity } from "src/ent/";
 import type { EditEventActivityRsvpStatusInput } from "src/ent/event_activity/actions/edit_event_activity_rsvp_status_action";
 import {
@@ -54,7 +54,7 @@ export const EventActivityRsvpStatusEditPayloadType = new GraphQLObjectType({
   name: "EventActivityRsvpStatusEditPayload",
   fields: (): GraphQLFieldConfigMap<
     EventActivityRsvpStatusEditPayload,
-    RequestContext<Viewer>
+    Context<Viewer>
   > => ({
     eventActivity: {
       type: new GraphQLNonNull(EventActivityType),
@@ -64,7 +64,7 @@ export const EventActivityRsvpStatusEditPayloadType = new GraphQLObjectType({
 
 export const EventActivityRsvpStatusEditType: GraphQLFieldConfig<
   undefined,
-  RequestContext<Viewer>,
+  Context<Viewer>,
   { [input: string]: customEventActivityRsvpStatusEditInput }
 > = {
   type: new GraphQLNonNull(EventActivityRsvpStatusEditPayloadType),
@@ -77,7 +77,7 @@ export const EventActivityRsvpStatusEditType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<Viewer>,
+    context: Context<Viewer>,
     _info: GraphQLResolveInfo,
   ): Promise<EventActivityRsvpStatusEditPayload> => {
     const eventActivity = await EditEventActivityRsvpStatusAction.saveXFromID(

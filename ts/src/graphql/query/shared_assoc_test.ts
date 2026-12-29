@@ -1,5 +1,5 @@
 import { IDViewer, LoggedOutViewer } from "../../core/viewer";
-import { RequestContext } from "../../core/context";
+import type { Context } from "../../core/base";
 import { AssocEdge } from "../../core/ent";
 import { advanceBy } from "jest-date-mock";
 
@@ -185,7 +185,7 @@ export function sharedAssocTests() {
         },
       },
       interfaces: [GraphQLNodeInterface],
-      isTypeOf(obj, _context: RequestContext) {
+      isTypeOf(obj, _context: Context) {
         return obj instanceof FakeUser;
       },
     });
@@ -198,7 +198,7 @@ export function sharedAssocTests() {
         },
       },
       interfaces: [GraphQLNodeInterface],
-      isTypeOf(obj, _context: RequestContext) {
+      isTypeOf(obj, _context: Context) {
         return obj instanceof FakeEvent;
       },
     });
@@ -221,7 +221,7 @@ export function sharedAssocTests() {
     const conn2 = new GraphQLConnectionType("CustomEdge", eventType, {
       fields: (): GraphQLFieldConfigMap<
         GraphQLEdge<AssocEdge>,
-        RequestContext
+        Context
       > => ({
         bar: {
           type: GraphQLString,
@@ -246,7 +246,7 @@ export function sharedAssocTests() {
       fields: {
         conn: {
           type: conn2,
-          async resolve(_source, { id }, context: RequestContext) {
+          async resolve(_source, { id }, context: Context) {
             return new GraphQLEdgeConnection<FakeUser, AssocEdge>(
               new IDViewer(user.id),
               user,

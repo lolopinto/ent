@@ -6,7 +6,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext, Viewer } from "@snowtop/ent";
+import type { Context, Viewer } from "@snowtop/ent";
 import type { NoteChunk } from "../../../../ent";
 import type { NoteChunkEditInput } from "../../../../ent/note_chunk/actions/edit_note_chunk_action";
 import {
@@ -53,10 +53,7 @@ export const NoteChunkEditInputType = new GraphQLInputObjectType({
 
 export const NoteChunkEditPayloadType = new GraphQLObjectType({
   name: "NoteChunkEditPayload",
-  fields: (): GraphQLFieldConfigMap<
-    NoteChunkEditPayload,
-    RequestContext<Viewer>
-  > => ({
+  fields: (): GraphQLFieldConfigMap<NoteChunkEditPayload, Context<Viewer>> => ({
     noteChunk: {
       type: new GraphQLNonNull(NoteChunkType),
     },
@@ -65,7 +62,7 @@ export const NoteChunkEditPayloadType = new GraphQLObjectType({
 
 export const NoteChunkEditType: GraphQLFieldConfig<
   undefined,
-  RequestContext<Viewer>,
+  Context<Viewer>,
   { [input: string]: customNoteChunkEditInput }
 > = {
   type: new GraphQLNonNull(NoteChunkEditPayloadType),
@@ -78,7 +75,7 @@ export const NoteChunkEditType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<Viewer>,
+    context: Context<Viewer>,
     _info: GraphQLResolveInfo,
   ): Promise<NoteChunkEditPayload> => {
     const noteChunk = await EditNoteChunkAction.saveXFromID(

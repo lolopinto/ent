@@ -9,7 +9,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext } from "@snowtop/ent";
+import type { Context } from "@snowtop/ent";
 import type { Event } from "../../../../ent";
 import type { ExampleViewer as ExampleViewerAlias } from "../../../../viewer/viewer";
 import {
@@ -48,7 +48,7 @@ export const EventRemoveHostPayloadType = new GraphQLObjectType({
   name: "EventRemoveHostPayload",
   fields: (): GraphQLFieldConfigMap<
     EventRemoveHostPayload,
-    RequestContext<ExampleViewerAlias>
+    Context<ExampleViewerAlias>
   > => ({
     event: {
       type: new GraphQLNonNull(EventType),
@@ -58,7 +58,7 @@ export const EventRemoveHostPayloadType = new GraphQLObjectType({
 
 export const EventRemoveHostType: GraphQLFieldConfig<
   undefined,
-  RequestContext<ExampleViewerAlias>,
+  Context<ExampleViewerAlias>,
   { [input: string]: customEventRemoveHostInput }
 > = {
   get type() {
@@ -73,7 +73,7 @@ export const EventRemoveHostType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<ExampleViewerAlias>,
+    context: Context<ExampleViewerAlias>,
     _info: GraphQLResolveInfo,
   ): Promise<EventRemoveHostPayload> => {
     const event = await EventRemoveHostAction.saveXFromID(

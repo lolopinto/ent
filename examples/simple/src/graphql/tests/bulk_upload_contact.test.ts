@@ -4,8 +4,7 @@ import { graphqlUploadExpress } from "@snowtop/ent/graphql/upload";
 import CreateUserAction from "../../ent/user/actions/create_user_action";
 import schema from "../generated/schema";
 import { randomEmail, randomPhoneNumber } from "../../util/random";
-import { ExampleViewer, LoggedOutExampleViewer } from "../../viewer/viewer";
-import type { RequestContext } from "@snowtop/ent";
+import { LoggedOutExampleViewer } from "../../viewer/viewer";
 import { Readable } from "node:stream";
 import { ImportContactResolver } from "../mutations/import_contact";
 
@@ -23,7 +22,7 @@ test("a failed upload rejects the import without saving contacts", async () => {
   const user = await createUser();
   const context = {
     getViewer: () => user.viewer,
-  } as RequestContext<ExampleViewer>;
+  };
   const error = new Error("upload read failed");
   async function* chunks() {
     yield "firstName,lastName,emailAddress\nArya,Stark,arya@example.com\n";

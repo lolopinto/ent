@@ -6,7 +6,6 @@ import { encodeGQLID } from "@snowtop/ent/graphql";
 import schema from "src/graphql/generated/schema";
 import { graphqlUploadExpress } from "@snowtop/ent/graphql/upload";
 import { createEvent } from "src/testutils";
-import type { RequestContext } from "@snowtop/ent";
 import { once } from "node:events";
 import { Readable } from "node:stream";
 import { ImportGuestResolver } from "../import_guests";
@@ -38,7 +37,7 @@ test("only the configured web origin can preflight uploads", async () => {
 
 test("a failed upload rejects the import without saving guest groups", async () => {
   const event = await createEvent();
-  const context = { getViewer: () => event.viewer } as RequestContext;
+  const context = { getViewer: () => event.viewer };
   const error = new Error("upload read failed");
   async function* chunks() {
     yield "invitationName,name,emailAddress\nStark,Arya,arya@example.com\n";

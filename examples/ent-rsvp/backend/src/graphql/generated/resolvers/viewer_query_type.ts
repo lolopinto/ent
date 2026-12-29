@@ -5,7 +5,7 @@ import type {
   GraphQLFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext, Viewer } from "@snowtop/ent";
+import type { Context, Viewer } from "@snowtop/ent";
 import { GraphQLObjectType } from "graphql";
 import { GuestType, UserType } from "src/graphql/resolvers/internal";
 import ViewerResolver from "src/graphql/resolvers/viewer";
@@ -13,13 +13,13 @@ import { GraphQLViewer } from "src/graphql/resolvers/viewer_type";
 
 export const ViewerType = new GraphQLObjectType({
   name: "Viewer",
-  fields: (): GraphQLFieldConfigMap<GraphQLViewer, RequestContext<Viewer>> => ({
+  fields: (): GraphQLFieldConfigMap<GraphQLViewer, Context<Viewer>> => ({
     user: {
       type: UserType,
       resolve: async (
         obj: GraphQLViewer,
         args: {},
-        context: RequestContext<Viewer>,
+        context: Context<Viewer>,
       ) => {
         return obj.user();
       },
@@ -29,7 +29,7 @@ export const ViewerType = new GraphQLObjectType({
       resolve: async (
         obj: GraphQLViewer,
         args: {},
-        context: RequestContext<Viewer>,
+        context: Context<Viewer>,
       ) => {
         return obj.guest();
       },
@@ -42,14 +42,14 @@ export const ViewerType = new GraphQLObjectType({
 
 export const ViewerQueryType: GraphQLFieldConfig<
   undefined,
-  RequestContext<Viewer>,
+  Context<Viewer>,
   {}
 > = {
   type: ViewerType,
   resolve: async (
     _source,
     {},
-    context: RequestContext<Viewer>,
+    context: Context<Viewer>,
     _info: GraphQLResolveInfo,
   ) => {
     const r = new ViewerResolver();

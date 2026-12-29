@@ -8,7 +8,7 @@ import type {
   GraphQLFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext } from "@snowtop/ent";
+import type { Context } from "@snowtop/ent";
 import type { ExampleViewer as ExampleViewerAlias } from "../../../viewer/viewer";
 import {
   GraphQLBoolean,
@@ -25,7 +25,7 @@ import { ContactInfoExtraInputType } from "../mutations/input/contact_info_extra
 import { ContactLabelType } from "../../resolvers/internal";
 
 class GlobalCanViewerDo {
-  constructor(private context: RequestContext<ExampleViewerAlias>) {}
+  constructor(private context: Context<ExampleViewerAlias>) {}
 
   async contactCreate(args: any): Promise<boolean> {
     const action = CreateContactAction.create(this.context.getViewer(), {
@@ -60,7 +60,7 @@ export const GlobalCanViewerDoType = new GraphQLObjectType({
   name: "GlobalCanViewerDo",
   fields: (): GraphQLFieldConfigMap<
     GlobalCanViewerDo,
-    RequestContext<ExampleViewerAlias>
+    Context<ExampleViewerAlias>
   > => ({
     contactCreate: {
       type: new GraphQLNonNull(GraphQLBoolean),
@@ -73,7 +73,7 @@ export const GlobalCanViewerDoType = new GraphQLObjectType({
       resolve: async (
         obj: GlobalCanViewerDo,
         args: any,
-        context: RequestContext<ExampleViewerAlias>,
+        context: Context<ExampleViewerAlias>,
       ) => {
         return obj.contactCreate(args);
       },
@@ -105,7 +105,7 @@ export const GlobalCanViewerDoType = new GraphQLObjectType({
       resolve: async (
         obj: GlobalCanViewerDo,
         args: any,
-        context: RequestContext<ExampleViewerAlias>,
+        context: Context<ExampleViewerAlias>,
       ) => {
         return obj.contactEmailCreate(args);
       },
@@ -115,7 +115,7 @@ export const GlobalCanViewerDoType = new GraphQLObjectType({
 
 export const CanViewerDoQueryType: GraphQLFieldConfig<
   undefined,
-  RequestContext<ExampleViewerAlias>,
+  Context<ExampleViewerAlias>,
   {}
 > = {
   get type() {
@@ -124,7 +124,7 @@ export const CanViewerDoQueryType: GraphQLFieldConfig<
   resolve: async (
     _source,
     args: {},
-    context: RequestContext<ExampleViewerAlias>,
+    context: Context<ExampleViewerAlias>,
     _info: GraphQLResolveInfo,
   ) => {
     return new GlobalCanViewerDo(context);

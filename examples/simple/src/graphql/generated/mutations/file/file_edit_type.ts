@@ -9,7 +9,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext } from "@snowtop/ent";
+import type { Context } from "@snowtop/ent";
 import type { File } from "../../../../ent";
 import type { FileEditInput } from "../../../../ent/file/actions/edit_file_action";
 import type { ExampleViewer as ExampleViewerAlias } from "../../../../viewer/viewer";
@@ -59,7 +59,7 @@ export const FileEditPayloadType = new GraphQLObjectType({
   name: "FileEditPayload",
   fields: (): GraphQLFieldConfigMap<
     FileEditPayload,
-    RequestContext<ExampleViewerAlias>
+    Context<ExampleViewerAlias>
   > => ({
     file: {
       type: new GraphQLNonNull(FileType),
@@ -69,7 +69,7 @@ export const FileEditPayloadType = new GraphQLObjectType({
 
 export const FileEditType: GraphQLFieldConfig<
   undefined,
-  RequestContext<ExampleViewerAlias>,
+  Context<ExampleViewerAlias>,
   { [input: string]: customFileEditInput }
 > = {
   get type() {
@@ -84,7 +84,7 @@ export const FileEditType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<ExampleViewerAlias>,
+    context: Context<ExampleViewerAlias>,
     _info: GraphQLResolveInfo,
   ): Promise<FileEditPayload> => {
     const file = await EditFileAction.saveXFromID(

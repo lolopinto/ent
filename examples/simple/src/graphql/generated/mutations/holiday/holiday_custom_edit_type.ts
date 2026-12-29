@@ -9,7 +9,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext } from "@snowtop/ent";
+import type { Context } from "@snowtop/ent";
 import type { Holiday } from "../../../../ent";
 import type { CustomEditHolidayInput } from "../../../../ent/holiday/actions/custom_edit_holiday_action";
 import type { ExampleViewer as ExampleViewerAlias } from "../../../../viewer/viewer";
@@ -62,7 +62,7 @@ export const CustomEditHolidayPayloadType = new GraphQLObjectType({
   name: "CustomEditHolidayPayload",
   fields: (): GraphQLFieldConfigMap<
     CustomEditHolidayPayload,
-    RequestContext<ExampleViewerAlias>
+    Context<ExampleViewerAlias>
   > => ({
     holiday: {
       type: HolidayType,
@@ -72,7 +72,7 @@ export const CustomEditHolidayPayloadType = new GraphQLObjectType({
 
 export const HolidayCustomEditType: GraphQLFieldConfig<
   undefined,
-  RequestContext<ExampleViewerAlias>,
+  Context<ExampleViewerAlias>,
   { [input: string]: customCustomEditHolidayInput }
 > = {
   get type() {
@@ -87,7 +87,7 @@ export const HolidayCustomEditType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<ExampleViewerAlias>,
+    context: Context<ExampleViewerAlias>,
     _info: GraphQLResolveInfo,
   ): Promise<CustomEditHolidayPayload> => {
     const holiday = await CustomEditHolidayAction.saveFromID(

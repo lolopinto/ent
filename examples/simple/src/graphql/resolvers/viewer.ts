@@ -1,6 +1,6 @@
 import { gqlContextType, gqlQuery } from "@snowtop/ent/graphql";
 import { GraphQLString } from "graphql";
-import { RequestContext } from "@snowtop/ent";
+import { Context } from "@snowtop/ent";
 
 import { ExampleViewer } from "../../viewer/viewer";
 import { DateTime } from "luxon";
@@ -14,7 +14,7 @@ export class ViewerResolver {
     description: "the viewer query",
     args: [gqlContextType()],
   })
-  viewer(context: RequestContext<ExampleViewer>): GQLViewer {
+  viewer(context: Context<ExampleViewer>): GQLViewer {
     return new GQLViewer(context.getViewer());
   }
 

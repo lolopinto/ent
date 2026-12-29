@@ -30,7 +30,7 @@ import {
   validateCustomInterfaces,
   validateCustomUnions,
 } from "./graphql_field_helpers";
-import { RequestContext } from "../core/context";
+import type { Context } from "../core/base";
 
 beforeEach(() => {
   GQLCapture.clear();
@@ -358,7 +358,7 @@ test("query with return type", () => {
       type: ViewerType,
       args: [gqlContextType()],
     })
-    viewer(context: RequestContext): ViewerType {
+    viewer(context: Context): ViewerType {
       return new ViewerType(context.getViewer());
     }
   }
@@ -440,7 +440,7 @@ test("query with list return type", () => {
       type: "[ViewerType]",
       args: [gqlContextType()],
     })
-    viewer(context: RequestContext): [ViewerType] {
+    viewer(context: Context): [ViewerType] {
       return [new ViewerType(context.getViewer())];
     }
   }
@@ -551,7 +551,7 @@ test("query with args which returns connection", async () => {
         },
       ],
     })
-    pymk(context: RequestContext, id: ID) {
+    pymk(context: Context, id: ID) {
       return 1;
     }
   }
@@ -603,7 +603,7 @@ test("custom type", () => {
         },
       ],
     })
-    profilePictureUpload(context: RequestContext, file) {
+    profilePictureUpload(context: Context, file) {
       // yay successful upload
       return true;
     }

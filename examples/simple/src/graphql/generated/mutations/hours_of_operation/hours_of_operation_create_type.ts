@@ -9,7 +9,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext } from "@snowtop/ent";
+import type { Context } from "@snowtop/ent";
 import type { HoursOfOperation } from "../../../../ent";
 import type { HoursOfOperationCreateInput } from "../../../../ent/hours_of_operation/actions/create_hours_of_operation_action";
 import type { ExampleViewer as ExampleViewerAlias } from "../../../../viewer/viewer";
@@ -52,7 +52,7 @@ export const HoursOfOperationCreatePayloadType = new GraphQLObjectType({
   name: "HoursOfOperationCreatePayload",
   fields: (): GraphQLFieldConfigMap<
     HoursOfOperationCreatePayload,
-    RequestContext<ExampleViewerAlias>
+    Context<ExampleViewerAlias>
   > => ({
     hoursOfOperation: {
       type: new GraphQLNonNull(HoursOfOperationType),
@@ -62,7 +62,7 @@ export const HoursOfOperationCreatePayloadType = new GraphQLObjectType({
 
 export const HoursOfOperationCreateType: GraphQLFieldConfig<
   undefined,
-  RequestContext<ExampleViewerAlias>,
+  Context<ExampleViewerAlias>,
   { [input: string]: HoursOfOperationCreateInput }
 > = {
   get type() {
@@ -77,7 +77,7 @@ export const HoursOfOperationCreateType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<ExampleViewerAlias>,
+    context: Context<ExampleViewerAlias>,
     _info: GraphQLResolveInfo,
   ): Promise<HoursOfOperationCreatePayload> => {
     const hoursOfOperation = await CreateHoursOfOperationAction.create(

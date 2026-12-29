@@ -9,7 +9,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext } from "@snowtop/ent";
+import type { Context } from "@snowtop/ent";
 import type { Event } from "../../../../ent";
 import type { EventEditInput } from "../../../../ent/event/actions/edit_event_action";
 import type { ExampleViewer as ExampleViewerAlias } from "../../../../viewer/viewer";
@@ -79,7 +79,7 @@ export const EventEditPayloadType = new GraphQLObjectType({
   name: "EventEditPayload",
   fields: (): GraphQLFieldConfigMap<
     EventEditPayload,
-    RequestContext<ExampleViewerAlias>
+    Context<ExampleViewerAlias>
   > => ({
     event: {
       type: new GraphQLNonNull(EventType),
@@ -89,7 +89,7 @@ export const EventEditPayloadType = new GraphQLObjectType({
 
 export const EventEditType: GraphQLFieldConfig<
   undefined,
-  RequestContext<ExampleViewerAlias>,
+  Context<ExampleViewerAlias>,
   { [input: string]: customEventEditInput }
 > = {
   get type() {
@@ -104,7 +104,7 @@ export const EventEditType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<ExampleViewerAlias>,
+    context: Context<ExampleViewerAlias>,
     _info: GraphQLResolveInfo,
   ): Promise<EventEditPayload> => {
     const event = await EditEventAction.saveXFromID(

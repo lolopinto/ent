@@ -6,7 +6,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext, Viewer } from "@snowtop/ent";
+import type { Context, Viewer } from "@snowtop/ent";
 import {
   GraphQLID,
   GraphQLInputObjectType,
@@ -35,10 +35,7 @@ export const DeleteTodoInputType = new GraphQLInputObjectType({
 
 export const DeleteTodoPayloadType = new GraphQLObjectType({
   name: "DeleteTodoPayload",
-  fields: (): GraphQLFieldConfigMap<
-    DeleteTodoPayload,
-    RequestContext<Viewer>
-  > => ({
+  fields: (): GraphQLFieldConfigMap<DeleteTodoPayload, Context<Viewer>> => ({
     deleted_todo_id: {
       type: GraphQLID,
     },
@@ -47,7 +44,7 @@ export const DeleteTodoPayloadType = new GraphQLObjectType({
 
 export const DeleteTodoType: GraphQLFieldConfig<
   undefined,
-  RequestContext<Viewer>,
+  Context<Viewer>,
   { [input: string]: customDeleteTodoInput }
 > = {
   type: new GraphQLNonNull(DeleteTodoPayloadType),
@@ -60,7 +57,7 @@ export const DeleteTodoType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<Viewer>,
+    context: Context<Viewer>,
     _info: GraphQLResolveInfo,
   ): Promise<DeleteTodoPayload> => {
     await DeleteTodoAction.saveXFromID(context.getViewer(), input.id);

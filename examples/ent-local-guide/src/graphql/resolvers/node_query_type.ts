@@ -1,5 +1,5 @@
 import type {GraphQLFieldConfig, GraphQLResolveInfo} from "graphql";
-import type {RequestContext, Viewer} from "@snowtop/ent";
+import type {Context, Viewer} from "@snowtop/ent";
 import {GraphQLID, GraphQLNonNull} from "graphql";
 import {EntNodeResolver, GraphQLNodeInterface, registerResolver, resolveID} from "@snowtop/ent/graphql";
 import {loadEntByType} from "../../ent/generated/loadAny";
@@ -34,7 +34,7 @@ interface NodeQueryArgs {
 		
 export const NodeQueryType: GraphQLFieldConfig<
   undefined,
-  RequestContext<Viewer>,
+  Context<Viewer>,
     NodeQueryArgs
   > = {
   type: GraphQLNodeInterface,
@@ -44,7 +44,7 @@ export const NodeQueryType: GraphQLFieldConfig<
         type: new GraphQLNonNull(GraphQLID),
       },
     },
-resolve: async (_source, args: NodeQueryArgs, context:RequestContext<Viewer>, _info: GraphQLResolveInfo) => {
+resolve: async (_source, args: NodeQueryArgs, context:Context<Viewer>, _info: GraphQLResolveInfo) => {
     return resolveID(context.getViewer(), args.id);
     },
 };

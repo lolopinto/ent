@@ -2220,13 +2220,12 @@ func writeConnectionFile(processor *codegen.Processor, s *gqlSchema, conn *gqlCo
 }
 
 type fieldConfig struct {
-	NeedsRequestContext bool
-	Exported            bool
-	Name                string
-	Arg                 string
-	Description         string
-	ResolveMethodArg    string
-	TypeImports         []*tsimport.ImportPath
+	Exported         bool
+	Name             string
+	Arg              string
+	Description      string
+	ResolveMethodArg string
+	TypeImports      []*tsimport.ImportPath
 	//	ArgImports       []string // incase it's { [argName: string]: any }, we need to know difference
 	ReserveAndUseImports []*tsimport.ImportPath
 	ArgImports           []*tsimport.ImportPath
@@ -2634,13 +2633,7 @@ func addConnection(processor *codegen.Processor, nodeData *schema.NodeData, edge
 		args = getConnectionArgs()
 	} else {
 		args = customField.Args
-		nonConnectionArgs := customField.getNonConnectionArgs()
-		var params []string
-		for _, arg := range nonConnectionArgs {
-			params = append(params, fmt.Sprintf("args.%s", arg.Name))
-
-		}
-		buildQuery = fmt.Sprintf("%s.%s(%s)", "obj", customField.FunctionName, strings.Join(params, ", "))
+		buildQuery = fmt.Sprintf("obj.%s(%s)", customField.FunctionName, strings.Join(customField.methodArgs(), ", "))
 	}
 
 	gqlField := &fieldType{
@@ -3764,17 +3757,6 @@ type objectType struct {
 	UnionTypes []string
 }
 
-// Preserve Node request types for custom context arguments. Generated
-// resolvers need only the transport-independent viewer and cache.
-func (obj *objectType) NeedsRequestContext() bool {
-	for _, field := range obj.Fields {
-		if field.NeedsRequestContext {
-			return true
-		}
-	}
-	return false
-}
-
 func newObjectType(obj *objectType) *objectType {
 	obj.fieldMap = make(map[string]bool)
 	return obj
@@ -3812,12 +3794,11 @@ func (obj *objectType) getRenderer(s *gqlSchema) renderer {
 }
 
 type fieldType struct {
-	NeedsRequestContext bool
-	Name                string
-	HasResolveFunction  bool
-	HasAsyncModifier    bool
-	Description         string
-	FieldImports        []*tsimport.ImportPath
+	Name               string
+	HasResolveFunction bool
+	HasAsyncModifier   bool
+	Description        string
+	FieldImports       []*tsimport.ImportPath
 	// imports that are ignored in the FieldType method but needed in the file e.g. used in FunctionContents
 	ExtraImports []*tsimport.ImportPath
 	Args         []*fieldConfigArg
@@ -4186,8 +4167,11 @@ func getMutationData(processor *codegen.Processor, s *gqlSchema) *gqlRootData {
 func writeRootDataFile(processor *codegen.Processor, rootData *gqlRootData) error {
 	imps := tsimport.NewImports(processor.Config, rootData.FilePath)
 	return file.Write((&file.TemplatedBasedFileWriter{
-		Config:       processor.Config,
-		Data:         rootData,
+		Config: processor.Config,
+		Data: struct {
+			*gqlRootData
+			Config *codegen.Config
+		}{rootData, processor.Config},
 		TemplateFS:   templates,
 		TemplatePath: "ts_templates/root.tmpl",
 		PathToFile:   rootData.FilePath,

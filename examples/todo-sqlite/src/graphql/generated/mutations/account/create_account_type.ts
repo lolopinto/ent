@@ -6,7 +6,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext, Viewer } from "@snowtop/ent";
+import type { Context, Viewer } from "@snowtop/ent";
 import type { Account } from "src/ent/";
 import type { AccountCreateInput } from "src/ent/account/actions/create_account_action";
 import type { AccountPrefs, CountryInfo } from "src/ent/generated/types";
@@ -72,10 +72,7 @@ export const CreateAccountInputType = new GraphQLInputObjectType({
 
 export const CreateAccountPayloadType = new GraphQLObjectType({
   name: "CreateAccountPayload",
-  fields: (): GraphQLFieldConfigMap<
-    CreateAccountPayload,
-    RequestContext<Viewer>
-  > => ({
+  fields: (): GraphQLFieldConfigMap<CreateAccountPayload, Context<Viewer>> => ({
     account: {
       type: new GraphQLNonNull(AccountType),
     },
@@ -84,7 +81,7 @@ export const CreateAccountPayloadType = new GraphQLObjectType({
 
 export const CreateAccountType: GraphQLFieldConfig<
   undefined,
-  RequestContext<Viewer>,
+  Context<Viewer>,
   { [input: string]: customCreateAccountInput }
 > = {
   type: new GraphQLNonNull(CreateAccountPayloadType),
@@ -97,7 +94,7 @@ export const CreateAccountType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<Viewer>,
+    context: Context<Viewer>,
     _info: GraphQLResolveInfo,
   ): Promise<CreateAccountPayload> => {
     const account = await CreateAccountAction.create(context.getViewer(), {

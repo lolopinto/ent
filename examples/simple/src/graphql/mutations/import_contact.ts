@@ -1,4 +1,4 @@
-import { ID, RequestContext } from "@snowtop/ent";
+import { ID, Context } from "@snowtop/ent";
 import {
   gqlContextType,
   gqlMutation,
@@ -48,7 +48,7 @@ export class ImportContactResolver {
     async: true,
   })
   async bulkUploadContact(
-    context: RequestContext<ExampleViewer>,
+    context: Context<ExampleViewer>,
     userId: ID,
     file: Promise<FileUpload>,
     label?: ContactLabel,

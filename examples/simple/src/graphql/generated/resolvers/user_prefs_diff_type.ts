@@ -4,7 +4,7 @@
  */
 
 import type { GraphQLFieldConfigMap } from "graphql";
-import type { RequestContext } from "@snowtop/ent";
+import type { Context } from "@snowtop/ent";
 import type { ExampleViewer as ExampleViewerAlias } from "../../../viewer/viewer";
 import { GraphQLNonNull, GraphQLObjectType, GraphQLString } from "graphql";
 import { UserPrefsDiff } from "../../../ent/generated/types";
@@ -13,7 +13,7 @@ export const UserPrefsDiffType = new GraphQLObjectType({
   name: "UserPrefsDiff",
   fields: (): GraphQLFieldConfigMap<
     UserPrefsDiff,
-    RequestContext<ExampleViewerAlias>
+    Context<ExampleViewerAlias>
   > => ({
     type: {
       type: new GraphQLNonNull(GraphQLString),

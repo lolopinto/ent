@@ -1,6 +1,6 @@
 {{reserveImport "graphql" "GraphQLSchema" "GraphQLObjectType" "GraphQLInputObjectType" "GraphQLID" "GraphQLString" "GraphQLEnumType" "GraphQLNonNull" "GraphQLList" "GraphQLFloat" "GraphQLInt" "GraphQLBoolean" }}
 {{reserveTypeImport "graphql" "GraphQLFieldConfig" "GraphQLFieldConfigMap" "GraphQLResolveInfo" "GraphQLInputFieldConfigMap" }}
-{{reserveTypeImport .Package.PackagePath "ID" "Context" "RequestContext" }}
+{{reserveTypeImport .Package.PackagePath "ID" "Context" }}
 
 {{ template "interfaces.tmpl" (dict "Base" .RootQuery "Interfaces" .RootQuery.Interfaces) -}}
 

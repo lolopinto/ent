@@ -4,7 +4,7 @@
  */
 
 import type { GraphQLFieldConfigMap } from "graphql";
-import type { RequestContext } from "@snowtop/ent";
+import type { Context } from "@snowtop/ent";
 import type { ExampleViewer as ExampleViewerAlias } from "../../../viewer/viewer";
 import {
   GraphQLID,
@@ -22,10 +22,7 @@ import { DayOfWeekAltType, DayOfWeekType } from "../../resolvers/internal";
 
 export const HolidayType = new GraphQLObjectType({
   name: "Holiday",
-  fields: (): GraphQLFieldConfigMap<
-    Holiday,
-    RequestContext<ExampleViewerAlias>
-  > => ({
+  fields: (): GraphQLFieldConfigMap<Holiday, Context<ExampleViewerAlias>> => ({
     id: {
       type: new GraphQLNonNull(GraphQLID),
       resolve: nodeIDEncoder,

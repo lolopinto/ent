@@ -9,7 +9,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext } from "@snowtop/ent";
+import type { Context } from "@snowtop/ent";
 import type { ExampleViewer as ExampleViewerAlias } from "../../../../viewer/viewer";
 import {
   GraphQLID,
@@ -42,7 +42,7 @@ export const ContactEmailDeletePayloadType = new GraphQLObjectType({
   name: "ContactEmailDeletePayload",
   fields: (): GraphQLFieldConfigMap<
     ContactEmailDeletePayload,
-    RequestContext<ExampleViewerAlias>
+    Context<ExampleViewerAlias>
   > => ({
     deletedContactEmailId: {
       type: GraphQLID,
@@ -52,7 +52,7 @@ export const ContactEmailDeletePayloadType = new GraphQLObjectType({
 
 export const ContactEmailDeleteType: GraphQLFieldConfig<
   undefined,
-  RequestContext<ExampleViewerAlias>,
+  Context<ExampleViewerAlias>,
   { [input: string]: customContactEmailDeleteInput }
 > = {
   get type() {
@@ -67,7 +67,7 @@ export const ContactEmailDeleteType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<ExampleViewerAlias>,
+    context: Context<ExampleViewerAlias>,
     _info: GraphQLResolveInfo,
   ): Promise<ContactEmailDeletePayload> => {
     await DeleteContactEmailAction.saveXFromID(

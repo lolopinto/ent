@@ -6,7 +6,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext, Viewer } from "@snowtop/ent";
+import type { Context, Viewer } from "@snowtop/ent";
 import type { Place } from "../../../../ent";
 import type { PlaceEditInput } from "../../../../ent/place/actions/edit_place_action";
 import {
@@ -66,10 +66,7 @@ export const PlaceEditInputType = new GraphQLInputObjectType({
 
 export const PlaceEditPayloadType = new GraphQLObjectType({
   name: "PlaceEditPayload",
-  fields: (): GraphQLFieldConfigMap<
-    PlaceEditPayload,
-    RequestContext<Viewer>
-  > => ({
+  fields: (): GraphQLFieldConfigMap<PlaceEditPayload, Context<Viewer>> => ({
     place: {
       type: new GraphQLNonNull(PlaceType),
     },
@@ -78,7 +75,7 @@ export const PlaceEditPayloadType = new GraphQLObjectType({
 
 export const PlaceEditType: GraphQLFieldConfig<
   undefined,
-  RequestContext<Viewer>,
+  Context<Viewer>,
   { [input: string]: customPlaceEditInput }
 > = {
   type: new GraphQLNonNull(PlaceEditPayloadType),
@@ -91,7 +88,7 @@ export const PlaceEditType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<Viewer>,
+    context: Context<Viewer>,
     _info: GraphQLResolveInfo,
   ): Promise<PlaceEditPayload> => {
     const place = await EditPlaceAction.saveXFromID(

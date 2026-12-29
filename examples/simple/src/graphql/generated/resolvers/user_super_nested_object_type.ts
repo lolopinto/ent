@@ -4,7 +4,7 @@
  */
 
 import type { GraphQLFieldConfigMap } from "graphql";
-import type { RequestContext } from "@snowtop/ent";
+import type { Context } from "@snowtop/ent";
 import type { ExampleViewer as ExampleViewerAlias } from "../../../viewer/viewer";
 import {
   GraphQLBoolean,
@@ -38,7 +38,7 @@ const UserNestedObjectType = new GraphQLObjectType({
   name: "UserNestedObject",
   fields: (): GraphQLFieldConfigMap<
     UserNestedObject,
-    RequestContext<ExampleViewerAlias>
+    Context<ExampleViewerAlias>
   > => ({
     nestedUuid: {
       type: new GraphQLNonNull(GraphQLID),
@@ -76,7 +76,7 @@ const UserNestedNestedObjectType = new GraphQLObjectType({
   name: "UserNestedNestedObject",
   fields: (): GraphQLFieldConfigMap<
     UserNestedNestedObject,
-    RequestContext<ExampleViewerAlias>
+    Context<ExampleViewerAlias>
   > => ({
     nestedNestedUuid: {
       type: new GraphQLNonNull(GraphQLID),
@@ -109,10 +109,7 @@ const UserNestedNestedObjectType = new GraphQLObjectType({
 
 const CatTypeType = new GraphQLObjectType({
   name: "CatType",
-  fields: (): GraphQLFieldConfigMap<
-    CatType,
-    RequestContext<ExampleViewerAlias>
-  > => ({
+  fields: (): GraphQLFieldConfigMap<CatType, Context<ExampleViewerAlias>> => ({
     name: {
       type: new GraphQLNonNull(GraphQLString),
     },
@@ -130,10 +127,7 @@ const CatTypeType = new GraphQLObjectType({
 
 const DogTypeType = new GraphQLObjectType({
   name: "DogType",
-  fields: (): GraphQLFieldConfigMap<
-    DogType,
-    RequestContext<ExampleViewerAlias>
-  > => ({
+  fields: (): GraphQLFieldConfigMap<DogType, Context<ExampleViewerAlias>> => ({
     name: {
       type: new GraphQLNonNull(GraphQLString),
     },
@@ -156,7 +150,7 @@ const RabbitTypeType = new GraphQLObjectType({
   name: "RabbitType",
   fields: (): GraphQLFieldConfigMap<
     RabbitType,
-    RequestContext<ExampleViewerAlias>
+    Context<ExampleViewerAlias>
   > => ({
     name: {
       type: new GraphQLNonNull(GraphQLString),
@@ -179,7 +173,7 @@ export const UserSuperNestedObjectType = new GraphQLObjectType({
   name: "UserSuperNestedObject",
   fields: (): GraphQLFieldConfigMap<
     UserSuperNestedObject,
-    RequestContext<ExampleViewerAlias>
+    Context<ExampleViewerAlias>
   > => ({
     uuid: {
       type: new GraphQLNonNull(GraphQLID),

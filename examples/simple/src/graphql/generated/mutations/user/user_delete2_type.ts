@@ -9,7 +9,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext } from "@snowtop/ent";
+import type { Context } from "@snowtop/ent";
 import type { DeleteUserInput2 } from "../../../../ent/user/actions/delete_user_action2";
 import type { ExampleViewer as ExampleViewerAlias } from "../../../../viewer/viewer";
 import {
@@ -47,7 +47,7 @@ export const DeleteUserInput2PayloadType = new GraphQLObjectType({
   name: "DeleteUserInput2Payload",
   fields: (): GraphQLFieldConfigMap<
     DeleteUserInput2Payload,
-    RequestContext<ExampleViewerAlias>
+    Context<ExampleViewerAlias>
   > => ({
     deletedUserId: {
       type: GraphQLID,
@@ -57,7 +57,7 @@ export const DeleteUserInput2PayloadType = new GraphQLObjectType({
 
 export const UserDelete2Type: GraphQLFieldConfig<
   undefined,
-  RequestContext<ExampleViewerAlias>,
+  Context<ExampleViewerAlias>,
   { [input: string]: customDeleteUserInput2 }
 > = {
   get type() {
@@ -72,7 +72,7 @@ export const UserDelete2Type: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<ExampleViewerAlias>,
+    context: Context<ExampleViewerAlias>,
     _info: GraphQLResolveInfo,
   ): Promise<DeleteUserInput2Payload> => {
     await DeleteUserAction2.saveXFromID(

@@ -1,17 +1,16 @@
 import {
   GraphQLBoolean,
-  GraphQLFieldConfigMap,
   GraphQLNonNull,
   GraphQLString,
   GraphQLObjectType,
 } from "graphql";
-import { RequestContext } from "../../core/context";
+import type { Context } from "../../core/base";
 import { PaginationInfo } from "../../core/query/query";
 
 // NB: if this changes, need to update renderer.go also
-export const GraphQLPageInfo = new GraphQLObjectType({
+export const GraphQLPageInfo = new GraphQLObjectType<PaginationInfo, Context>({
   name: "PageInfo",
-  fields: (): GraphQLFieldConfigMap<PaginationInfo, RequestContext> => ({
+  fields: () => ({
     hasNextPage: {
       type: new GraphQLNonNull(GraphQLBoolean),
       resolve: (source: PaginationInfo) => {

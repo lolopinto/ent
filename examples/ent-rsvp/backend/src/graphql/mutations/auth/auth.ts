@@ -1,4 +1,9 @@
-import { IDViewer, RequestContext } from "@snowtop/ent";
+import {
+  type Context,
+  IDViewer,
+  isRequestContext,
+  type RequestContext,
+} from "@snowtop/ent";
 import { gqlContextType, gqlMutation, gqlQuery } from "@snowtop/ent/graphql";
 import { getJWT } from "src/context/jwt";
 import { AuthCode, Guest, User } from "src/ent";
@@ -33,9 +38,12 @@ export class AuthResolver {
     async: true,
   })
   async authGuest(
-    context: RequestContext,
+    context: Context,
     input: AuthGuestInput,
   ): Promise<AuthGuestPayload> {
+    if (!isRequestContext(context)) {
+      throw new Error("Login requires a Node HTTP request");
+    }
     const id = await AuthCode.verifyInvite(input.emailAddress, input.code);
     const guest = id && (await Guest.load(new IDViewer(id, { context }), id));
     if (!guest || guest.emailAddress !== input.emailAddress) {
@@ -99,9 +107,12 @@ export class AuthResolver {
     async: true,
   })
   async authUser(
-    context: RequestContext,
+    context: Context,
     input: AuthUserInput,
   ): Promise<AuthUserPayload> {
+    if (!isRequestContext(context)) {
+      throw new Error("Login requires a Node HTTP request");
+    }
     const data = await User.validateEmailPassword(
       input.emailAddress,
       input.password,

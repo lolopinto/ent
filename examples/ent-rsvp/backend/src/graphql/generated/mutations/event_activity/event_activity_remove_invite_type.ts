@@ -6,7 +6,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext, Viewer } from "@snowtop/ent";
+import type { Context, Viewer } from "@snowtop/ent";
 import type { EventActivity } from "src/ent/";
 import {
   GraphQLID,
@@ -44,7 +44,7 @@ export const EventActivityRemoveInvitePayloadType = new GraphQLObjectType({
   name: "EventActivityRemoveInvitePayload",
   fields: (): GraphQLFieldConfigMap<
     EventActivityRemoveInvitePayload,
-    RequestContext<Viewer>
+    Context<Viewer>
   > => ({
     eventActivity: {
       type: new GraphQLNonNull(EventActivityType),
@@ -54,7 +54,7 @@ export const EventActivityRemoveInvitePayloadType = new GraphQLObjectType({
 
 export const EventActivityRemoveInviteType: GraphQLFieldConfig<
   undefined,
-  RequestContext<Viewer>,
+  Context<Viewer>,
   { [input: string]: customEventActivityRemoveInviteInput }
 > = {
   type: new GraphQLNonNull(EventActivityRemoveInvitePayloadType),
@@ -67,7 +67,7 @@ export const EventActivityRemoveInviteType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<Viewer>,
+    context: Context<Viewer>,
     _info: GraphQLResolveInfo,
   ): Promise<EventActivityRemoveInvitePayload> => {
     const eventActivity = await EventActivityRemoveInviteAction.saveXFromID(

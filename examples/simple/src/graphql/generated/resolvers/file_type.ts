@@ -4,7 +4,7 @@
  */
 
 import type { GraphQLFieldConfigMap } from "graphql";
-import type { RequestContext } from "@snowtop/ent";
+import type { Context } from "@snowtop/ent";
 import type { ExampleViewer as ExampleViewerAlias } from "../../../viewer/viewer";
 import {
   GraphQLID,
@@ -18,17 +18,10 @@ import { UserType } from "../../resolvers/internal";
 
 export const FileType = new GraphQLObjectType({
   name: "File",
-  fields: (): GraphQLFieldConfigMap<
-    File,
-    RequestContext<ExampleViewerAlias>
-  > => ({
+  fields: (): GraphQLFieldConfigMap<File, Context<ExampleViewerAlias>> => ({
     creator: {
       type: UserType,
-      resolve: (
-        obj: File,
-        args: {},
-        context: RequestContext<ExampleViewerAlias>,
-      ) => {
+      resolve: (obj: File, args: {}, context: Context<ExampleViewerAlias>) => {
         return obj.loadCreator();
       },
     },

@@ -9,7 +9,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext } from "@snowtop/ent";
+import type { Context } from "@snowtop/ent";
 import type { User } from "../../../../ent";
 import type { ConfirmEditPhoneNumberInput } from "../../../../ent/user/actions/confirm_edit_phone_number_action";
 import type { ExampleViewer as ExampleViewerAlias } from "../../../../viewer/viewer";
@@ -53,7 +53,7 @@ export const ConfirmEditPhoneNumberPayloadType = new GraphQLObjectType({
   name: "ConfirmEditPhoneNumberPayload",
   fields: (): GraphQLFieldConfigMap<
     ConfirmEditPhoneNumberPayload,
-    RequestContext<ExampleViewerAlias>
+    Context<ExampleViewerAlias>
   > => ({
     user: {
       type: new GraphQLNonNull(UserType),
@@ -63,7 +63,7 @@ export const ConfirmEditPhoneNumberPayloadType = new GraphQLObjectType({
 
 export const ConfirmPhoneNumberEditType: GraphQLFieldConfig<
   undefined,
-  RequestContext<ExampleViewerAlias>,
+  Context<ExampleViewerAlias>,
   { [input: string]: customConfirmEditPhoneNumberInput }
 > = {
   get type() {
@@ -78,7 +78,7 @@ export const ConfirmPhoneNumberEditType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<ExampleViewerAlias>,
+    context: Context<ExampleViewerAlias>,
     _info: GraphQLResolveInfo,
   ): Promise<ConfirmEditPhoneNumberPayload> => {
     const user = await ConfirmEditPhoneNumberAction.saveXFromID(

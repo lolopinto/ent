@@ -14,7 +14,7 @@ import {
   GraphQLObjectType,
   GraphQLResolveInfo,
 } from "graphql";
-import { RequestContext } from "@snowtop/ent";
+import { Context } from "@snowtop/ent";
 import { mustDecodeIDFromGQLID } from "@snowtop/ent/graphql";
 import DeleteUserAction2, {
   DeleteUserInput2,
@@ -46,7 +46,7 @@ export const DeleteUserInput2PayloadType = new GraphQLObjectType({
   name: "DeleteUserInput2Payload",
   fields: (): GraphQLFieldConfigMap<
     DeleteUserInput2Payload,
-    RequestContext<ExampleViewerAlias>
+    Context<ExampleViewerAlias>
   > => ({
     deletedUserID: {
       type: GraphQLID,
@@ -56,7 +56,7 @@ export const DeleteUserInput2PayloadType = new GraphQLObjectType({
 
 export const UserDelete2Type: GraphQLFieldConfig<
   undefined,
-  RequestContext<ExampleViewerAlias>,
+  Context<ExampleViewerAlias>,
   { [input: string]: customDeleteUserInput2 }
 > = {
   type: new GraphQLNonNull(DeleteUserInput2PayloadType),
@@ -69,7 +69,7 @@ export const UserDelete2Type: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<ExampleViewerAlias>,
+    context: Context<ExampleViewerAlias>,
     _info: GraphQLResolveInfo,
   ): Promise<DeleteUserInput2Payload> => {
     await DeleteUserAction2.saveXFromID(

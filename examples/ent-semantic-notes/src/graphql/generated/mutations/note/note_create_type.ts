@@ -6,7 +6,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext, Viewer } from "@snowtop/ent";
+import type { Context, Viewer } from "@snowtop/ent";
 import type { Note } from "../../../../ent";
 import type { NoteCreateInput } from "../../../../ent/note/actions/create_note_action";
 import {
@@ -55,10 +55,7 @@ export const NoteCreateInputType = new GraphQLInputObjectType({
 
 export const NoteCreatePayloadType = new GraphQLObjectType({
   name: "NoteCreatePayload",
-  fields: (): GraphQLFieldConfigMap<
-    NoteCreatePayload,
-    RequestContext<Viewer>
-  > => ({
+  fields: (): GraphQLFieldConfigMap<NoteCreatePayload, Context<Viewer>> => ({
     note: {
       type: new GraphQLNonNull(NoteType),
     },
@@ -67,7 +64,7 @@ export const NoteCreatePayloadType = new GraphQLObjectType({
 
 export const NoteCreateType: GraphQLFieldConfig<
   undefined,
-  RequestContext<Viewer>,
+  Context<Viewer>,
   { [input: string]: customNoteCreateInput }
 > = {
   type: new GraphQLNonNull(NoteCreatePayloadType),
@@ -80,7 +77,7 @@ export const NoteCreateType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<Viewer>,
+    context: Context<Viewer>,
     _info: GraphQLResolveInfo,
   ): Promise<NoteCreatePayload> => {
     const note = await CreateNoteAction.create(context.getViewer(), {

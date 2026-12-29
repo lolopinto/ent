@@ -6,7 +6,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext, Viewer } from "@snowtop/ent";
+import type { Context, Viewer } from "@snowtop/ent";
 import type { User } from "../../../../ent";
 import {
   GraphQLID,
@@ -44,7 +44,7 @@ export const UserRemoveFavoritePlacePayloadType = new GraphQLObjectType({
   name: "UserRemoveFavoritePlacePayload",
   fields: (): GraphQLFieldConfigMap<
     UserRemoveFavoritePlacePayload,
-    RequestContext<Viewer>
+    Context<Viewer>
   > => ({
     user: {
       type: new GraphQLNonNull(UserType),
@@ -54,7 +54,7 @@ export const UserRemoveFavoritePlacePayloadType = new GraphQLObjectType({
 
 export const UserRemoveFavoritePlaceType: GraphQLFieldConfig<
   undefined,
-  RequestContext<Viewer>,
+  Context<Viewer>,
   { [input: string]: customUserRemoveFavoritePlaceInput }
 > = {
   type: new GraphQLNonNull(UserRemoveFavoritePlacePayloadType),
@@ -67,7 +67,7 @@ export const UserRemoveFavoritePlaceType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<Viewer>,
+    context: Context<Viewer>,
     _info: GraphQLResolveInfo,
   ): Promise<UserRemoveFavoritePlacePayload> => {
     const user = await UnfavoritePlace.saveXFromID(

@@ -6,7 +6,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext, Viewer } from "@snowtop/ent";
+import type { Context, Viewer } from "@snowtop/ent";
 import {
   GraphQLInputObjectType,
   GraphQLNonNull,
@@ -34,10 +34,7 @@ export const AuthUserInputType = new GraphQLInputObjectType({
 
 export const AuthUserPayloadType = new GraphQLObjectType({
   name: "AuthUserPayload",
-  fields: (): GraphQLFieldConfigMap<
-    AuthUserPayload,
-    RequestContext<Viewer>
-  > => ({
+  fields: (): GraphQLFieldConfigMap<AuthUserPayload, Context<Viewer>> => ({
     token: {
       type: new GraphQLNonNull(GraphQLString),
     },
@@ -52,7 +49,7 @@ export const AuthUserPayloadType = new GraphQLObjectType({
 
 export const AuthUserType: GraphQLFieldConfig<
   undefined,
-  RequestContext<Viewer>,
+  Context<Viewer>,
   { [input: string]: AuthUserInput }
 > = {
   type: new GraphQLNonNull(AuthUserPayloadType),
@@ -65,7 +62,7 @@ export const AuthUserType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<Viewer>,
+    context: Context<Viewer>,
     _info: GraphQLResolveInfo,
   ): Promise<AuthUserPayload> => {
     const r = new AuthResolver();

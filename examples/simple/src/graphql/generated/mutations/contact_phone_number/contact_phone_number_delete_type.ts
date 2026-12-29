@@ -9,7 +9,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext } from "@snowtop/ent";
+import type { Context } from "@snowtop/ent";
 import type { ExampleViewer as ExampleViewerAlias } from "../../../../viewer/viewer";
 import {
   GraphQLID,
@@ -42,7 +42,7 @@ export const ContactPhoneNumberDeletePayloadType = new GraphQLObjectType({
   name: "ContactPhoneNumberDeletePayload",
   fields: (): GraphQLFieldConfigMap<
     ContactPhoneNumberDeletePayload,
-    RequestContext<ExampleViewerAlias>
+    Context<ExampleViewerAlias>
   > => ({
     deletedContactPhoneNumberId: {
       type: GraphQLID,
@@ -52,7 +52,7 @@ export const ContactPhoneNumberDeletePayloadType = new GraphQLObjectType({
 
 export const ContactPhoneNumberDeleteType: GraphQLFieldConfig<
   undefined,
-  RequestContext<ExampleViewerAlias>,
+  Context<ExampleViewerAlias>,
   { [input: string]: customContactPhoneNumberDeleteInput }
 > = {
   get type() {
@@ -67,7 +67,7 @@ export const ContactPhoneNumberDeleteType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<ExampleViewerAlias>,
+    context: Context<ExampleViewerAlias>,
     _info: GraphQLResolveInfo,
   ): Promise<ContactPhoneNumberDeletePayload> => {
     await DeleteContactPhoneNumberAction.saveXFromID(

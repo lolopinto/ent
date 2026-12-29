@@ -59,7 +59,7 @@ export class AuthResolver {
     ]
   })
   async userAuth(
-    context: RequestContext,
+    context: Context,
     input: UserAuthInput,
   ): Promise<UserAuthPayload> {
     return new UserAuthPayload("1");

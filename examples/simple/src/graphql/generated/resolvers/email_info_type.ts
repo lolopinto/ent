@@ -4,7 +4,7 @@
  */
 
 import type { GraphQLFieldConfigMap } from "graphql";
-import type { RequestContext } from "@snowtop/ent";
+import type { Context } from "@snowtop/ent";
 import type { ExampleViewer as ExampleViewerAlias } from "../../../viewer/viewer";
 import {
   GraphQLList,
@@ -19,7 +19,7 @@ export const EmailInfoType = new GraphQLObjectType({
   name: "EmailInfo",
   fields: (): GraphQLFieldConfigMap<
     EmailInfo,
-    RequestContext<ExampleViewerAlias>
+    Context<ExampleViewerAlias>
   > => ({
     emails: {
       type: new GraphQLNonNull(
@@ -31,7 +31,7 @@ export const EmailInfoType = new GraphQLObjectType({
       resolve: (
         obj: EmailInfo,
         args: {},
-        context: RequestContext<ExampleViewerAlias>,
+        context: Context<ExampleViewerAlias>,
       ) => {
         return obj.email1;
       },

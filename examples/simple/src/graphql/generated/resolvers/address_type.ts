@@ -4,7 +4,7 @@
  */
 
 import type { GraphQLFieldConfigMap } from "graphql";
-import type { RequestContext } from "@snowtop/ent";
+import type { Context } from "@snowtop/ent";
 import type { ExampleViewer as ExampleViewerAlias } from "../../../viewer/viewer";
 import {
   GraphQLID,
@@ -23,10 +23,7 @@ import { AddressToHostedEventsConnectionType } from "../../resolvers/internal";
 
 export const AddressType = new GraphQLObjectType({
   name: "Address",
-  fields: (): GraphQLFieldConfigMap<
-    Address,
-    RequestContext<ExampleViewerAlias>
-  > => ({
+  fields: (): GraphQLFieldConfigMap<Address, Context<ExampleViewerAlias>> => ({
     id: {
       type: new GraphQLNonNull(GraphQLID),
       resolve: nodeIDEncoder,
@@ -72,7 +69,7 @@ export const AddressType = new GraphQLObjectType({
       resolve: (
         obj: Address,
         args: any,
-        context: RequestContext<ExampleViewerAlias>,
+        context: Context<ExampleViewerAlias>,
       ) => {
         return new GraphQLEdgeConnection(
           obj.viewer,

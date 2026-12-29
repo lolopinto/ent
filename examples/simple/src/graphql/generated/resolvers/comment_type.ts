@@ -4,7 +4,7 @@
  */
 
 import type { GraphQLFieldConfigMap } from "graphql";
-import type { RequestContext } from "@snowtop/ent";
+import type { Context } from "@snowtop/ent";
 import type { ExampleViewer as ExampleViewerAlias } from "../../../viewer/viewer";
 import {
   GraphQLID,
@@ -31,16 +31,13 @@ import {
 
 export const CommentType = new GraphQLObjectType({
   name: "Comment",
-  fields: (): GraphQLFieldConfigMap<
-    Comment,
-    RequestContext<ExampleViewerAlias>
-  > => ({
+  fields: (): GraphQLFieldConfigMap<Comment, Context<ExampleViewerAlias>> => ({
     article: {
       type: GraphQLNodeInterface,
       resolve: (
         obj: Comment,
         args: {},
-        context: RequestContext<ExampleViewerAlias>,
+        context: Context<ExampleViewerAlias>,
       ) => {
         return obj.loadArticle();
       },
@@ -50,7 +47,7 @@ export const CommentType = new GraphQLObjectType({
       resolve: (
         obj: Comment,
         args: {},
-        context: RequestContext<ExampleViewerAlias>,
+        context: Context<ExampleViewerAlias>,
       ) => {
         return obj.loadAttachment();
       },
@@ -60,7 +57,7 @@ export const CommentType = new GraphQLObjectType({
       resolve: (
         obj: Comment,
         args: {},
-        context: RequestContext<ExampleViewerAlias>,
+        context: Context<ExampleViewerAlias>,
       ) => {
         return obj.loadAuthor();
       },
@@ -70,7 +67,7 @@ export const CommentType = new GraphQLObjectType({
       resolve: (
         obj: Comment,
         args: {},
-        context: RequestContext<ExampleViewerAlias>,
+        context: Context<ExampleViewerAlias>,
       ) => {
         return obj.loadSticker();
       },
@@ -105,7 +102,7 @@ export const CommentType = new GraphQLObjectType({
       resolve: (
         obj: Comment,
         args: any,
-        context: RequestContext<ExampleViewerAlias>,
+        context: Context<ExampleViewerAlias>,
       ) => {
         return new GraphQLEdgeConnection(
           obj.viewer,
@@ -138,7 +135,7 @@ export const CommentType = new GraphQLObjectType({
       resolve: (
         obj: Comment,
         args: any,
-        context: RequestContext<ExampleViewerAlias>,
+        context: Context<ExampleViewerAlias>,
       ) => {
         return new GraphQLEdgeConnection(
           obj.viewer,

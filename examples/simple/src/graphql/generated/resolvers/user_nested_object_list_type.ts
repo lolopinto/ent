@@ -4,7 +4,7 @@
  */
 
 import type { GraphQLFieldConfigMap } from "graphql";
-import type { RequestContext } from "@snowtop/ent";
+import type { Context } from "@snowtop/ent";
 import type { ExampleViewer as ExampleViewerAlias } from "../../../viewer/viewer";
 import {
   GraphQLInt,
@@ -26,7 +26,7 @@ const UserNestedNestedObjectListType = new GraphQLObjectType({
   name: "UserNestedNestedObjectList",
   fields: (): GraphQLFieldConfigMap<
     UserNestedNestedObjectList,
-    RequestContext<ExampleViewerAlias>
+    Context<ExampleViewerAlias>
   > => ({
     int: {
       type: new GraphQLNonNull(GraphQLInt),
@@ -38,7 +38,7 @@ export const UserNestedObjectListType = new GraphQLObjectType({
   name: "UserNestedObjectList",
   fields: (): GraphQLFieldConfigMap<
     UserNestedObjectList,
-    RequestContext<ExampleViewerAlias>
+    Context<ExampleViewerAlias>
   > => ({
     type: {
       type: new GraphQLNonNull(GraphQLString),

@@ -4,7 +4,7 @@
  */
 
 import type { GraphQLFieldConfigMap } from "graphql";
-import type { RequestContext } from "@snowtop/ent";
+import type { Context } from "@snowtop/ent";
 import type { ExampleViewer as ExampleViewerAlias } from "../../../viewer/viewer";
 import { GraphQLObjectType, GraphQLString } from "graphql";
 import { DefaultsPayload } from "../../../ent/generated/types";
@@ -13,7 +13,7 @@ export const DefaultsPayloadType = new GraphQLObjectType({
   name: "DefaultsPayload",
   fields: (): GraphQLFieldConfigMap<
     DefaultsPayload,
-    RequestContext<ExampleViewerAlias>
+    Context<ExampleViewerAlias>
   > => ({
     data: {
       type: GraphQLString,

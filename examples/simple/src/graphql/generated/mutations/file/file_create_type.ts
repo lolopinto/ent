@@ -9,7 +9,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext } from "@snowtop/ent";
+import type { Context } from "@snowtop/ent";
 import type { File } from "../../../../ent";
 import type { FileCreateInput } from "../../../../ent/file/actions/create_file_action";
 import type { ExampleViewer as ExampleViewerAlias } from "../../../../viewer/viewer";
@@ -51,7 +51,7 @@ export const FileCreatePayloadType = new GraphQLObjectType({
   name: "FileCreatePayload",
   fields: (): GraphQLFieldConfigMap<
     FileCreatePayload,
-    RequestContext<ExampleViewerAlias>
+    Context<ExampleViewerAlias>
   > => ({
     file: {
       type: new GraphQLNonNull(FileType),
@@ -61,7 +61,7 @@ export const FileCreatePayloadType = new GraphQLObjectType({
 
 export const FileCreateType: GraphQLFieldConfig<
   undefined,
-  RequestContext<ExampleViewerAlias>,
+  Context<ExampleViewerAlias>,
   { [input: string]: customFileCreateInput }
 > = {
   get type() {
@@ -76,7 +76,7 @@ export const FileCreateType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<ExampleViewerAlias>,
+    context: Context<ExampleViewerAlias>,
     _info: GraphQLResolveInfo,
   ): Promise<FileCreatePayload> => {
     const file = await CreateFileAction.create(context.getViewer(), {

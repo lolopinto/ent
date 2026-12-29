@@ -6,7 +6,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext, Viewer } from "@snowtop/ent";
+import type { Context, Viewer } from "@snowtop/ent";
 import type { Account } from "src/ent/";
 import type { AccountUpdateBalanceInput } from "src/ent/account/actions/account_update_balance_action";
 import {
@@ -44,7 +44,7 @@ export const AccountUpdateBalancePayloadType = new GraphQLObjectType({
   name: "AccountUpdateBalancePayload",
   fields: (): GraphQLFieldConfigMap<
     AccountUpdateBalancePayload,
-    RequestContext<Viewer>
+    Context<Viewer>
   > => ({
     account: {
       type: new GraphQLNonNull(AccountType),
@@ -54,7 +54,7 @@ export const AccountUpdateBalancePayloadType = new GraphQLObjectType({
 
 export const AccountUpdateBalanceType: GraphQLFieldConfig<
   undefined,
-  RequestContext<Viewer>,
+  Context<Viewer>,
   { [input: string]: customAccountUpdateBalanceInput }
 > = {
   type: new GraphQLNonNull(AccountUpdateBalancePayloadType),
@@ -67,7 +67,7 @@ export const AccountUpdateBalanceType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<Viewer>,
+    context: Context<Viewer>,
     _info: GraphQLResolveInfo,
   ): Promise<AccountUpdateBalancePayload> => {
     const account = await AccountUpdateBalanceAction.saveXFromID(

@@ -1,5 +1,5 @@
 import { gqlContextType, gqlQuery } from "@snowtop/ent/graphql";
-import { RequestContext } from "@snowtop/ent";
+import { Context } from "@snowtop/ent";
 import { GraphQLViewer } from "./viewer_type";
 
 export default class ViewerResolver {
@@ -10,7 +10,7 @@ export default class ViewerResolver {
     nullable: true,
     args: [gqlContextType()],
   })
-  viewer(context: RequestContext): GraphQLViewer {
+  viewer(context: Context): GraphQLViewer {
     return new GraphQLViewer(context.getViewer());
   }
 }

@@ -6,7 +6,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext, Viewer } from "@snowtop/ent";
+import type { Context, Viewer } from "@snowtop/ent";
 import type { Account } from "src/ent/";
 import type { AccountEditInput } from "src/ent/account/actions/edit_account_action";
 import type { AccountPrefs, CountryInfo } from "src/ent/generated/types";
@@ -74,10 +74,7 @@ export const EditAccountInputType = new GraphQLInputObjectType({
 
 export const EditAccountPayloadType = new GraphQLObjectType({
   name: "EditAccountPayload",
-  fields: (): GraphQLFieldConfigMap<
-    EditAccountPayload,
-    RequestContext<Viewer>
-  > => ({
+  fields: (): GraphQLFieldConfigMap<EditAccountPayload, Context<Viewer>> => ({
     account: {
       type: new GraphQLNonNull(AccountType),
     },
@@ -86,7 +83,7 @@ export const EditAccountPayloadType = new GraphQLObjectType({
 
 export const EditAccountType: GraphQLFieldConfig<
   undefined,
-  RequestContext<Viewer>,
+  Context<Viewer>,
   { [input: string]: customEditAccountInput }
 > = {
   type: new GraphQLNonNull(EditAccountPayloadType),
@@ -99,7 +96,7 @@ export const EditAccountType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<Viewer>,
+    context: Context<Viewer>,
     _info: GraphQLResolveInfo,
   ): Promise<EditAccountPayload> => {
     const account = await EditAccountAction.saveXFromID(

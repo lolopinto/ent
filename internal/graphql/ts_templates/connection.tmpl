@@ -1,6 +1,6 @@
 {{reserveImport "graphql" "GraphQLSchema" "GraphQLObjectType" "GraphQLInputObjectType" "GraphQLID" "GraphQLString" "GraphQLEnumType" "GraphQLNonNull" "GraphQLList" "GraphQLFloat" "GraphQLInt" "GraphQLBoolean" }}
 {{reserveTypeImport "graphql" "GraphQLFieldConfig" "GraphQLFieldConfigMap" "GraphQLResolveInfo" "GraphQLInputFieldConfigMap" }}
-{{reserveTypeImport .Package.PackagePath "ID" "Context" "RequestContext" }}
+{{reserveTypeImport .Package.PackagePath "ID" "Context" }}
 {{reserveImport .Package.GraphQLPackagePath "GraphQLTime" "GraphQLEdgeType" "GraphQLConnectionType" "GraphQLEdge" "GraphQLNodeInterface"}}
 {{$conn := .Connection}}
 {{$baseObj := .BaseObj}}
@@ -34,11 +34,9 @@ export const {{ $conn.ConnType}} = () => {
         {{end -}}
       {{ end -}}
       {
-{{$contextType := "Context" -}}
-{{if $obj.NeedsRequestContext -}}{{$contextType = "RequestContext" -}}{{end -}}
         fields: (): {{useTypeImport "GraphQLFieldConfigMap"}}<
           {{useImport "GraphQLEdge"}}<{{useImport $conn.Edge.TsEdgeQueryEdgeName}}>,
-          {{useTypeImport $contextType}}<{{useTypeImport $viewerType}}>
+          {{useTypeImport "Context"}}<{{useTypeImport $viewerType}}>
         > => ({
           {{ template "field.tmpl" (dict "Base" $baseObj "Node" $obj "NodeInstance" "edge" "ViewerType" $viewerType) -}}
         }),

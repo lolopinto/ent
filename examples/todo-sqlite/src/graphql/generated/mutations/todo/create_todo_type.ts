@@ -6,7 +6,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext, Viewer } from "@snowtop/ent";
+import type { Context, Viewer } from "@snowtop/ent";
 import type { Todo } from "src/ent/";
 import type { TodoCreateInput } from "src/ent/todo/actions/create_todo_action";
 import {
@@ -76,10 +76,7 @@ export const CreateTodoInputType = new GraphQLInputObjectType({
 
 export const CreateTodoPayloadType = new GraphQLObjectType({
   name: "CreateTodoPayload",
-  fields: (): GraphQLFieldConfigMap<
-    CreateTodoPayload,
-    RequestContext<Viewer>
-  > => ({
+  fields: (): GraphQLFieldConfigMap<CreateTodoPayload, Context<Viewer>> => ({
     todo: {
       type: new GraphQLNonNull(TodoType),
     },
@@ -88,7 +85,7 @@ export const CreateTodoPayloadType = new GraphQLObjectType({
 
 export const CreateTodoType: GraphQLFieldConfig<
   undefined,
-  RequestContext<Viewer>,
+  Context<Viewer>,
   { [input: string]: customCreateTodoInput }
 > = {
   type: new GraphQLNonNull(CreateTodoPayloadType),
@@ -101,7 +98,7 @@ export const CreateTodoType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<Viewer>,
+    context: Context<Viewer>,
     _info: GraphQLResolveInfo,
   ): Promise<CreateTodoPayload> => {
     const todo = await CreateTodoAction.create(context.getViewer(), {

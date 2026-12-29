@@ -4,8 +4,6 @@
 {{$viewerType := .ViewerType -}}
 
 {{ range $field := $gqlNode.Fields -}}
-{{$contextType := "Context" -}}
-{{if $field.NeedsRequestContext -}}{{$contextType = "RequestContext" -}}{{end -}}
   {{$field.Name}}: {
     {{range $import := $field.AllImports -}}
       {{ if $baseObj.ForeignImport $import.Import -}}
@@ -29,9 +27,9 @@
         {{$args = "any" -}}
       {{ end -}}
       {{if $field.HasAsyncModifier -}}
-        resolve: async({{$nodeInstance}}: {{$gqlNode.TSType}}, args: {{$args}}, context: {{useTypeImport $contextType}}<{{useTypeImport $viewerType}}>) => {
+        resolve: async({{$nodeInstance}}: {{$gqlNode.TSType}}, args: {{$args}}, context: {{useTypeImport "Context"}}<{{useTypeImport $viewerType}}>) => {
       {{ else -}}
-        resolve: ({{$nodeInstance}}: {{$gqlNode.TSType}}, args: {{$args}}, context: {{useTypeImport $contextType}}<{{useTypeImport $viewerType}}>) => {
+        resolve: ({{$nodeInstance}}: {{$gqlNode.TSType}}, args: {{$args}}, context: {{useTypeImport "Context"}}<{{useTypeImport $viewerType}}>) => {
       {{ end -}}
         {{ range $field.FunctionContents -}}
           {{.}}

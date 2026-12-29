@@ -9,7 +9,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext } from "@snowtop/ent";
+import type { Context } from "@snowtop/ent";
 import type { Comment } from "../../../../ent";
 import type { CommentCreateInput } from "../../../../ent/comment/actions/create_comment_action";
 import type { ExampleViewer as ExampleViewerAlias } from "../../../../viewer/viewer";
@@ -72,7 +72,7 @@ export const CommentCreatePayloadType = new GraphQLObjectType({
   name: "CommentCreatePayload",
   fields: (): GraphQLFieldConfigMap<
     CommentCreatePayload,
-    RequestContext<ExampleViewerAlias>
+    Context<ExampleViewerAlias>
   > => ({
     comment: {
       type: new GraphQLNonNull(CommentType),
@@ -82,7 +82,7 @@ export const CommentCreatePayloadType = new GraphQLObjectType({
 
 export const CommentCreateType: GraphQLFieldConfig<
   undefined,
-  RequestContext<ExampleViewerAlias>,
+  Context<ExampleViewerAlias>,
   { [input: string]: customCommentCreateInput }
 > = {
   get type() {
@@ -97,7 +97,7 @@ export const CommentCreateType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<ExampleViewerAlias>,
+    context: Context<ExampleViewerAlias>,
     _info: GraphQLResolveInfo,
   ): Promise<CommentCreatePayload> => {
     const comment = await CreateCommentAction.create(context.getViewer(), {

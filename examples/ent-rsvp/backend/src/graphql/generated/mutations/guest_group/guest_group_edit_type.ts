@@ -6,7 +6,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext, Viewer } from "@snowtop/ent";
+import type { Context, Viewer } from "@snowtop/ent";
 import type { GuestGroup } from "src/ent/";
 import type { GuestGroupEditInput } from "src/ent/guest_group/actions/edit_guest_group_action";
 import {
@@ -45,7 +45,7 @@ export const GuestGroupEditPayloadType = new GraphQLObjectType({
   name: "GuestGroupEditPayload",
   fields: (): GraphQLFieldConfigMap<
     GuestGroupEditPayload,
-    RequestContext<Viewer>
+    Context<Viewer>
   > => ({
     guestGroup: {
       type: new GraphQLNonNull(GuestGroupType),
@@ -55,7 +55,7 @@ export const GuestGroupEditPayloadType = new GraphQLObjectType({
 
 export const GuestGroupEditType: GraphQLFieldConfig<
   undefined,
-  RequestContext<Viewer>,
+  Context<Viewer>,
   { [input: string]: customGuestGroupEditInput }
 > = {
   type: new GraphQLNonNull(GuestGroupEditPayloadType),
@@ -68,7 +68,7 @@ export const GuestGroupEditType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<Viewer>,
+    context: Context<Viewer>,
     _info: GraphQLResolveInfo,
   ): Promise<GuestGroupEditPayload> => {
     const guestGroup = await EditGuestGroupAction.saveXFromID(

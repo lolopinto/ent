@@ -6,7 +6,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext, Viewer } from "@snowtop/ent";
+import type { Context, Viewer } from "@snowtop/ent";
 import type { NoteChunk } from "../../../../ent";
 import type { NoteChunkCreateInput } from "../../../../ent/note_chunk/actions/create_note_chunk_action";
 import {
@@ -58,7 +58,7 @@ export const NoteChunkCreatePayloadType = new GraphQLObjectType({
   name: "NoteChunkCreatePayload",
   fields: (): GraphQLFieldConfigMap<
     NoteChunkCreatePayload,
-    RequestContext<Viewer>
+    Context<Viewer>
   > => ({
     noteChunk: {
       type: new GraphQLNonNull(NoteChunkType),
@@ -68,7 +68,7 @@ export const NoteChunkCreatePayloadType = new GraphQLObjectType({
 
 export const NoteChunkCreateType: GraphQLFieldConfig<
   undefined,
-  RequestContext<Viewer>,
+  Context<Viewer>,
   { [input: string]: customNoteChunkCreateInput }
 > = {
   type: new GraphQLNonNull(NoteChunkCreatePayloadType),
@@ -81,7 +81,7 @@ export const NoteChunkCreateType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<Viewer>,
+    context: Context<Viewer>,
     _info: GraphQLResolveInfo,
   ): Promise<NoteChunkCreatePayload> => {
     const noteChunk = await CreateNoteChunkAction.create(context.getViewer(), {

@@ -4,7 +4,7 @@
  */
 
 import type { GraphQLFieldConfigMap } from "graphql";
-import type { RequestContext } from "@snowtop/ent";
+import type { Context } from "@snowtop/ent";
 import type { ExampleViewer as ExampleViewerAlias } from "../../../viewer/viewer";
 import {
   GraphQLBoolean,
@@ -20,7 +20,7 @@ export const UserPrefsStructType = new GraphQLObjectType({
   name: "UserPrefsStruct",
   fields: (): GraphQLFieldConfigMap<
     UserPrefsStruct,
-    RequestContext<ExampleViewerAlias>
+    Context<ExampleViewerAlias>
   > => ({
     finishedNux: {
       type: GraphQLBoolean,
@@ -38,7 +38,7 @@ export const UserPrefsStructType = new GraphQLObjectType({
       resolve: (
         obj: UserPrefsStruct,
         args: {},
-        context: RequestContext<ExampleViewerAlias>,
+        context: Context<ExampleViewerAlias>,
       ) => {
         if (obj.homeAddressId === null || obj.homeAddressId === undefined) {
           return null;
@@ -51,7 +51,7 @@ export const UserPrefsStructType = new GraphQLObjectType({
       resolve: async (
         obj: UserPrefsStruct,
         args: {},
-        context: RequestContext<ExampleViewerAlias>,
+        context: Context<ExampleViewerAlias>,
       ) => {
         if (obj.allAddressIds === null || obj.allAddressIds === undefined) {
           return null;

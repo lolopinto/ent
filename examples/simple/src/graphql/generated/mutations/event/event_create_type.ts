@@ -9,7 +9,7 @@ import type {
   GraphQLInputFieldConfigMap,
   GraphQLResolveInfo,
 } from "graphql";
-import type { RequestContext } from "@snowtop/ent";
+import type { Context } from "@snowtop/ent";
 import type { Event } from "../../../../ent";
 import type { EventCreateInput } from "../../../../ent/event/actions/create_event_action";
 import type { ExampleViewer as ExampleViewerAlias } from "../../../../viewer/viewer";
@@ -78,7 +78,7 @@ export const EventCreatePayloadType = new GraphQLObjectType({
   name: "EventCreatePayload",
   fields: (): GraphQLFieldConfigMap<
     EventCreatePayload,
-    RequestContext<ExampleViewerAlias>
+    Context<ExampleViewerAlias>
   > => ({
     event: {
       type: new GraphQLNonNull(EventType),
@@ -88,7 +88,7 @@ export const EventCreatePayloadType = new GraphQLObjectType({
 
 export const EventCreateType: GraphQLFieldConfig<
   undefined,
-  RequestContext<ExampleViewerAlias>,
+  Context<ExampleViewerAlias>,
   { [input: string]: customEventCreateInput }
 > = {
   get type() {
@@ -103,7 +103,7 @@ export const EventCreateType: GraphQLFieldConfig<
   resolve: async (
     _source,
     { input },
-    context: RequestContext<ExampleViewerAlias>,
+    context: Context<ExampleViewerAlias>,
     _info: GraphQLResolveInfo,
   ): Promise<EventCreatePayload> => {
     const event = await CreateEventAction.create(context.getViewer(), {

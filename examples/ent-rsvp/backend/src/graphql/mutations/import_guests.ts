@@ -1,4 +1,4 @@
-import { ID, RequestContext, Data, Ent } from "@snowtop/ent";
+import { ID, Context, Data, Ent } from "@snowtop/ent";
 import {
   gqlContextType,
   gqlFileUpload,
@@ -33,7 +33,7 @@ export class ImportGuestResolver {
     async: true,
   })
   async importGuests(
-    context: RequestContext,
+    context: Context,
     eventId: ID,
     file: Promise<FileUpload>,
   ) {
@@ -54,7 +54,7 @@ export class ImportGuestResolver {
   }
 
   private async guestActions(
-    context: RequestContext,
+    context: Context,
     eventId: ID,
     records: AsyncIterable<string[]>,
   ) {
