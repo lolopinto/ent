@@ -6,8 +6,8 @@ import {
   LoaderFactory,
   SelectBaseDataOptions,
 } from "../base";
-import { loadRow, performRawQuery } from "../ent";
-import { buildQueryData } from "../query_impl";
+import { loadRow, loadRows, performRawQuery } from "../ent";
+import { buildQueryData, type BuiltQueryData } from "../query_impl";
 import DB, { Dialect } from "../db";
 import * as clause from "../clause";
 import {
@@ -56,7 +56,7 @@ async function simpleCase<K extends any>(
 }
 
 export function createCountDataLoader<K extends any>(
-  options: QueryCountOptions,
+  options: QueryCountOptions & { isAssocEdge?: boolean },
   context?: Context,
 ) {
   const loaderName = options.groupCol
@@ -65,7 +65,7 @@ export function createCountDataLoader<K extends any>(
       ? `rawCountLoader:${options.tableName}:clause`
       : `rawCountLoader:${options.tableName}`;
   const loaderOptions: DataLoader.Options<K, number> = {
-    // SQLite binds the input keys twice. Leave room for the shared filter.
+    // SQLite may bind keys twice for positional matching. Leave room for filters.
     maxBatchSize:
       DB.getDialect() === Dialect.SQLite
         ? Math.min(getLoaderMaxBatchSize(), 400)
@@ -85,45 +85,42 @@ export function createCountDataLoader<K extends any>(
         return simpleCase(options, keys[0], context);
       }
 
+      // Generated id1 columns round-trip canonical UUIDs unchanged on both
+      // databases. A custom column can compare UUID-shaped text differently.
+      const byID = options.isAssocEdge && keys.every(isCanonicalUUID);
       let cls: clause.Clause = new clause.inClause(
         options.groupCol,
         keys,
-        options.groupColType ?? null,
+        byID ? "uuid" : (options.groupColType ?? null),
       );
       if (options.clause) {
         cls = clause.And(cls, options.clause);
       }
 
-      // Let the database match each group to every equivalent input. The
-      // returned spelling alone cannot tell us which keys compare equal.
-      const grouped = buildQueryData({
+      const grouped = {
         tableName: options.tableName,
-        fields: ["count(1) as count", `${options.groupCol} as group_key`],
         groupby: options.groupCol,
         clause: cls,
-      });
-      // The IN predicate above gives PostgreSQL the column type before the
-      // same parameters appear in VALUES. SQLite uses positional bindings.
-      const postgres = DB.getDialect() === Dialect.Postgres;
-      const inputs = keys.map(
-        (_, i) => `(${i}, ${postgres ? "$" + (i + 1) : "?"})`,
-      );
-      const sql =
-        `WITH __ent_counts AS (${grouped.query}), ` +
-        `__ent_inputs(pos, input_key) AS (VALUES ${inputs.join(", ")}) ` +
-        "SELECT pos, count FROM __ent_counts JOIN __ent_inputs ON group_key = input_key";
-      const bind = (values: any[]) =>
-        postgres ? values : values.concat(values.slice(0, keys.length));
-      const rows = await performRawQuery(
-        sql,
-        bind(grouped.values),
-        bind(grouped.logValues),
-      );
-      const counts = new Array<number>(keys.length).fill(0);
-      for (const row of rows) {
-        counts[row.pos] = parseInt(row.count, 10);
+      };
+      if (byID) {
+        const rows = await loadRows({
+          ...grouped,
+          fields: ["count(1) as count", options.groupCol],
+        });
+        const counts = new Map<K, number>();
+        for (const row of rows) {
+          counts.set(row[options.groupCol], parseInt(row.count, 10));
+        }
+        return keys.map((key) => counts.get(key) ?? 0);
       }
-      return counts;
+
+      return countsByPosition(
+        buildQueryData({
+          ...grouped,
+          fields: ["count(1) as count", `${options.groupCol} as group_key`],
+        }),
+        keys.length,
+      );
     },
     loaderOptions,
     {
@@ -131,10 +128,45 @@ export function createCountDataLoader<K extends any>(
       identity: () => ({
         groupCol: options.groupCol,
         groupColType: options.groupColType,
+        isAssocEdge: options.isAssocEdge,
         clause: options.clause?.instanceKey(),
       }),
     },
   );
+}
+
+function isCanonicalUUID(key: unknown) {
+  return (
+    typeof key === "string" &&
+    /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(key)
+  );
+}
+
+// Let the database associate each group with every equivalent input key.
+async function countsByPosition(grouped: BuiltQueryData, size: number) {
+  // The grouped IN predicate gives PostgreSQL the column type before the
+  // same parameters appear in VALUES. SQLite uses positional bindings.
+  const postgres = DB.getDialect() === Dialect.Postgres;
+  const inputs = Array.from(
+    { length: size },
+    (_, i) => `(${i}, ${postgres ? "$" + (i + 1) : "?"})`,
+  );
+  const sql =
+    `WITH __ent_counts AS (${grouped.query}), ` +
+    `__ent_inputs(pos, input_key) AS (VALUES ${inputs.join(", ")}) ` +
+    "SELECT pos, count FROM __ent_counts JOIN __ent_inputs ON group_key = input_key";
+  const bind = (values: any[]) =>
+    postgres ? values : values.concat(values.slice(0, size));
+  const rows = await performRawQuery(
+    sql,
+    bind(grouped.values),
+    bind(grouped.logValues),
+  );
+  const counts = new Array<number>(size).fill(0);
+  for (const row of rows) {
+    counts[row.pos] = parseInt(row.count, 10);
+  }
+  return counts;
 }
 
 // for now this only works for single column counts
