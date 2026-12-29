@@ -1,6 +1,7 @@
 import { Observer, WriteOperation } from "../action";
 import { EditNodeOperation } from "./operations";
-import { ObjectLoaderFactory } from "../core/loaders";
+import { TestContext } from "../testutils/context/test_context";
+import { ObjectLoader, ObjectLoaderFactory } from "../core/loaders";
 import { Ent } from "../core/base";
 import { loadEdges, loadRow } from "../core/ent";
 import { buildQuery } from "../core/query_impl";
@@ -179,9 +180,22 @@ describe("postgres", () => {
         whereClause: clause.Eq("id", 2),
         onConflict: { onConflictCols: ["handle"] },
       });
-      await op.performWrite(pool);
+      const context = new TestContext();
+      const lookup = jest.spyOn(context.cache, "getLoader");
+      await op.performWrite(pool, context);
+      expect(lookup).not.toHaveBeenCalled();
       expect(op.returnedRow()).toEqual({ id: 1, handle: "HELLO" });
       expect(schema).toHaveBeenCalledWith("citext");
+
+      // An overridden loader may select a different projection for this context.
+      const custom = jest
+        .spyOn(loaderFactory, "createLoader")
+        .mockImplementation(
+          (ctx) => new ObjectLoader({ ...options, fields: ["id"] }, ctx),
+        );
+      await op.performWrite(pool, context);
+      expect(custom).toHaveBeenCalledWith(context);
+      expect(op.returnedRow()).toEqual({ id: 1 });
     } finally {
       schema.mockRestore();
     }
