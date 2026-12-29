@@ -83,7 +83,7 @@ export class TransactionAttempt {
   executing = false;
   validating = false;
   readonly validators = new Set<ScopeValidator>();
-  readonly written = new WeakSet<Builder<Ent>>();
+  readonly executedBuilders = new WeakSet<Builder<Ent>>();
   readonly afterCommit: (() => Promise<void>)[] = [];
   private readonly locals = new Map<unknown, unknown>();
   private readonly reads = new Map<unknown, unknown>();

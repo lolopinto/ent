@@ -133,7 +133,9 @@ export default class EditMembershipAction extends EditMembershipActionBase {
 }
 ```
 
-Reload the data the rule needs. Ent reads run privacy again and bypass caches in this phase. Both application stores call their factories on every access. Use fresh reads directly in the check. Joining helpers and registering commit callbacks are disabled during final validation. PostgreSQL enforces read-only mode. `ctx.query` accepts a single read usable as a SQL subquery, without semicolons. Pass values as parameters. A thrown check rolls back the whole attempt and discards its observers. Skipped changesets and standalone validation do not schedule checks.
+Reload the data the rule needs. Ent reads run privacy again and bypass caches in this phase. Both application stores call their factories on every access. Joining helpers and registering commit callbacks are disabled during final validation. A thrown check rolls back the whole attempt and discards its observers. Skipped changesets and standalone validation do not schedule checks.
+
+During `validateBeforeCommit`, PostgreSQL enforces read-only mode. SQL passed to `ctx.query`, `loadCustom`, `loadCustomData` or `loadCustomCount` must be a single read that can run as a subquery. Ent rejects any semicolon in the SQL text, even inside a quoted literal or at the end of a statement. Pass values containing semicolons as parameters, for example `await ctx.query("SELECT $1::text AS value", [";"])`.
 
 ### Generated GraphQL mutations
 

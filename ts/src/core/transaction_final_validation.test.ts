@@ -243,6 +243,52 @@ test("silent privacy failures do not register final checks", async () => {
   expect((await rows()).rows).toEqual([{ amount: 10, admin: true }]);
 });
 
+test.each(["save", "saveX"] as const)(
+  "a silently denied %s returns a fresh source for result privacy and preserves prior saves",
+  async (method) => {
+    const original = await make().saveX();
+    const check = jest.fn();
+    const canRead = jest.fn(async (source: FinalAccount) => {
+      const query = new CustomClauseQuery(viewer, {
+        source,
+        name: "accountAccess",
+        loadEntOptions: options,
+        clause: Eq("id", source.id),
+      });
+      return (await query.queryRawCount()) === 1 ? Allow() : Deny();
+    });
+    class PrivateAccount extends FinalAccount {
+      getPrivacyPolicy() {
+        return { rules: [{ apply: () => canRead(this) }] };
+      }
+    }
+    const deniedEdit = async () => {
+      const current = await load(original.id as string);
+      const action = make(30, true, current);
+      action.getPrivacyPolicy = () => AlwaysDenyPrivacyPolicy;
+      action.__failPrivacySilently = () => true;
+      const { loaderOptions } = action.builder.orchestrator.__getOptions();
+      loaderOptions.ent = PrivateAccount;
+      return action;
+    };
+    const control = await deniedEdit();
+    expect((await control[method]())?.data.amount).toBe(10);
+    await withTransactionScope(async () => {
+      await make(20).saveX();
+      const action = checked(await deniedEdit(), check);
+      const result = await action[method]();
+      expect(result?.id).toBe(original.id);
+      expect(result?.data.amount).toBe(10);
+    });
+    expect(canRead).toHaveBeenCalledTimes(2);
+    expect(check).not.toHaveBeenCalled();
+    expect((await rows()).rows).toEqual([
+      { amount: 10, admin: true },
+      { amount: 20, admin: true },
+    ]);
+  },
+);
+
 test("retries recreate registrations and observers only run for the committed attempt", async () => {
   const attempts: number[] = [];
   const observe = jest.fn();
@@ -554,6 +600,25 @@ test("final checks can read the saved state with custom SQL", async () => {
   });
   await expect(save).rejects.toThrow("reject new amount");
   expect((await rows()).rows).toEqual([{ amount: 10, admin: true }]);
+});
+
+test("custom validation reads accept semicolons in bound values only", async () => {
+  const literal = () => loadCustomData(options, "SELECT ';' AS value", context);
+  await expect(
+    withTransactionScope(async () => {
+      expect(await literal()).toEqual([{ value: ";" }]);
+      await checked(make(), async () => {
+        const bound = await loadCustomData(
+          options,
+          { query: "SELECT $1::text AS value", values: [";"] },
+          context,
+        );
+        expect(bound).toEqual([{ value: ";" }]);
+        await literal();
+      }).saveX();
+    }),
+  ).rejects.toThrow("without semicolons");
+  expect((await rows()).rows).toEqual([]);
 });
 
 test("fresh Ent reads enforce privacy again during final validation", async () => {

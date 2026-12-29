@@ -1670,10 +1670,13 @@ export class Orchestrator<
   async returnedRow(): Promise<Data | null> {
     if (this.mainOp && this.mainOp.returnedRow) {
       const row = this.mainOp.returnedRow();
-      // Sibling writes can change the row after RETURNING. Reload its write
-      // projection by key, even if the edit moved it outside transformRead.
+      // Reload after graph invalidation, including rows returned by skipped
+      // edits. Use the write projection even if the row left transformRead.
       // The result still goes through viewer and field privacy below.
-      if (row && getTransactionState()?.written.has(this.options.builder)) {
+      if (
+        row &&
+        getTransactionState()?.executedBuilders.has(this.options.builder)
+      ) {
         const { tableName, key, loaderOptions } = this.options;
         return loadRow({
           tableName,

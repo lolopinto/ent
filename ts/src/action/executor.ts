@@ -384,8 +384,13 @@ async function writeOperations(
       targets.add(key);
     }
     await operation.performWrite(client, context);
-    if (state && !operation.skipped && !state.written.has(operation.builder)) {
-      state.written.add(operation.builder);
+    if (state && !state.executedBuilders.has(operation.builder)) {
+      // A silently denied edit still returns the existing row. Its result
+      // needs a fresh read after invalidation, but it has no write to check.
+      state.executedBuilders.add(operation.builder);
+      if (operation.skipped) {
+        continue;
+      }
       const action = operation.builder.orchestrator.__getOptions().action;
       if (action?.validateBeforeCommit) {
         state.validators.add(action);
