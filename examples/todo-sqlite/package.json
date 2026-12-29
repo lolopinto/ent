@@ -18,8 +18,8 @@
     "compile": "rm -rf dist && tsc -p tsconfig.build.json",
     "start": "docker compose -f docker-compose.dev.yml up --build",
     "sqlite-init": "docker compose -f docker-compose.dev.yml run --rm app npm install",
-    "codegen": "LOCAL_SCRIPT_PATH=true LOCAL_AUTO_SCHEMA=true TSX_TSCONFIG_PATH=./tsconfig.codegen.json DB_CONNECTION_STRING=sqlite:///todo.db go run ../../tsent/main.go codegen",
-    "upgrade": "LOCAL_SCRIPT_PATH=true LOCAL_AUTO_SCHEMA=true TSX_TSCONFIG_PATH=./tsconfig.codegen.json DB_CONNECTION_STRING=sqlite:///todo.db go run ../../tsent/main.go upgrade",
+    "codegen": "LOCAL_SCRIPT_PATH=true LOCAL_AUTO_SCHEMA=true TSX_TSCONFIG_PATH=./tsconfig.codegen.json DB_CONNECTION_STRING=\"sqlite:///$PWD/todo.db\" go run ../../tsent/main.go codegen",
+    "upgrade": "LOCAL_SCRIPT_PATH=true LOCAL_AUTO_SCHEMA=true TSX_TSCONFIG_PATH=./tsconfig.codegen.json DB_CONNECTION_STRING=\"sqlite:///$PWD/todo.db\" go run ../../tsent/main.go upgrade",
     "rebuild-image": "docker compose -f docker-compose.dev.yml build",
     "start-fast": "npm run compile && node dist/graphql/index.js"
   },
