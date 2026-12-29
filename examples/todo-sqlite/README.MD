@@ -4,11 +4,14 @@ Simple TODO app using SQLite.
 
 Extra methods gotten from the [relay example](https://github.com/relayjs/relay-examples/blob/master/todo/data/schema.graphql).
 
-Run locally:
+With the repository's Go, Python and TypeScript dependencies installed,
+run the local CLI from this directory. The codegen tsconfig maps the schema
+and CLI to the same Ent instance for global field types and decorators.
 
 ```shell
- DB_CONNECTION_STRING=sqlite:///todo.db tsent codegen
- ```
+npm run codegen
+npm run compile
+```
 
 ## Docker migrations
 

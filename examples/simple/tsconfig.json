@@ -9,7 +9,7 @@
     "downlevelIteration": true,
     "baseUrl": ".",
     "paths": {
-      "src/*": ["src/*"]
+      "#src/*": ["src/*"]
     },
     "moduleResolution": "node",
     "esModuleInterop": true,

@@ -2,10 +2,14 @@ FROM ghcr.io/lolopinto/ent:v0.3.16-nodejs-24-slim
 
 WORKDIR /app
 COPY package.json package-lock.json ./
-# Until the pinned Ent release includes the upload module, build with
-# docker build --build-context ent-graphql=../../ts/src/graphql .
-RUN --mount=type=bind,from=ent-graphql,target=/ts/src/graphql npm ci --omit=dev
-COPY . .
+# Build against the same Ent package as the in-repo generator.
+# docker build --build-context ent-dist=../../ts/dist .
+RUN --mount=type=bind,from=ent-dist,target=/ent-dist \
+    npm install --ignore-scripts --install-links --package-lock-only /ent-dist && \
+    npm ci --ignore-scripts --install-links
+COPY src ./src
+COPY tsconfig*.json ent.yml ./
 ENV NODE_ENV=production
-RUN ./node_modules/.bin/ent-custom-compiler && node --check dist/graphql/index.js
+RUN ./node_modules/.bin/tsc -p tsconfig.build.json && node --check dist/graphql/index.js
+RUN --mount=type=bind,from=ent-dist,target=/ent-dist npm prune --omit=dev --ignore-scripts --install-links
 CMD ["node", "dist/graphql/index.js"]

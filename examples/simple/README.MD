@@ -37,10 +37,13 @@ docker build -t ent .
 
 Then `npm run start` will build the example image on top of that shared base and boot the app with Bun.
 
-For a production image, run
-`docker build --build-context ent-graphql=../../ts/src/graphql .` from
-`examples/simple`. The extra context supplies the local upload module
-until the pinned Ent release includes it.
+For a production image, build the local Ent package and pass it to Docker
+from `examples/simple`. The example uses APIs added since the pinned release.
+
+```shell
+npm --prefix ../../ts run prepare-code
+docker build --build-context ent-dist=../../ts/dist .
+```
 
 ## Authentication
 
