@@ -23,6 +23,7 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 ### Changed
 
 - Write-only requests use less memory because `ContextCache` allocates storage on demand. Its `loaders`, `loaderWithLoadMany`, and `discardedLoaders` properties remain writable but no longer appear in `Object.keys(cache)` (#2093).
+- Actions that only change scalar fields use less memory, especially when saving many entities in a transaction (#2094).
 - **Breaking for file uploads** — Import the scalar and Express middleware from `@snowtop/ent/graphql/upload` and remove `graphql-upload`. Multipart clients must send `GraphQL-Require-Preflight: true`. Both transports enforce finite limits and reject batches, file deduplication and repeated upload variables. See the [file upload guide](docs/docs/custom-graphql/file-uploads.md) (#2088).
 - **Breaking for custom PostgreSQL extension parsers** — Ent now calls the scalar parser only for non-null elements of extension arrays, including nested arrays. Handle SQL `NULL` as `null` in the returned array and move any fallback logic out of the parser (#2083).
 - **Breaking for direct imports of `initializeExtensions`** — `initializeExtensions(pool, extensions)` now returns a map of parsers keyed by PostgreSQL type OID. Remove the driver argument and install the returned parsers on your pool, or use `registerExtensionRuntime` before Ent opens its pool (#2083).
@@ -54,8 +55,10 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 - custom-query privacy uses only an explicit constructor source; GraphQL connection parents do not supply an authorization source (#2049).
 - release `@snowtop/ent` 0.2.16 with the patched YAML parser and refreshed dependencies, and `@snowtop/ent-graphql-tests` 0.1.1 with patched Express; update examples and companion package pins to these releases (#2048).
 - escape JSON member names in query helpers; interpret `$`-prefixed SQLite member names literally instead of as paths (#2053).
+- Ent uses less memory to build SQL filters and process single-item query batches (#2096).
 - release `auto_schema` 0.0.42 with Mako 1.4.3 to address template path traversal; update example images to Docker v0.3.14 (#2048).
 - redact cache-hit keys and missing-row lookup values, retaining opaque lookup identifiers for diagnostics; metrics cache-hit keys are opaque process-local identities, while batch metrics provide stable structural loader names and optional process-local loader IDs. Dynamic clauses need an explicit instanceKey to correlate configurations across loader instances (#2054).
+- Requests that load entities only by ID or only by filters now use less memory. SQLite writes and PostgreSQL conflict reloads also avoid creating unused loaders (#2095).
 
 ### Fixed
 

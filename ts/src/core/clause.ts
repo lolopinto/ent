@@ -42,8 +42,8 @@ function renderCol<T extends Data, K = keyof T>(
   return col;
 }
 
-interface simpleClauseOptions<T extends Data, K = keyof T> {
-  handleNull?: Clause<T, K>;
+interface simpleClauseOptions {
+  handleNull?: typeof isNullClause;
   jsonType?: JSONStorage;
   overrideAlias?: string | null;
 }
@@ -53,34 +53,35 @@ class simpleClause<T extends Data, K = keyof T> implements Clause<T, K> {
     protected col: K,
     value: any,
     private op: string,
-    private opts?: simpleClauseOptions<T, K>,
+    opts?: simpleClauseOptions,
   ) {
     this.parameter =
-      value instanceof SQLParameter ? value : new SQLParameter(value, opts?.jsonType);
+      value instanceof SQLParameter
+        ? value
+        : new SQLParameter(value, opts?.jsonType);
+    this.overrideAlias = opts?.overrideAlias;
+    // Sensitive values and preformatted parameters can wrap SQL NULL.
+    if (this.parameter.value === null && opts?.handleNull) {
+      this.nullClause = new opts.handleNull<T, K>(col, this.overrideAlias);
+    }
   }
 
   private readonly parameter: SQLParameter;
+  private readonly overrideAlias?: string | null;
+  private readonly nullClause?: Clause<T, K>;
 
   clause(idx: number, alias?: string): string {
-    const nullClause = this.nullClause();
-    if (nullClause) {
-      return nullClause.clause(idx, alias);
+    if (this.nullClause) {
+      return this.nullClause.clause(idx, alias);
     }
     if (DB.getDialect() === Dialect.Postgres) {
-      return `${renderCol(this.col, this.opts?.overrideAlias, alias)} ${
+      return `${renderCol(this.col, this.overrideAlias, alias)} ${
         this.op
       } ${this.parameter.postgresPlaceholder(idx)}`;
     }
-    return `${renderCol(this.col, this.opts?.overrideAlias, alias)} ${
+    return `${renderCol(this.col, this.overrideAlias, alias)} ${
       this.op
     } ?`;
-  }
-
-  private nullClause() {
-    if (!this.opts?.handleNull || this.parameter.value !== null) {
-      return;
-    }
-    return this.opts.handleNull;
   }
 
   columns(): K[] {
@@ -88,27 +89,27 @@ class simpleClause<T extends Data, K = keyof T> implements Clause<T, K> {
   }
 
   values(): any[] {
-    const nullClause = this.nullClause();
-    if (nullClause) {
-      return nullClause.values();
+    if (this.nullClause) {
+      return this.nullClause.values();
     }
     return [this.parameter.value];
   }
 
   logValues(): any[] {
-    const nullClause = this.nullClause();
-    if (nullClause) {
-      return nullClause.logValues();
+    if (this.nullClause) {
+      return this.nullClause.logValues();
     }
     return [this.parameter.logValue];
   }
 
   instanceKey(): string {
-    const nullClause = this.nullClause();
-    if (nullClause) {
-      return nullClause.instanceKey();
+    if (this.nullClause) {
+      return this.nullClause.instanceKey();
     }
-    return this.parameter.instanceKey(renderCol(this.col, this.opts?.overrideAlias), this.op);
+    return this.parameter.instanceKey(
+      renderCol(this.col, this.overrideAlias),
+      this.op,
+    );
   }
 }
 
@@ -769,7 +770,7 @@ export function Eq<T extends Data, K = keyof T>(
   jsonType?: JSONStorage,
 ): Clause<T, K> {
   return new simpleClause<T, K>(col, value, "=", {
-    handleNull: new isNullClause(col, overrideAlias),
+    handleNull: isNullClause,
     overrideAlias,
     jsonType,
   });
@@ -794,7 +795,7 @@ export function ExtensionEq<T extends Data, K = keyof T>(
   overrideAlias?: string | null,
 ): Clause<T, K> {
   return new simpleClause(col, value, extensionEqualityOperator(extension), {
-    handleNull: new isNullClause(col, overrideAlias),
+    handleNull: isNullClause,
     overrideAlias,
   });
 }
@@ -880,7 +881,7 @@ export function NotEq<T extends Data, K = keyof T>(
   overrideAlias?: string | null,
 ): Clause<T, K> {
   return new simpleClause<T, K>(col, value, "!=", {
-    handleNull: new isNotNullClause(col, overrideAlias),
+    handleNull: isNotNullClause,
     overrideAlias,
   });
 }
@@ -1287,7 +1288,7 @@ export function JSONKeyExists<T extends Data, K = keyof T>(
 ): Clause<T, K> {
   return new simpleClause(dbCol, val, "?", {
     // TODO ola: does isNullClause make sense here???
-    handleNull: new isNullClause(dbCol, overrideAlias),
+    handleNull: isNullClause,
     overrideAlias,
   });
 }
@@ -1542,7 +1543,7 @@ export function Add<T extends Data, K = keyof T>(
   overrideAlias?: string | null,
 ): Clause<T, K> {
   return new simpleClause(col, value, "+", {
-    handleNull: new isNullClause(col, overrideAlias),
+    handleNull: isNullClause,
     overrideAlias,
   });
 }
@@ -1553,7 +1554,7 @@ export function Subtract<T extends Data, K = keyof T>(
   overrideAlias?: string | null,
 ): Clause<T, K> {
   return new simpleClause(col, value, "-", {
-    handleNull: new isNullClause(col, overrideAlias),
+    handleNull: isNullClause,
     overrideAlias,
   });
 }
@@ -1564,7 +1565,7 @@ export function Multiply<T extends Data, K = keyof T>(
   overrideAlias?: string | null,
 ): Clause<T, K> {
   return new simpleClause(col, value, "*", {
-    handleNull: new isNullClause(col, overrideAlias),
+    handleNull: isNullClause,
     overrideAlias,
   });
 }
@@ -1575,7 +1576,7 @@ export function Divide<T extends Data, K = keyof T>(
   overrideAlias?: string | null,
 ): Clause<T, K> {
   return new simpleClause(col, value, "/", {
-    handleNull: new isNullClause(col, overrideAlias),
+    handleNull: isNullClause,
     overrideAlias,
   });
 }
@@ -1586,7 +1587,7 @@ export function Modulo<T extends Data, K = keyof T>(
   overrideAlias?: string | null,
 ): Clause<T, K> {
   return new simpleClause(col, value, "%", {
-    handleNull: new isNullClause(col, overrideAlias),
+    handleNull: isNullClause,
     overrideAlias,
   });
 }

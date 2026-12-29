@@ -146,6 +146,41 @@ const createUser = async (map: Map<string, any>): Promise<User> => {
 };
 
 function commonTests() {
+  test("edge misses, clears and scalar builds leave edge storage unused", async () => {
+    const builder = getLoggedInBuilder();
+    const o = builder.orchestrator;
+    const insert = WriteOperation.Insert;
+    expect(o.getInputEdges("edge", insert)).toEqual([]);
+    o.clearInputEdges("edge", insert);
+    builder.updateInput({ FirstName: "new" });
+    expect(getOperations(await builder.build())).toHaveLength(1);
+    expect(o["edgeSet"]).toBeUndefined();
+    expect(o["edges"]).toBeUndefined();
+    expect(o["conditionalEdges"]).toBeUndefined();
+    expect(o["fieldEdgeInputs"]).toBeUndefined();
+    expect(o["fieldEdges"]).toBeUndefined();
+  });
+
+  test("a conditional-only insert builds the inverse without a regular queue", async () => {
+    const builder = new SimpleBuilder(
+      new LoggedOutViewer(),
+      UserSchema,
+      new Map([
+        ["FirstName", "Jon"],
+        ["LastName", "Snow"],
+      ]),
+      WriteOperation.Insert,
+      null,
+    );
+    const o = builder.orchestrator;
+    o.setOnConflictOptions({ onConflictCols: ["id"] });
+    o.addOutboundEdge("other", "edge", "User", { conditional: true });
+    expect(o.getInputEdges("edge", WriteOperation.Insert)).toEqual([]);
+    expect(getOperations(await builder.build())).toHaveLength(3);
+    expect(o["edges"]).toBeUndefined();
+    expect(o["conditionalEdges"]?.size).toBe(1);
+  });
+
   describe("inbound edge", () => {
     test("no options", async () => {
       const builder = getLoggedInBuilder();
