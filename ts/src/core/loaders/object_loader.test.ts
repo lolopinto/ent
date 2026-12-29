@@ -755,6 +755,38 @@ function commonTests() {
     );
   });
 
+  test.each([
+    true,
+    false,
+  ])("loadMany returns a row or miss for every repeated ID (context %s)", async (withContext) => {
+    await create(1);
+    await create(2);
+    const one = { id: 1, first_name: "Jon" };
+    const two = { id: 2, first_name: "Jon" };
+    const loader = getNewLoader(withContext);
+    expect(await loader.loadMany([1, 2, 1])).toEqual([one, two, one]);
+    expect(await loader.loadMany([2, 2, 2])).toEqual([two, two, two]);
+    expect(await loader.loadMany([3, 1, 3, 2])).toEqual([null, one, null, two]);
+  });
+
+  test("direct loadMany preserves duplicates across batch boundaries", async () => {
+    await create(1);
+    await create(2);
+    const previous = getLoaderMaxBatchSize();
+    try {
+      setLoaderMaxBatchSize(2);
+      const ids = [2, 1, 3, 2, 1, 3, 2];
+      const rows = await getNewLoader(false).loadMany(ids);
+      const one = { id: 1, first_name: "Jon" };
+      const two = { id: 2, first_name: "Jon" };
+      expect(rows).toEqual([two, one, null, two, one, null, two]);
+      const queries = ml.logs.filter((log) => log?.query);
+      expect(queries.map((log) => log.values)).toEqual([[2, 1], [3]]);
+    } finally {
+      setLoaderMaxBatchSize(previous);
+    }
+  });
+
   test("single ID batches keep misses and reject unexpected keys", async () => {
     await create();
     const loader = getNewLoader(false);
