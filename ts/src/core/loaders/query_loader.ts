@@ -21,6 +21,7 @@ import {
   orderByHasExpressions,
 } from "../query_impl";
 import {
+  createBatchGroups,
   createLoaderCacheMap,
   InstrumentedDataLoader,
   getCustomLoader,
@@ -104,13 +105,7 @@ function createLoader<K extends any>(
         return [rows];
       }
 
-      let m = new Map<K, number>();
-      let result: Data[][] = [];
-      for (let i = 0; i < keys.length; i++) {
-        result.push([]);
-        // store the index....
-        m.set(keys[i], i);
-      }
+      const { byKey, results } = createBatchGroups<K, Data>(keys);
 
       const col = options.groupCol;
       const effectiveOrderBy = getOrderByLocal(options, queryOptions);
@@ -145,16 +140,16 @@ function createLoader<K extends any>(
       );
       for (const row of rows) {
         const srcID = row[col];
-        const idx = m.get(srcID);
+        const group = byKey.get(srcID);
         delete row.row_num;
-        if (idx === undefined) {
+        if (!group) {
           throw new Error(
             `malformed query. got ${srcID} back but didn't query for it`,
           );
         }
-        result[idx].push(row);
+        group.push(row);
       }
-      return result;
+      return results;
     },
     loaderOptions,
     {
