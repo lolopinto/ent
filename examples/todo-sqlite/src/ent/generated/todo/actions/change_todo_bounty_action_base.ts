@@ -80,18 +80,24 @@ export class ChangeTodoBountyActionBase
     input: ChangeTodoBountyRelativeInput,
   ) {
     this.viewer = viewer;
-    let expressions = new Map<string, Clause>();
+    const expressions = new Map<string, Clause>();
     const data = todo.___getRawDBData();
-    // @ts-expect-error converted below
-    this.input = input;
+    // Preserve the caller's relative operands across retries. Copy only
+    // when the first expression needs an absolute value for the builder.
+    let convertedInput: ChangeTodoBountyRelativeInput | undefined;
     if (input.bounty !== undefined) {
-      input.bounty = maybeConvertRelativeInputPlusExpressions(
+      const value = maybeConvertRelativeInputPlusExpressions(
         input.bounty,
         "bounty",
         data.bounty,
         expressions,
       );
+      if (expressions.has("bounty")) {
+        convertedInput ??= { ...input };
+        convertedInput.bounty = value;
+      }
     }
+    this.input = (convertedInput ?? input) as ChangeTodoBountyInput;
     this.builder = new TodoBuilder(
       this.viewer,
       WriteOperation.Edit,

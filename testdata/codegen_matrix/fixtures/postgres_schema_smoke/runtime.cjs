@@ -26,11 +26,48 @@ async function run() {
   const db = DB.getInstance();
   assert.equal(db.db.runtime, typeof Bun === "undefined" ? "node" : "bun");
   assert.equal(db.db.postgresDriver, process.env.ENT_POSTGRES_DRIVER);
-  const { SearchDocument } = require("./src/ent");
+  const { Account, SearchDocument } = require("./src/ent");
   const Create =
     require("./src/ent/search_document/actions/create_search_document_action").default;
   const schema = require("./src/graphql/generated/schema").default;
   const viewer = new IDViewer("11111111-1111-4111-8111-111111111111");
+
+  // Replay the same generated relative input after a competing debit.
+  const CreateUser = require("./src/ent/user/actions/create_user_action").default;
+  const CreateAccount =
+    require("./src/ent/account/actions/create_account_action").default;
+  const EditAccount =
+    require("./src/ent/account/actions/edit_account_action").default;
+  const owner = await CreateUser.create(viewer, {
+    emailAddress: "debit@example.com",
+  }).saveX();
+  const account = await CreateAccount.create(viewer, {
+    ownerId: owner.id,
+    accountNumber: "retry",
+    balance: 100,
+  }).saveX();
+  const input = { balance: { subtract: 30 } };
+  const outside = db.getPool();
+  const attempts = [];
+  await withTransactionScope(
+    async (tx) => {
+      attempts.push(tx.attempt);
+      const fresh = await Account.loadX(viewer, account.id);
+      const debit = EditAccount.create(viewer, fresh, input);
+      if (!tx.attempt) {
+        await outside.query(
+          "UPDATE matrix_core_accounts SET balance = balance - 20 WHERE id = $1",
+          [account.id],
+        );
+      }
+      await debit.saveX();
+    },
+    { maxRetries: 1 },
+  );
+  assert.deepEqual(attempts, [0, 1]);
+  assert.equal((await Account.loadX(viewer, account.id)).balance, 50);
+  assert.deepEqual(input, { balance: { subtract: 30 } });
+
   // Create privacy runs before a trigger can fill required columns.
   const CreateReminder =
     require("./src/ent/reminder/actions/create_reminder_action").default;

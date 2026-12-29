@@ -36,6 +36,8 @@ The same code runs on PostgreSQL and SQLite. The default isolation level is `"se
 | Retryable conflicts | Serialization failure (`40001`) or deadlock (`40P01`) | `SQLITE_BUSY` and its extended codes |
 | SQL parameters | `$1`, `$2`, … | `?`, `?`, … |
 
+Construct a new action with a freshly loaded Ent on every attempt. Generated edit actions preserve relative inputs such as `{ balance: { subtract: 30 } }` and recalculate the balance from that attempt's row. Run `tsent codegen --write-all` with the updated generator to refresh existing actions. Until then, create a new input object inside the callback on each attempt.
+
 Keep external effects such as sending emails out of the callback and its triggers. Commit errors with an unknown outcome and observer errors do not trigger replay.
 
 On SQLite, Ent reserves its single connection across every `await`, including for in-memory databases. Other asynchronous Ent reads and saves on that connection wait for release. Direct synchronous access fails while the connection is reserved. Keep scopes short and avoid waiting for another request that needs the same connection. Ent temporarily disables SQLite's blocking busy timeout and waits asynchronously between retries. It restores the connection settings on release.

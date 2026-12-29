@@ -85,26 +85,36 @@ export class EditNoteChunkActionBase
     input: NoteChunkEditRelativeInput,
   ) {
     this.viewer = viewer;
-    let expressions = new Map<string, Clause>();
+    const expressions = new Map<string, Clause>();
     const data = noteChunk.___getRawDBData();
-    // @ts-expect-error converted below
-    this.input = input;
+    // Preserve the caller's relative operands across retries. Copy only
+    // when the first expression needs an absolute value for the builder.
+    let convertedInput: NoteChunkEditRelativeInput | undefined;
     if (input.ordinal !== undefined) {
-      input.ordinal = maybeConvertRelativeInputPlusExpressions(
+      const value = maybeConvertRelativeInputPlusExpressions(
         input.ordinal,
         "ordinal",
         data.ordinal,
         expressions,
       );
+      if (expressions.has("ordinal")) {
+        convertedInput ??= { ...input };
+        convertedInput.ordinal = value;
+      }
     }
     if (input.tokenCount !== undefined) {
-      input.tokenCount = maybeConvertRelativeInputPlusExpressions(
+      const value = maybeConvertRelativeInputPlusExpressions(
         input.tokenCount,
         "token_count",
         data.token_count,
         expressions,
       );
+      if (expressions.has("token_count")) {
+        convertedInput ??= { ...input };
+        convertedInput.tokenCount = value;
+      }
     }
+    this.input = (convertedInput ?? input) as NoteChunkEditInput;
     this.builder = new NoteChunkBuilder(
       this.viewer,
       WriteOperation.Edit,

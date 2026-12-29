@@ -87,18 +87,24 @@ export class EditPlaceReviewActionBase
     input: PlaceReviewEditRelativeInput,
   ) {
     this.viewer = viewer;
-    let expressions = new Map<string, Clause>();
+    const expressions = new Map<string, Clause>();
     const data = placeReview.___getRawDBData();
-    // @ts-expect-error converted below
-    this.input = input;
+    // Preserve the caller's relative operands across retries. Copy only
+    // when the first expression needs an absolute value for the builder.
+    let convertedInput: PlaceReviewEditRelativeInput | undefined;
     if (input.rating !== undefined) {
-      input.rating = maybeConvertRelativeInputPlusExpressions(
+      const value = maybeConvertRelativeInputPlusExpressions(
         input.rating,
         "rating",
         data.rating,
         expressions,
       );
+      if (expressions.has("rating")) {
+        convertedInput ??= { ...input };
+        convertedInput.rating = value;
+      }
     }
+    this.input = (convertedInput ?? input) as PlaceReviewEditInput;
     this.builder = new PlaceReviewBuilder(
       this.viewer,
       WriteOperation.Edit,

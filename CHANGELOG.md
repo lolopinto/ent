@@ -74,6 +74,7 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 
 ### Fixed
 
+- Generated edit actions now preserve relative inputs like `{ balance: { subtract: 30 } }` so a retry applies the debit to the latest balance. Run `tsent codegen --write-all` with the updated generator to refresh existing actions (#2109).
 - `ObjectLoader.loadMany()` without a context now returns the matching row at every position where an ID repeats, even across batches (#2100).
 - Filtered queries and counts now stay separate in a shared context, and late reads can no longer restore stale rows or edges after a write (#2090).
 - Upserts preserve multiple conditional edges of the same type on insert and skip them on conflict, including edges added before calling `upsert_BETA` or `upsert_BETAX`. Validators and triggers can inspect and clear both regular and conditional inputs (#2097).

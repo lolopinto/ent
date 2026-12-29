@@ -174,16 +174,23 @@ export class {{$actionName}} implements {{useTypeImport "Action"}}<{{$node}}, {{
     this.viewer = viewer;
     {{ if $hasInput -}}
       {{if $inputWithRelative -}}
-          let expressions = new Map<string, {{useTypeImport "Clause"}}>();
+          const expressions = new Map<string, {{useTypeImport "Clause"}}>();
           const data = {{$instance}}.___getRawDBData();
-          // @ts-expect-error converted below
-          this.input = input;
+          // Preserve the caller's relative operands across retries. Copy only
+          // when the first expression needs an absolute value for the builder.
+          let convertedInput: {{$constructorInput}} | undefined;
         {{ range $field := $inputWithRelative.FieldsWithRelative -}}
-          {{/* TODO this is sadly not generic even though everything else here is generic... */ -}}
-          if (input.{{$field.TsBuilderFieldName}} !== undefined) {
-            input.{{$field.TsBuilderFieldName}} = {{useImport "maybeConvertRelativeInputPlusExpressions"}}(input.{{$field.TsBuilderFieldName}}, '{{$field.GetDbColName}}', data.{{$field.GetDbColName}}, expressions);
+          {{ $name := $field.TsBuilderFieldName -}}
+          {{ $column := $field.GetDbColName -}}
+          if (input.{{$name}} !== undefined) {
+            const value = {{useImport "maybeConvertRelativeInputPlusExpressions"}}(input.{{$name}}, '{{$column}}', data.{{$column}}, expressions);
+            if (expressions.has('{{$column}}')) {
+              convertedInput ??= { ...input };
+              convertedInput.{{$name}} = value;
+            }
           }
         {{ end -}}
+          this.input = (convertedInput ?? input) as {{$inputName}};
       {{ else -}}
         this.input = input;
       {{ end -}}
