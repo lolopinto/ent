@@ -9,18 +9,38 @@ Loader is the core primitive of data fetching used by the framework. It's used b
 
 This section is only relevant when writing [custom queries](/docs/custom-data-access/custom-queries) or to peek under the hood to figure out how things work.
 
-The Loader API looks like this:
+## Loader API
 
 ```ts
+export type LoadManyResult<V> = Array<V | Error>;
+
 export interface Loader<T, V> {
   context?: Context;
   load(key: T): Promise<V>;
-  loadMany?(keys: T[]): Promise<(V | null)[]>;
+  loadMany?(keys: T[]): Promise<LoadManyResult<V | null>>;
   clearAll(): any;
 }
 ```
 
-Most Loaders use [DataLoader](https://github.com/graphql/dataloader) to fetch data but that's an implementation detail. The Loader API is agnostic to how data is fetched and if it's cached. 
+### Handling batch results
+
+When a loader implements `loadMany(keys)`, each result corresponds to the key at the same position. A missing row can produce `null`. A [DataLoader](https://github.com/graphql/dataloader)-backed batch can resolve with an `Error` for a failed key alongside successful results. A direct database read without a context can also reject the whole batch.
+
+```ts
+if (loader.loadMany) {
+  const results = await loader.loadMany(keys);
+  for (const result of results) {
+    if (result instanceof Error) {
+      throw result;
+    }
+    if (result !== null) {
+      // Use the loaded value.
+    }
+  }
+}
+```
+
+Generated entity methods such as `User.loadMany(viewer, ...ids)` return a `Map<ID, User>` keyed by stored ID. They omit missing or inaccessible entities and propagate database errors.
 
 ## LoaderFactory
 
