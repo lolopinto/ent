@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -139,4 +140,158 @@ test("an included config outside src changes the inferred output directory", () 
   put("tsconfig.json", '{"compilerOptions":{"outDir":"lib"}}');
   const pkg = planImportMigration(root).get(file("package.json"))!;
   expect(JSON.parse(pkg).imports["#src/*"].default).toBe("./lib/src/*.js");
+});
+
+test.each([
+  "module",
+  "commonjs",
+])("compiled %s aliases follow transitive inputs outside include", (type) => {
+  put("package.json", JSON.stringify({ type }));
+  put(
+    "tsconfig.json",
+    JSON.stringify({
+      compilerOptions: {
+        module: "NodeNext",
+        outDir: "dist",
+        types: [],
+        skipLibCheck: true,
+      },
+      include: ["src/**/*"],
+    }),
+  );
+  put("ent.config.ts", 'export const prefix = "real";');
+  put("src/types.d.ts", "export type Name = string;");
+  put(
+    "src/ent/user.ts",
+    [
+      'import type { Name } from "src/types";',
+      'import { prefix } from "../../ent.config";',
+      'export const name: Name = prefix + " User";',
+    ].join("\n"),
+  );
+  put("src/main.ts", 'import {name} from "src/ent/user"; console.log(name);');
+  for (const [target, text] of planImportMigration(root)) {
+    fs.writeFileSync(target, text);
+  }
+  expect(
+    JSON.parse(fs.readFileSync(file("package.json"), "utf8")).imports["#src/*"]
+      .default,
+  ).toBe("./dist/src/*.js");
+  expect(planImportMigration(root).size).toBe(0);
+  execFileSync(process.execPath, [
+    require.resolve("typescript/bin/tsc"),
+    "-p",
+    root,
+  ]);
+  expect(
+    execFileSync(process.execPath, [file("dist/src/main.js")], {
+      encoding: "utf8",
+    }).trim(),
+  ).toBe("real User");
+}, 20000);
+
+test.each([
+  "#src/ent/user",
+  "#src/ent/*",
+  "#src/*/user",
+])("rejects a package mapping that shadows a migrated alias (%s)", (key) => {
+  put("src/main.ts", 'import "src/ent/user";');
+  put("package.json", JSON.stringify({ imports: { [key]: "./double.js" } }));
+  expect(() => planImportMigration(root)).toThrow(
+    /#src\/ent\/user.*package.json/,
+  );
+  expect(planImportMigration(root, true).get(file("src/main.ts"))).toBe(
+    'import "./ent/user.js";',
+  );
+});
+
+test.each([
+  "#src/ent/user",
+  "#src/ent/*",
+  "#src/*/user",
+])("rejects a TypeScript path that shadows a migrated alias (%s)", (key) => {
+  put("src/main.ts", 'import "src/ent/user";');
+  put("src/double.ts", "export class TestDouble {}");
+  put(
+    "tsconfig.json",
+    JSON.stringify({
+      compilerOptions: {
+        rootDir: "src",
+        outDir: "dist",
+        paths: { [key]: ["./src/double.ts"] },
+      },
+    }),
+  );
+  expect(() => planImportMigration(root)).toThrow(
+    /#src\/ent\/user.*tsconfig.json/,
+  );
+});
+
+test("resolves inherited paths relative to the config that defines them", () => {
+  put("src/main.ts", 'import "src/ent/user";');
+  put("base/src/ent/user.ts", "export class TestDouble {}");
+  put(
+    "base/tsconfig.json",
+    '{"compilerOptions":{"paths":{"#src/*":["./src/*"]}}}',
+  );
+  put(
+    "tsconfig.json",
+    '{"extends":"./base/tsconfig.json","compilerOptions":{"rootDir":".","outDir":"dist"}}',
+  );
+  expect(() => planImportMigration(root)).toThrow(
+    /#src\/ent\/user.*tsconfig.json/,
+  );
+});
+
+test("ignores unrelated and less specific mappings", () => {
+  put("src/main.ts", 'import "src/ent/user";');
+  put(
+    "package.json",
+    JSON.stringify({
+      imports: { "#src/other/*": "./other/*.js", "#*": "./*.js" },
+    }),
+  );
+  put(
+    "tsconfig.json",
+    JSON.stringify({
+      compilerOptions: {
+        rootDir: "src",
+        outDir: "dist",
+        paths: { "#src/ent/admin": ["./admin.ts"], "*": ["./*"] },
+      },
+    }),
+  );
+  expect(planImportMigration(root).get(file("src/main.ts"))).toBe(
+    'import "#src/ent/user";',
+  );
+});
+
+test.each([
+  false,
+  true,
+])("declarations work in erased type references (relative=%s)", (relative) => {
+  put("src/types.d.ts", "export interface Options {}");
+  put(
+    "src/ent/types.ts",
+    [
+      'import type { Options } from "src/types";',
+      'export type { Options } from "src/types.d.ts";',
+      'type T = import("src/types").Options;',
+      'type Local = import("../types").Options;',
+    ].join("\n"),
+  );
+  const changes = planImportMigration(root, relative);
+  expect(changes.get(file("src/ent/types.ts"))).toBe(
+    [
+      'import type { Options } from "../types.js";',
+      'export type { Options } from "../types.js";',
+      'type T = import("../types.js").Options;',
+      'type Local = import("../types.js").Options;',
+    ].join("\n"),
+  );
+  expect(changes.has(file("tsconfig.json"))).toBe(false);
+  put("src/main.ts", 'import "src/types";');
+  expect(() => planImportMigration(root, relative)).toThrow(
+    "cannot resolve src/types",
+  );
 });

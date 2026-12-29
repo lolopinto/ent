@@ -41,7 +41,7 @@ try {
     writeFileSync(join(app, "package.json"), '{"type":"module"}');
     writeFileSync(
       join(app, "tsconfig.json"),
-      '{"compilerOptions":{"outDir":"dist","module":"NodeNext"}}',
+      '{"compilerOptions":{"outDir":"dist","module":"NodeNext","target":"ES2022","skipLibCheck":true,"types":[]}}',
     );
     writeFileSync(
       join(src, "ready.ts"),
@@ -78,6 +78,18 @@ try {
       { cwd: app, input: "", encoding: "utf8" },
     );
     assert.equal(JSON.parse(result).queries[0].gqlName, "isReady");
+    // Compile the migrated project before any dist files exist. NodeNext must
+    // resolve #src/ready back to its source without an ambiguous root (TS2210).
+    execFileSync(
+      process.execPath,
+      [resolve("node_modules/typescript/bin/tsc"), "-p", "."],
+      { cwd: app, stdio: "inherit" },
+    );
+    execFileSync(
+      process.execPath,
+      [resolve(app, "dist/graphql/resolvers/resolver.js")],
+      { cwd: app, stdio: "inherit" },
+    );
   }
   copyFileSync("scripts/package_consumer.mjs", join(app, "consumer.mjs"));
   const runtime = process.argv.includes("--bun") ? "bun" : process.execPath;

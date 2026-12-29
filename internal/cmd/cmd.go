@@ -57,16 +57,16 @@ type CommandInfo struct {
 }
 
 func GetCommandInfo(dirPath string, fromTest bool) (*CommandInfo, error) {
-	return getCommandInfo(dirPath, fromTest, !fromTest)
+	return getCommandInfo(dirPath, fromTest, false)
 }
 
 // Import migration has to work before ent.config.ts or its imports can load.
-// Select the launcher from the environment and YAML only.
+// Honor the environment and YAML, otherwise use an installed launcher.
 func MigrationCommandInfo(dirPath string) (*CommandInfo, error) {
-	return getCommandInfo(dirPath, false, false)
+	return getCommandInfo(dirPath, false, true)
 }
 
-func getCommandInfo(dirPath string, fromTest, readProject bool) (*CommandInfo, error) {
+func getCommandInfo(dirPath string, fromTest, migration bool) (*CommandInfo, error) {
 	var cfg *runtimeConfig
 	if !fromTest {
 		var err error
@@ -78,11 +78,21 @@ func getCommandInfo(dirPath string, fromTest, readProject bool) (*CommandInfo, e
 	if cfg == nil {
 		cfg = &runtimeConfig{}
 	}
+	// Migration cannot evaluate the TypeScript config to discover a Bun-only
+	// project. Fall back only when Node is absent, before running any script.
+	// ResolveRuntime still applies explicit environment overrides last.
+	if migration && cfg.Runtime == "" {
+		_, nodeErr := exec.LookPath("node")
+		_, bunErr := exec.LookPath("bun")
+		if nodeErr != nil && bunErr == nil {
+			cfg.Runtime = string(codegenapi.RuntimeBun)
+		}
+	}
 	target, driver, err := codegenapi.ResolveRuntime(cfg.Runtime, cfg.PostgresDriver)
 	if err != nil {
 		return nil, err
 	}
-	if readProject {
+	if !fromTest && !migration {
 		target, driver, err = ProjectRuntime(dirPath, target, driver)
 		if err != nil {
 			return nil, err

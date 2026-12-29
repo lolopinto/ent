@@ -32,15 +32,31 @@ function isModuleSpecifier(node: ts.StringLiteralLike) {
   );
 }
 
+// Only references that TypeScript erases can point at a declaration with no
+// corresponding runtime file. An ordinary import can survive transpilation.
+function isErasedReference(node: ts.StringLiteralLike) {
+  const parent = node.parent;
+  if (ts.isImportDeclaration(parent)) {
+    return parent.importClause?.isTypeOnly;
+  }
+  if (ts.isExportDeclaration(parent)) {
+    return parent.isTypeOnly;
+  }
+  if (ts.isExternalModuleReference(parent)) {
+    return parent.parent.isTypeOnly;
+  }
+  return ts.isLiteralTypeNode(parent) && ts.isImportTypeNode(parent.parent);
+}
+
 function rewriteFile(
   root: string,
   file: string,
   source: string,
   relative: boolean,
+  aliases: Set<string>,
 ) {
   const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
   const edits: Edit[] = [];
-  let usesAlias = false;
   function visit(node: ts.Node) {
     if (ts.isStringLiteralLike(node) && isModuleSpecifier(node)) {
       const spec = node.text;
@@ -57,9 +73,10 @@ function rewriteFile(
           { moduleResolution: ts.ModuleResolutionKind.Node10 },
           ts.sys,
         ).resolvedModule?.resolvedFileName;
+        const declaration = target && /\.d\.[cm]?ts$/.test(target);
         if (
           !target ||
-          /\.d\.[cm]?ts$/.test(target) ||
+          (declaration && !isErasedReference(node)) ||
           !/\.[cm]?tsx?$/.test(target)
         ) {
           if (bare) {
@@ -76,14 +93,15 @@ function rewriteFile(
         if (
           bare &&
           !relative &&
+          !declaration &&
           local.startsWith("src/") &&
           local.endsWith(".ts")
         ) {
-          usesAlias = true;
           next = "#" + local.slice(0, -3);
+          aliases.add(next);
         } else {
           next = slash(path.relative(path.dirname(file), target)).replace(
-            /\.([cm]?)tsx?$/,
+            /(?:\.d)?\.([cm]?)tsx?$/,
             ".$1js",
           );
           if (!next.startsWith("../")) {
@@ -101,7 +119,7 @@ function rewriteFile(
     ts.forEachChild(node, visit);
   }
   visit(tree);
-  return { text: applyEdits(source, edits), usesAlias };
+  return applyEdits(source, edits);
 }
 
 function setJSON(text: string, keys: string[], value: unknown) {
@@ -137,11 +155,93 @@ function* sourceFiles(dir: string): Generator<string> {
   }
 }
 
+// TypeScript follows imports beyond the files matched by "include". Read the
+// proposed sources in memory so even newly fixed NodeNext imports participate.
+function inferRootDir(
+  config: ts.ParsedCommandLine,
+  src: string,
+  changes: Map<string, string>,
+) {
+  const options = {
+    ...config.options,
+    // The package imports map cannot be written until we know the emit path.
+    paths: { ...config.options.paths, "#src/*": [path.join(src, "*.ts")] },
+  };
+  const host = ts.createCompilerHost(options);
+  host.readFile = (name) =>
+    changes.get(path.resolve(name)) ?? ts.sys.readFile(name);
+  const program = ts.createProgram({
+    rootNames: config.fileNames,
+    projectReferences: config.projectReferences,
+    options,
+    host,
+  });
+  let common: string | undefined;
+  for (const file of program.getSourceFiles()) {
+    if (
+      file.isDeclarationFile ||
+      program.isSourceFileFromExternalLibrary(file)
+    ) {
+      continue;
+    }
+    common ??= path.dirname(file.fileName);
+    while (!isWithin(common, file.fileName)) {
+      const parent = path.dirname(common);
+      if (parent === common) {
+        throw new Error(
+          "Cannot infer rootDir across volumes. Run with --relative.",
+        );
+      }
+      common = parent;
+    }
+  }
+  if (!common) {
+    throw new Error("Set compilerOptions.rootDir or run with --relative.");
+  }
+  return common;
+}
+
+function isWithin(dir: string, file: string) {
+  const rel = path.relative(dir, file);
+  return (
+    rel !== ".." && !rel.startsWith(".." + path.sep) && !path.isAbsolute(rel)
+  );
+}
+
+// Exact keys and narrower patterns can win over #src/* in Node or TypeScript.
+// Leave unrelated mappings and broader fallbacks (e.g. "*") alone.
+function checkAliasConflicts(
+  aliases: Set<string>,
+  mappings: Record<string, unknown> | undefined,
+  file: string,
+) {
+  for (const key of Object.keys(mappings ?? {})) {
+    if (!key.startsWith("#src/") || key === "#src/*") {
+      continue;
+    }
+    const [prefix, suffix] = key.split("*");
+    for (const alias of aliases) {
+      const matches =
+        suffix === undefined
+          ? alias === key
+          : alias.startsWith(prefix) &&
+            alias.endsWith(suffix) &&
+            alias.length >= prefix.length + suffix.length;
+      if (matches) {
+        throw new Error(
+          `Cannot migrate to ${alias}. The ${file} mapping for ${key} can override #src/*. Check the mapping or run with --relative.`,
+        );
+      }
+    }
+  }
+}
+
 function configureAlias(
   root: string,
   pkgText: string,
   imports: Record<string, unknown> | undefined,
   changes: Map<string, string>,
+  aliases: Set<string>,
 ) {
   const src = path.join(root, "src");
   const tsconfig = path.join(root, "tsconfig.json");
@@ -164,24 +264,22 @@ function configureAlias(
   if (error) {
     throw new Error(ts.flattenDiagnosticMessageText(error.messageText, "\n"));
   }
-  // A project including root-level files emits dist/src/... by default.
-  // Most Ent projects include only src and emit dist/... instead.
   const { outDir, paths, baseUrl = root, rootDir, composite } = options.options;
-  const outsideSrc = options.fileNames.some(
-    (file) => !/\.d\.[cm]?ts$/.test(file) && !file.startsWith(src + path.sep),
-  );
-  const sourceRoot = rootDir ?? (composite || outsideSrc ? root : src);
   if (!outDir || !fs.lstatSync(tsconfig).isFile()) {
     throw new Error(
       "Set compilerOptions.outDir in tsconfig.json or run with --relative.",
     );
   }
-  const sourceDir = path.relative(sourceRoot, src);
-  if (sourceDir.split(path.sep).includes("..")) {
+  checkAliasConflicts(aliases, imports, "package.json");
+  checkAliasConflicts(aliases, paths, "tsconfig.json");
+  const sourceRoot =
+    rootDir ?? (composite ? root : inferRootDir(options, src, changes));
+  if (!isWithin(sourceRoot, src)) {
     throw new Error(
       "src is outside compilerOptions.rootDir. Check rootDir or run with --relative.",
     );
   }
+  const sourceDir = path.relative(sourceRoot, src);
   const output = slash(path.relative(root, path.join(outDir, sourceDir)));
   if (!output || output.startsWith("../") || output === "..") {
     throw new Error(
@@ -200,15 +298,41 @@ function configureAlias(
       "Conflicting #src/* mapping in package.json. Check the mapping or run with --relative.",
     );
   }
-  // Legacy CommonJS module resolution does not read package.json imports.
+  // Legacy CommonJS resolves paths independently of package.json. Ask TS
+  // where an inherited path points, since it can be relative to a base config.
   const existing = paths?.[alias];
-  if (
-    existing &&
-    (existing.length !== 1 ||
-      path.resolve(baseUrl, existing[0]) !== path.join(src, "*"))
-  ) {
-    throw new Error(
-      "Conflicting #src/* mapping in tsconfig.json. Check paths or run with --relative.",
+  if (existing) {
+    const lookup = {
+      ...options.options,
+      moduleResolution: ts.ModuleResolutionKind.Node10,
+    };
+    for (const spec of aliases) {
+      const resolved = ts.resolveModuleName(
+        spec,
+        tsconfig,
+        lookup,
+        ts.sys,
+      ).resolvedModule;
+      if (
+        !resolved ||
+        path.resolve(resolved.resolvedFileName) !==
+          path.join(root, spec.slice(1) + ".ts")
+      ) {
+        throw new Error(
+          `Conflicting ${spec} mapping in tsconfig.json. Check paths or run with --relative.`,
+        );
+      }
+    }
+  }
+  const original = fs.readFileSync(tsconfig, "utf8");
+  let configText = original;
+  // NodeNext needs an unambiguous root to map package imports back to source
+  // before the first build (TS2210). Keep the current output layout explicit.
+  if (!rootDir && !composite) {
+    configText = setJSON(
+      configText,
+      ["compilerOptions", "rootDir"],
+      slash(path.relative(root, sourceRoot)) || ".",
     );
   }
   if (!existing) {
@@ -217,15 +341,18 @@ function configureAlias(
         "Adding #src/* would shadow inherited tsconfig paths. Set paths explicitly or run with --relative.",
       );
     }
-    const configText = fs.readFileSync(tsconfig, "utf8");
     let target = slash(path.relative(baseUrl, path.join(src, "*")));
     if (!target.startsWith("../")) {
       target = "./" + target;
     }
-    changes.set(
-      tsconfig,
-      setJSON(configText, ["compilerOptions", "paths", alias], [target]),
+    configText = setJSON(
+      configText,
+      ["compilerOptions", "paths", alias],
+      [target],
     );
+  }
+  if (configText !== original) {
+    changes.set(tsconfig, configText);
   }
   return pkgText;
 }
@@ -245,7 +372,7 @@ export function planImportMigration(root: string, relative = false) {
   const original = fs.readFileSync(manifest, "utf8");
   let pkgText = original;
   const pkg = JSON.parse(pkgText);
-  let needsAlias = false;
+  const aliases = new Set<string>();
   const files = [...sourceFiles(src)];
   const config = path.join(root, "ent.config.ts");
   if (fs.lstatSync(config, { throwIfNoEntry: false })?.isFile()) {
@@ -258,20 +385,20 @@ export function planImportMigration(root: string, relative = false) {
     const generated =
       slash(path.relative(root, file)).includes("/generated/") ||
       source.slice(0, 512).includes("Generated by github.com/lolopinto/ent");
-    const { text, usesAlias } = rewriteFile(
+    const text = rewriteFile(
       root,
       file,
       source,
       relative || generated,
+      aliases,
     );
-    needsAlias ||= usesAlias;
     if (text !== source) {
       changes.set(file, text);
     }
   }
 
-  if (needsAlias) {
-    pkgText = configureAlias(root, pkgText, pkg.imports, changes);
+  if (aliases.size) {
+    pkgText = configureAlias(root, pkgText, pkg.imports, changes, aliases);
   }
 
   for (const [name, command] of Object.entries<string>(pkg.scripts ?? {})) {

@@ -24,6 +24,39 @@ func TestGetCommandInfoDefaultsToNodeLauncher(t *testing.T) {
 	require.True(t, strings.HasSuffix(scriptPath, filepath.Join("scripts", "custom_graphql.js")))
 }
 
+func TestMigrationCommandInfoBunOnly(t *testing.T) {
+	dir := t.TempDir()
+	// Test launcher selection even on builders without Bun installed.
+	executable, err := os.Executable()
+	require.NoError(t, err)
+	require.NoError(t, os.Symlink(executable, filepath.Join(dir, "bun")))
+	t.Setenv("PATH", dir)
+	t.Setenv("ENT_RUNTIME", "")
+	require.NoError(t, os.Unsetenv("ENT_RUNTIME"))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "ent.config.ts"), []byte(`throw Error("must not load"); export default { runtime: "bun" };`), 0o644))
+	info, err := MigrationCommandInfo(dir)
+	require.NoError(t, err)
+	require.Equal(t, "bun", info.Name)
+	require.Contains(t, info.Env, "ENT_RUNTIME=bun")
+
+	t.Run("environment overrides fallback", func(t *testing.T) {
+		t.Setenv("ENT_RUNTIME", "node")
+		info, err := MigrationCommandInfo(dir)
+		require.NoError(t, err)
+		require.Equal(t, "node", info.Name)
+	})
+
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "ent.yml"), []byte("runtime: node\n"), 0o644))
+	info, err = MigrationCommandInfo(dir)
+	require.NoError(t, err)
+	require.Equal(t, "node", info.Name)
+
+	t.Setenv("ENT_RUNTIME", "bun")
+	info, err = MigrationCommandInfo(dir)
+	require.NoError(t, err)
+	require.Equal(t, "bun", info.Name)
+}
+
 func TestGetCommandInfoUsesBunRuntimeFromConfig(t *testing.T) {
 	dir := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "ent.yml"), []byte("runtime: bun\npostgresDriver: pg\n"), 0o644))

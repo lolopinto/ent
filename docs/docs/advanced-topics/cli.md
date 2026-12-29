@@ -24,12 +24,19 @@ tsent migrate imports
 The preview lists files without writing them. The second command updates
 TypeScript files in `src/` and the root `ent.config.ts`. It reads source
 without executing application code, running codegen or connecting to a database.
+The launcher honors `ENT_RUNTIME` and `ent.yml`. With neither set, it uses
+Node if available and falls back to Bun on Bun-only installations.
 
 - Handwritten imports such as `src/ent/user` become `#src/ent/user`.
   When needed, the command adds the `#src/*` mapping to `package.json` and
-  `tsconfig.json` using the project's `rootDir` and `outDir`.
+  `tsconfig.json` using the project's `rootDir` and `outDir`. If TypeScript
+  infers the source root, migration follows transitive imports and records
+  that root explicitly. For example, importing a root-level `ent.config.ts`
+  from `src/` can put compiled files under `dist/src/`.
 - Relative imports and existing generated files use explicit JavaScript
   filenames. Directory imports name the barrel, for example `./ent/index.js`.
+  Type-only references to declaration files also use relative paths, such
+  as `import type { Options } from "./types.js"` for `types.d.ts`.
   The command also removes trailing slashes from Ent package imports.
 - Standard `ent-custom-compiler` invocations in npm scripts become `tsc`.
   Review custom wrappers, compiler flags, Dockerfiles and test runner mappings
@@ -38,8 +45,10 @@ without executing application code, running codegen or connecting to a database.
 Use `tsent migrate imports --relative` to convert bare `src/...` imports to
 relative paths throughout the project without adding aliases. Both modes
 preserve the existing module type. The command checks for unresolved `src/...`
-imports and conflicting mappings before writing the plan. It leaves computed
-module names and unrelated string literals alone.
+imports and conflicting mappings before writing any files. If an exact or
+more specific pattern in `package.json` imports or TypeScript paths could
+override a proposed alias, review that mapping or use `--relative`.
+Computed module names and unrelated string literals stay unchanged.
 
 Review the diff, run `tsent codegen`, then compile and test the app. See
 [ES modules and CommonJS](/docs/advanced-topics/configuration#es-modules-and-commonjs)
