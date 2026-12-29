@@ -520,22 +520,25 @@ export class Orchestrator<
     edgeType: string,
     op: WriteOperation,
   ): EdgeInputData<TViewer>[] {
-    let m: IDMap<TViewer> = this.edges.get(edgeType)?.get(op) || new Map();
-    // want a list and not an IterableIterator
-    let ret: edgeInputData<TViewer>[] = [];
-    m.forEach((v) => ret.push(v));
-
-    return ret;
+    // Triggers and validators see both queues in execution order.
+    const inputs: EdgeInputData<TViewer>[] = [];
+    for (const queue of [this.edges, this.conditionalEdges]) {
+      queue
+        .get(edgeType)
+        ?.get(op)
+        ?.forEach((edge) => inputs.push(edge));
+    }
+    return inputs;
   }
 
-  // this privides a way to clear data if needed
-  // we don't have a great API for this yet
   clearInputEdges(edgeType: string, op: WriteOperation, id?: ID) {
-    let m: IDMap = this.edges.get(edgeType)?.get(op) || new Map();
-    if (id) {
-      m.delete(id);
-    } else {
-      m.clear();
+    for (const queue of [this.edges, this.conditionalEdges]) {
+      const targets = queue.get(edgeType)?.get(op);
+      if (id === undefined) {
+        targets?.clear();
+      } else {
+        targets?.delete(id);
+      }
     }
   }
 

@@ -59,7 +59,7 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 
 ### Fixed
 
-- Upserts now save all conditional edges of the same type on insert and skip them on conflict, even when a regular edge shares that type (#2097).
+- Upsert triggers can add multiple conditional edges of the same type without losing targets or writing conditional edges on conflict. Validators and triggers can inspect and clear both regular and conditional edge inputs (#2097).
 - Generated entity classes now cache schema fields in a separate statement so they pass Biome's `noAssignInExpressions` rule (#2089).
 - Generated entities preserve omitted fields and explicit nulls during create privacy checks and nested JSON reads. Mixin fields honor each entity’s nullability and storage key overrides. Nullable nested structs and lists can be saved again (#2068).
 - PostgreSQL actions preserve JSON and struct values on Bun SQL, including JSONB upserts. Cached lookups distinguish JSON documents and generated unique struct lookups honor field formatting. Connections honor explicit URL targets, dev schema isolation and session timeouts (#2067).
