@@ -1,3 +1,5 @@
+import { assertReader, readVersion } from "./transaction_context";
+
 export function memoizeNoArgs<T>(fn: () => T): () => T {
   let called = false;
   let value: T;
@@ -9,5 +11,22 @@ export function memoizeNoArgs<T>(fn: () => T): () => T {
     value = fn();
     called = true;
     return value;
+  };
+}
+
+/** Queries own snapshots independently of the viewer's request cache. */
+export function memoizeQuery<T>(load: () => Promise<T>): () => Promise<T> {
+  const version = readVersion();
+  const cached = memoizeNoArgs(load);
+  return () => {
+    assertReader(version);
+    const result = cached();
+    if (!version) {
+      return result;
+    }
+    return result.then((value) => {
+      assertReader(version);
+      return value;
+    });
   };
 }

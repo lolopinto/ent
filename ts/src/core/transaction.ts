@@ -103,6 +103,11 @@ async function runTransaction<T>(
       );
       value = await state.run(callback);
       state.checkComplete();
+      if (!state.scope.readOnly) {
+        for (const cache of state.caches.keys()) {
+          observers.push(async () => cache.clearCache());
+        }
+      }
       observers.push(...state.publications.values(), ...state.afterCommit);
       await state.close();
       await client.query("COMMIT");

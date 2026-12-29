@@ -1,3 +1,5 @@
+import { assertReader, readVersion } from "../transaction_context";
+import { getContextCache } from "../context";
 import DataLoader from "dataloader";
 import {
   Context,
@@ -18,7 +20,7 @@ import {
   loadEdgeData,
   loadEdgeForID2,
   loadTwoWayEdges,
-  performRawQuery,
+  performReadQuery,
 } from "../ent";
 import { referenceKey } from "../cache_utils";
 import { memoizeNoArgs } from "../memoize";
@@ -120,7 +122,7 @@ function createLoader<T extends AssocEdge>(
         clause: cls1,
       });
 
-      const rows = await performRawQuery(query, cls.values(), cls.logValues());
+      const rows = await performReadQuery(query, cls.values(), cls.logValues());
       for (const row of rows) {
         const srcID = row.id1;
         const idx = m.get(srcID);
@@ -149,6 +151,7 @@ export interface AssocLoader<T extends AssocEdge> extends Loader<ID, T[]> {
 }
 
 export class AssocEdgeLoader<T extends AssocEdge> implements Loader<ID, T[]> {
+  protected readonly read = readVersion();
   private loaderFn: () => Promise<DataLoader<ID, T[]>>;
   private loader: DataLoader<ID, T[]> | undefined;
   constructor(
@@ -176,11 +179,13 @@ export class AssocEdgeLoader<T extends AssocEdge> implements Loader<ID, T[]> {
   }
 
   async load(id: ID): Promise<T[]> {
+    assertReader(this.read);
     const loader = await this.loaderFn();
     return loader.load(id);
   }
 
   async loadTwoWay(id: ID): Promise<T[]> {
+    assertReader(this.read);
     return loadTwoWayEdges({
       ctr: this.edgeCtr,
       id1: id,
@@ -191,6 +196,7 @@ export class AssocEdgeLoader<T extends AssocEdge> implements Loader<ID, T[]> {
   }
 
   async loadEdgeForID2(id: ID, id2: ID) {
+    assertReader(this.read);
     return loadEdgeForID2({
       id1: id,
       edgeType: this.edgeType,
@@ -209,6 +215,7 @@ export class AssocEdgeLoader<T extends AssocEdge> implements Loader<ID, T[]> {
 export class AssocDirectEdgeLoader<T extends AssocEdge>
   implements Loader<ID, T[]>
 {
+  protected readonly read = readVersion();
   private loader: DataLoader<ID, T[]> | undefined;
   private loaderFn: (() => Promise<DataLoader<ID, T[]>>) | undefined;
   private version?: number;
@@ -262,11 +269,12 @@ export class AssocDirectEdgeLoader<T extends AssocEdge>
   }
 
   async load(id: ID) {
+    assertReader(this.read);
     if (this.loaderFn) {
       const loader = await this.loaderFn();
       // Direct loaders are not in the context registry. A caller may keep
       // one across a write or reset, including after a filtered read.
-      const version = this.context?.cache?.queryCacheVersion;
+      const version = getContextCache(this.context)?.queryCacheVersion;
       if (this.version !== version) {
         loader.clearAll();
         this.version = version;
@@ -283,6 +291,7 @@ export class AssocDirectEdgeLoader<T extends AssocEdge>
   }
 
   async loadTwoWay(id: ID): Promise<T[]> {
+    assertReader(this.read);
     return loadTwoWayEdges({
       ctr: this.edgeCtr,
       id1: id,
@@ -293,6 +302,7 @@ export class AssocDirectEdgeLoader<T extends AssocEdge>
   }
 
   async loadEdgeForID2(id: ID, id2: ID) {
+    assertReader(this.read);
     return loadEdgeForID2({
       id1: id,
       edgeType: this.edgeType,

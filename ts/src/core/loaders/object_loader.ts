@@ -1,3 +1,5 @@
+import { assertReader, readVersion } from "../transaction_context";
+import { getContextCache } from "../context";
 import type { Field } from "../../schema/schema";
 import { jsonStorage } from "../query_expression";
 import { buildQueryData, getSelectFieldsKey } from "../query_impl";
@@ -15,7 +17,7 @@ import {
   PrimableLoader,
   DataOptions,
 } from "../base";
-import { loadRow, loadRows, performRawQuery } from "../ent";
+import { loadRow, loadRows, performReadQuery } from "../ent";
 import { mapWithConcurrency } from "../async_utils";
 import * as clause from "../clause";
 import { logEnabled, logIf } from "../logger";
@@ -98,7 +100,7 @@ async function loadExtensionKeys<K, V>(
     logValues.push(...fragment.logValues);
     return fragment.query;
   });
-  const rows = await performRawQuery(
+  const rows = await performReadQuery(
     queries.join(" UNION ALL "),
     values,
     logValues,
@@ -440,6 +442,7 @@ export class ObjectLoader<
     Loader<ID, TResultData | null>,
     Loader<clause.Clause<TQueryData, K>, TResultData[] | null>
 {
+  protected readonly read = readVersion();
   private readonly batch?: BatchOptions;
   private idBatch?: DataLoader<ID, TResultData | null>;
   private clauseBatch?: DataLoader<
@@ -518,6 +521,7 @@ export class ObjectLoader<
   async load(
     key: clause.Clause<TQueryData, K> | ID,
   ): Promise<TResultData | TResultData[] | null> {
+    assertReader(this.read);
     if (typeof key === "string" || typeof key === "number") {
       return this.loadID(key);
     }
@@ -529,6 +533,7 @@ export class ObjectLoader<
   // JSON keys require field formatting and database equality. The ID batch
   // loader indexes by JS identity and cannot match a decoded document.
   async loadUnique(key: any, field?: Field): Promise<TResultData | null> {
+    assertReader(this.read);
     const storage = jsonStorage(field);
     if (!field || !storage) {
       return this.loadID(key);
@@ -551,14 +556,14 @@ export class ObjectLoader<
   private async loadID(key: ID): Promise<TResultData | null> {
     // simple case. we get parallelization etc
     if (this.idLoader) {
-      const version = this.context?.cache?.queryCacheVersion;
+      const version = getContextCache(this.context)?.queryCacheVersion;
       this.memoizedInitPrime();
       // prime the result if we got primable loaders
       const result = await this.idLoader.load(key);
       if (
         result &&
         this.primedLoaders &&
-        version === this.context?.cache?.queryCacheVersion
+        version === getContextCache(this.context)?.queryCacheVersion
       ) {
         for (const [key, loader] of this.primedLoaders) {
           const value = result[key];
@@ -604,6 +609,7 @@ export class ObjectLoader<
   async loadMany(
     keys: ID[] | clause.Clause<TQueryData, K>[],
   ): Promise<LoadManyResult<TResultData | TResultData[] | null>> {
+    assertReader(this.read);
     if (!keys.length) {
       return [];
     }
@@ -642,11 +648,13 @@ export class ObjectLoader<
   }
 
   prime(data: TResultData) {
+    assertReader(this.read);
     this.idLoader?.prime(data[this.options.key], data);
   }
 
   // prime this loader and any other loaders it's aware of
   primeAll(data: TResultData) {
+    assertReader(this.read);
     this.prime(data);
     if (this.primedLoaders) {
       for (const [key, loader] of this.primedLoaders) {
@@ -662,6 +670,7 @@ export class ObjectLoader<
 export class ObjectCountLoader<V extends Data = Data, K = keyof V>
   implements Loader<clause.Clause<V, K>, number>
 {
+  protected readonly read = readVersion();
   private loader: DataLoader<clause.Clause<V, K>, number> | null;
 
   constructor(
@@ -678,6 +687,7 @@ export class ObjectCountLoader<V extends Data = Data, K = keyof V>
   }
 
   async load(key: clause.Clause<V, K>): Promise<number> {
+    assertReader(this.read);
     if (this.loader) {
       return this.loader.load(key);
     }
@@ -689,6 +699,7 @@ export class ObjectCountLoader<V extends Data = Data, K = keyof V>
   }
 
   async loadMany(keys: clause.Clause<V, K>[]): Promise<LoadManyResult<number>> {
+    assertReader(this.read);
     if (!keys.length) {
       return [];
     }

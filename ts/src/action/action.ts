@@ -1,4 +1,9 @@
 import {
+  preparingAction,
+  runActionExecution,
+  type ReadVersion,
+} from "../core/transaction_context";
+import {
   Ent,
   EntConstructor,
   Viewer,
@@ -50,6 +55,7 @@ export interface Builder<
 export interface Executor
   extends Iterable<DataOperation<Ent>>,
     Iterator<DataOperation<Ent>> {
+  readonly read?: ReadVersion;
   placeholderID: ID;
   // this returns a non-privacy checked "ent"
   resolveValue(val: any): Ent | null;
@@ -144,6 +150,8 @@ export interface Action<
   TExistingEnt extends TMaybleNullableEnt<TEnt> = MaybeNull<TEnt>,
 > {
   readonly viewer: Viewer;
+  /** Require the caller to enter withTransactionScope before loading or building. */
+  requiresTransactionScope?(): boolean | "serializable";
   changeset(): Promise<Changeset>;
   changesetWithOptions_BETA?(options: ChangesetOptions): Promise<Changeset>;
   builder: TBuilder;
@@ -221,28 +229,24 @@ async function saveBuilderImpl<
   TEnt extends Ent<TViewer>,
   TViewer extends Viewer,
 >(builder: Builder<TEnt, TViewer>, throwErr: boolean): Promise<void> {
-  let changeset: Changeset;
-  try {
-    changeset = await builder.build();
-  } catch (e) {
-    log("error", e);
-    if (throwErr) {
-      throw e;
-    } else {
-      // expected...
+  return runActionExecution(async () => {
+    if (preparingAction()) {
+      throw new Error(
+        "return a changeset from a trigger instead of saving inside it",
+      );
+    }
+    let changeset: Changeset;
+    try {
+      changeset = await builder.build();
+    } catch (error) {
+      log("error", error);
+      if (throwErr) {
+        throw error;
+      }
       return;
     }
-  }
-  const executor = changeset.executor();
-  if (throwErr) {
-    return executor.execute();
-  } else {
-    try {
-      return executor.execute();
-    } catch (e) {
-      // it's already caught and logged upstream
-    }
-  }
+    await changeset.executor().execute();
+  });
 }
 
 // Orchestrator in orchestrator.ts in generated Builders

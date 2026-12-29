@@ -1,4 +1,13 @@
 import {
+  assertFresh,
+  assertReader,
+  getTransactionState,
+  preparingAction,
+  readVersion,
+  runActionExecution,
+  validationOnly,
+} from "../core/transaction_context";
+import {
   ID,
   Data,
   Ent,
@@ -278,6 +287,8 @@ export class Orchestrator<
   private changesets: Changeset[] = [];
   private dependencies: Map<ID, Builder<TEnt>> = new Map();
   private fieldsToResolve: string[] = [];
+  private readonly read = readVersion();
+  private prepared = false;
   private mainOp: DataOperation<TEnt, TViewer> | null;
   viewer: Viewer;
   private defaultFieldsByFieldName: Data = {};
@@ -814,7 +825,13 @@ export class Orchestrator<
     }
 
     // we create an unsafe ent to be used for privacy policies
-    return new this.options.builder.ent(viewerToUse, rowToUse, "createPrivacy");
+    const ent = new this.options.builder.ent(
+      viewerToUse,
+      rowToUse,
+      "createPrivacy",
+    );
+    this.read?.fresh.add(ent);
+    return ent;
   }
 
   private getSQLStatementOperation(): SQLStatementOperation {
@@ -923,7 +940,43 @@ export class Orchestrator<
     return { editedData, schemaFields, userDefinedKeys, editPrivacyFields };
   }
 
+  private prepare<T>(work: () => Promise<T>, probe = false): Promise<T> {
+    assertReader(this.read);
+    const state = getTransactionState();
+    if (!state) {
+      return work();
+    }
+    if (this.prepared) {
+      throw state.fail(
+        new Error("create a new action after preparing or validating it"),
+      );
+    }
+    this.prepared = true;
+    return state.prepare(this.options.builder.placeholderID, work, probe);
+  }
+
   private async validate(): Promise<Error[]> {
+    if (preparingAction()) {
+      return this.validateImpl();
+    }
+    return this.prepare(() => this.validateImpl(), true);
+  }
+
+  private async validateImpl(): Promise<Error[]> {
+    const required = this.options.action?.requiresTransactionScope?.();
+    const state = getTransactionState();
+    if (required && !state) {
+      throw new Error("action requires withTransactionScope");
+    }
+    if (
+      required === "serializable" &&
+      state?.scope.isolationLevel !== required
+    ) {
+      throw new Error("action requires a serializable transaction scope");
+    }
+    if (this.existingEnt) {
+      assertFresh(this.existingEnt);
+    }
     // existing ent required for edit or delete operations
     switch (this.actualOperation) {
       case WriteOperation.Delete:
@@ -1193,6 +1246,7 @@ export class Orchestrator<
       }
       this.actualOperation = this.getWriteOpForSQLStamentOp(transformed.op);
       if (transformed.existingEnt) {
+        assertFresh(transformed.existingEnt);
         // @ts-ignore
         this.existingEnt = transformed.existingEnt;
         // modify existing ent in builder. it's readonly in generated ents but doesn't apply here
@@ -1528,6 +1582,15 @@ export class Orchestrator<
     conditionalBuilder: Builder<TEnt, TViewer>,
     conditionalOverride: boolean,
   ): Promise<EntChangeset<TEnt>> {
+    return this.prepare(() =>
+      this.buildChangeset(conditionalBuilder, conditionalOverride),
+    );
+  }
+
+  private async buildChangeset(
+    conditionalBuilder: Builder<TEnt, TViewer>,
+    conditionalOverride: boolean,
+  ): Promise<EntChangeset<TEnt>> {
     let ops: DataOperation<any, TViewer>[] = [];
     let processOps = true;
     if (
@@ -1605,40 +1668,53 @@ export class Orchestrator<
 
   async returnedRow(): Promise<Data | null> {
     if (this.mainOp && this.mainOp.returnedRow) {
-      return this.mainOp.returnedRow();
+      const row = this.mainOp.returnedRow();
+      // A sibling operation can change the row after RETURNING. Only fetch
+      // results actually requested by the caller, using the normal projection.
+      if (row && getTransactionState()?.written.has(this.options.builder)) {
+        const loader = this.options.loaderOptions.loaderFactory.createLoader(
+          this.viewer.context,
+        );
+        return loader.load(row[this.options.key]);
+      }
+      return row;
     }
     return null;
   }
 
   async editedEnt(): Promise<TEnt | null> {
-    const row = await this.returnedRow();
-    if (!row) {
-      return null;
-    }
-    const viewer = await this.viewerForEntLoad(row);
-    return applyPrivacyPolicyForRow(viewer, this.options.loaderOptions, row);
+    return runActionExecution(async () => {
+      const row = await this.returnedRow();
+      if (!row) {
+        return null;
+      }
+      const viewer = await this.viewerForEntLoad(row);
+      return applyPrivacyPolicyForRow(viewer, this.options.loaderOptions, row);
+    });
   }
 
   async editedEntX(): Promise<TEnt> {
-    const row = await this.returnedRow();
-    if (!row) {
-      throw new Error(`ent was not created`);
-    }
-    const viewer = await this.viewerForEntLoad(row);
-    const ent = await applyPrivacyPolicyForRow(
-      viewer,
-      this.options.loaderOptions,
-      row,
-    );
-
-    if (!ent) {
-      if (this.actualOperation == WriteOperation.Insert) {
-        throw new Error(`was able to create ent but not load it`);
-      } else {
-        throw new Error(`was able to edit ent but not load it`);
+    return runActionExecution(async () => {
+      const row = await this.returnedRow();
+      if (!row) {
+        throw new Error(`ent was not created`);
       }
-    }
-    return ent;
+      const viewer = await this.viewerForEntLoad(row);
+      const ent = await applyPrivacyPolicyForRow(
+        viewer,
+        this.options.loaderOptions,
+        row,
+      );
+
+      if (!ent) {
+        if (this.actualOperation == WriteOperation.Insert) {
+          throw new Error(`was able to create ent but not load it`);
+        } else {
+          throw new Error(`was able to edit ent but not load it`);
+        }
+      }
+      return ent;
+    });
   }
 }
 
@@ -1655,6 +1731,8 @@ export class EntChangeset<
   TViewer extends Viewer = Viewer,
 > implements Changeset
 {
+  private readonly read = readVersion();
+  private readonly probe = validationOnly();
   private _executor: Executor | null;
   constructor(
     public viewer: Viewer,
@@ -1784,6 +1862,22 @@ export class EntChangeset<
   }
 
   executor(): Executor {
+    assertReader(this.read);
+    if (this.probe) {
+      const error = new Error(
+        "cannot execute a standalone validation changeset",
+      );
+      throw getTransactionState()?.fail(error) ?? error;
+    }
+    try {
+      return this.assemble();
+    } catch (error) {
+      getTransactionState()?.fail(error);
+      throw error;
+    }
+  }
+
+  private assemble(): Executor {
     if (this._executor) {
       return this._executor;
     }

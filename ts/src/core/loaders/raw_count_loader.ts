@@ -1,3 +1,4 @@
+import { assertReader, readVersion } from "../transaction_context";
 import DataLoader from "dataloader";
 import {
   ID,
@@ -6,7 +7,7 @@ import {
   LoaderFactory,
   SelectBaseDataOptions,
 } from "../base";
-import { loadRow, loadRows, performRawQuery } from "../ent";
+import { loadRow, loadRows, performReadQuery } from "../ent";
 import { buildQueryData, type BuiltQueryData } from "../query_impl";
 import DB, { Dialect } from "../db";
 import * as clause from "../clause";
@@ -153,7 +154,7 @@ async function countsByPosition(grouped: BuiltQueryData, size: number) {
     "SELECT pos, count FROM __ent_counts JOIN __ent_inputs ON group_key = input_key";
   const bind = (values: any[]) =>
     postgres ? values : values.concat(values.slice(0, size));
-  const rows = await performRawQuery(
+  const rows = await performReadQuery(
     sql,
     bind(grouped.values),
     bind(grouped.logValues),
@@ -168,6 +169,7 @@ async function countsByPosition(grouped: BuiltQueryData, size: number) {
 // for now this only works for single column counts
 // e.g. foreign key count
 export class RawCountLoader<K extends any> implements Loader<K, number> {
+  protected readonly read = readVersion();
   private loader: DataLoader<K, number> | undefined;
   // tableName, columns
   constructor(
@@ -180,6 +182,7 @@ export class RawCountLoader<K extends any> implements Loader<K, number> {
   }
 
   async load(id: K): Promise<number> {
+    assertReader(this.read);
     if (this.loader) {
       return this.loader.load(id);
     }

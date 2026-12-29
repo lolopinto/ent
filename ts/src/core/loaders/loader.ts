@@ -1,3 +1,5 @@
+import { assertReader, readVersion } from "../transaction_context";
+import { getContextCache } from "../context";
 import { cacheDiagnosticKey, stableStringify } from "../cache_utils";
 import DataLoader from "dataloader";
 import { Loader, LoaderFactory, Context, DataOptions } from "../base";
@@ -49,7 +51,8 @@ export function getLoader<K, V>(
   context?: Context,
 ): Loader<K, V> {
   // just create a new one every time if no context cache
-  if (!context?.cache) {
+  const cache = getContextCache(context);
+  if (!cache) {
     logIf(
       "debug",
       () => `new loader created for ${cacheDiagnosticKey(factory.name)}`,
@@ -58,7 +61,7 @@ export function getLoader<K, V>(
   }
 
   // g|set from context cache
-  return context.cache.getLoader(factory.name, create);
+  return cache.getLoader(factory.name, create);
 }
 
 export function getCustomLoader<K, V>(
@@ -67,13 +70,14 @@ export function getCustomLoader<K, V>(
   context?: Context,
 ): Loader<K, V> {
   // just create a new one every time if no context cache
-  if (!context?.cache) {
+  const cache = getContextCache(context);
+  if (!cache) {
     logIf("debug", () => `new loader created for ${cacheDiagnosticKey(key)}`);
     return create();
   }
 
   // g|set from context cache
-  return context.cache.getLoader(key, create);
+  return cache.getLoader(key, create);
 }
 
 export type CacheMapLike<K, V> = {
@@ -153,6 +157,25 @@ function batchIdentity(
 }
 
 export class InstrumentedDataLoader<K, V> extends DataLoader<K, V> {
+  private readonly version = readVersion();
+
+  load(key: K): Promise<V> {
+    assertReader(this.version);
+    const result = super.load(key);
+    if (!this.version) {
+      return result;
+    }
+    return result.then((value) => {
+      assertReader(this.version);
+      return value;
+    });
+  }
+
+  prime(key: K, value: V | PromiseLike<V> | Error): this {
+    assertReader(this.version);
+    return super.prime(key, value);
+  }
+
   constructor(
     // Callers must supply a stable label without query values or other sensitive
     // data: it is emitted without redaction.

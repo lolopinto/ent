@@ -46,3 +46,4 @@ export type { NodeResolver } from "./node_resolver";
 export { transformUnionTypes } from "./mutations/union";
 export { createGraphQLFetchHandler } from "./fetch";
 export type { GraphQLFetchOptions } from "./fetch";
+export { useTransactionScopes } from "./transaction";

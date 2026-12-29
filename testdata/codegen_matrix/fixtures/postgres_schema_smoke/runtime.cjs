@@ -1,7 +1,7 @@
 // The harness must resolve the package installed in this generated app.
 const assert = require("node:assert/strict");
 const { realpathSync } = require("node:fs");
-const { createGraphQLFetchHandler } = require("@snowtop/ent/graphql");
+const { createGraphQLFetchHandler, useTransactionScopes } = require("@snowtop/ent/graphql");
 const {
   DB,
   IDViewer,
@@ -9,7 +9,7 @@ const {
   getSQLState,
   loadConfig,
 } = require("@snowtop/ent");
-const { Transaction } = require("@snowtop/ent/action");
+const { Transaction, getTransactionScope, withReadSnapshot } = require("@snowtop/ent/action");
 
 async function run() {
   assert.equal(
@@ -179,7 +179,14 @@ async function run() {
     await SearchDocument.load(new LoggedOutViewer(), first.id),
     null,
   );
-  const docs = await SearchDocument.loadMany(viewer, second.id, first.id);
+  const docs = await withReadSnapshot(async () => {
+    // Generated applications mix custom SQL and batched Ent reads.
+    const [documents] = await Promise.all([
+      SearchDocument.loadMany(viewer, second.id, first.id),
+      SearchDocument.loadCustomData({ query: "SELECT 1", values: [] }),
+    ]);
+    return documents;
+  });
   assert.equal(docs.size, 2);
   const loaded = docs.get(first.id);
   assert.equal(loaded.publishedOn, fields.publishedOn);
@@ -199,6 +206,14 @@ async function run() {
     );
   assert.deepEqual(rows, []);
 
+  // Install the boundary on the generated resolver, before it builds the action.
+  const original = Create.prototype.requiresTransactionScope;
+  let checkedScope = false;
+  Create.prototype.requiresTransactionScope = () => {
+    checkedScope = true;
+    return "serializable";
+  };
+  useTransactionScopes(schema, { searchDocumentCreate: {} });
   const handle = createGraphQLFetchHandler({
     schema,
     authenticate: () => viewer,
@@ -224,6 +239,9 @@ async function run() {
       }),
     }),
   );
+  Create.prototype.requiresTransactionScope = original;
+  assert.equal(getTransactionScope(), undefined);
+  assert.equal(checkedScope, true);
   assert.equal(response.status, 200);
   const result = await response.json();
   assert.ifError(result.errors?.[0]);

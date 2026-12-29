@@ -1,3 +1,4 @@
+import { assertReader, readVersion } from "../transaction_context";
 import DataLoader from "dataloader";
 import {
   ID,
@@ -17,6 +18,7 @@ import { createCountDataLoader } from "./raw_count_loader";
 import { memoizeNoArgs } from "../memoize";
 
 export class AssocEdgeCountLoader implements Loader<ID, number> {
+  protected readonly read = readVersion();
   private loaderFn: () => Promise<DataLoader<ID, number>>;
   private loader: DataLoader<ID, number> | undefined;
 
@@ -55,6 +57,7 @@ export class AssocEdgeCountLoader implements Loader<ID, number> {
   }
 
   async load(id: ID): Promise<number> {
+    assertReader(this.read);
     if (!this.loaderFn) {
       return loadRawEdgeCountX({
         id1: id,

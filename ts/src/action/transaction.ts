@@ -1,3 +1,4 @@
+import { getTransactionState } from "../core/transaction_context";
 import { Ent, Viewer, Data } from "../core/base";
 import { Action, Changeset } from "./action";
 import { ComplexExecutor } from "./executor";
@@ -27,6 +28,17 @@ export class Transaction<TViewer extends Viewer = Viewer> {
   ) {}
 
   async run() {
+    const state = getTransactionState();
+    if (state) {
+      if (this.actions.length > 1) {
+        throw state.fail(new Error("save independent root actions sequentially inside withTransactionScope"));
+      }
+      if (this.actions.length) {
+        const changeset = await this.actions[0].changeset();
+        await changeset.executor().execute();
+      }
+      return;
+    }
     const changesets: Changeset[] = [];
     await Promise.all(
       this.actions.map(async (action) => {

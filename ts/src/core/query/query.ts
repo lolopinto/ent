@@ -1,3 +1,4 @@
+import { assertReader, assertFresh, readVersion } from "../transaction_context";
 import { isPromise } from "util/types";
 import {
   Data,
@@ -10,7 +11,7 @@ import {
 } from "../base";
 import { getDefaultLimit } from "../ent";
 import { AlwaysAllowPrivacyPolicy, applyPrivacyPolicy } from "../privacy";
-import { memoizeNoArgs } from "../memoize";
+import { memoizeQuery } from "../memoize";
 import {
   emptyPaginationInfo,
   PaginationInfo,
@@ -106,6 +107,7 @@ export abstract class BaseEdgeQuery<
   // to break ties and ensure that we can paginate correctly
   protected cursorCol: string;
   private cursorPagination: QueryPagination<TEdge>;
+  private readonly read = readVersion();
   private limitAdded = false;
 
   constructor(
@@ -117,8 +119,8 @@ export abstract class BaseEdgeQuery<
     );
     this.cursorCol = options.cursorCol;
 
-    this.memoizedloadEdges = memoizeNoArgs(this.loadEdges.bind(this));
-    this.genIDInfosToFetch = memoizeNoArgs(
+    this.memoizedloadEdges = memoizeQuery(this.loadEdges.bind(this));
+    this.genIDInfosToFetch = memoizeQuery(
       this.genIDInfosToFetchImpl.bind(this),
     );
   }
@@ -262,6 +264,7 @@ export abstract class BaseEdgeQuery<
   };
 
   paginationInfo(): Map<ID, PaginationInfo> {
+    assertReader(this.read);
     this.assertQueryDispatched("paginationInfo");
     this.pagination ??= new Map();
     return this.pagination;
@@ -435,6 +438,9 @@ async function applyPrivacyPolicyForEdgeQ<
   await Promise.all(
     ids.map(async (id) => {
       const ent = map?.get(id) ?? (await edgeQ.sourceEnt(id));
+      if (ent) {
+        assertFresh(ent);
+      }
       const r = await applyPrivacyPolicy(
         viewer,
         edgeQ.getPrivacyPolicy(),

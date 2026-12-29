@@ -1,3 +1,4 @@
+import { getContextCache } from "../core/context";
 import { Builder, WriteOperation } from "../action";
 import { Executor } from "../action/action";
 import {
@@ -52,6 +53,7 @@ export interface DataOperation<
   TEnt extends Ent<TViewer>,
   TViewer extends Viewer = Viewer,
 > {
+  transactionWriteTarget?(): readonly [string, ID] | undefined;
   // builder associated with the operation
   builder: Builder<TEnt, TViewer>;
   // any data that needs to be fetched before the write should be fetched here
@@ -81,10 +83,14 @@ export class DeleteNodeOperation<
   TViewer extends Viewer = Viewer,
 > implements DataOperation<TEnt, TViewer>
 {
+  transactionWriteTarget() {
+    return [this.options.tableName, this.id] as const;
+  }
+
   private readonly whereClause: clause.Clause;
 
   constructor(
-    id: ID,
+    private id: ID,
     public readonly builder: Builder<TEnt, TViewer>,
     private options: DataOptions,
     loaderOptions?: Pick<ObjectLoaderOptions, "key" | "fieldExtensions">,
@@ -128,7 +134,7 @@ export class RawQueryOperation<
         logQuery(q.query, q.logValues || []);
         await queryer.query(q.query, q.values);
       }
-      context?.cache?.clearCache();
+      getContextCache(context)?.clearCache();
     }
   }
 
@@ -141,7 +147,7 @@ export class RawQueryOperation<
         logQuery(q.query, q.logValues || []);
         queryer.execSync(q.query, q.values);
       }
-      context?.cache?.clearCache();
+      getContextCache(context)?.clearCache();
     }
   }
 }
@@ -226,6 +232,12 @@ export class EditNodeOperation<
     });
     this.options.fields = fields;
     this.resolved = true;
+  }
+
+  transactionWriteTarget() {
+    if (this.existingEnt && this.hasData(this.options.fields)) {
+      return [this.options.tableName, this.existingEnt.id] as const;
+    }
   }
 
   private hasData(data: Data) {
@@ -982,6 +994,10 @@ export class ConditionalOperation<
   ) {
     this.builder = op.builder;
     this.placeholderID = op.placeholderID;
+  }
+
+  transactionWriteTarget() {
+    return this.op.transactionWriteTarget?.();
   }
 
   shortCircuit(executor: Executor): boolean {
