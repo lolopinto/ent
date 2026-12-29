@@ -20,6 +20,7 @@ import {
 } from "../core/base";
 import {
   loadEdgeDatas,
+  loadRow,
   applyPrivacyPolicyForRow,
   parameterizedQueryOptions,
   loadEdgeData,
@@ -1669,13 +1670,16 @@ export class Orchestrator<
   async returnedRow(): Promise<Data | null> {
     if (this.mainOp && this.mainOp.returnedRow) {
       const row = this.mainOp.returnedRow();
-      // A sibling operation can change the row after RETURNING. Only fetch
-      // results actually requested by the caller, using the normal projection.
+      // Sibling writes can change the row after RETURNING. Reload its write
+      // projection by key, even if the edit moved it outside transformRead.
+      // The result still goes through viewer and field privacy below.
       if (row && getTransactionState()?.written.has(this.options.builder)) {
-        const loader = this.options.loaderOptions.loaderFactory.createLoader(
-          this.viewer.context,
-        );
-        return loader.load(row[this.options.key]);
+        const { tableName, key, loaderOptions } = this.options;
+        return loadRow({
+          tableName,
+          fields: loaderOptions.fields.length ? loaderOptions.fields : ["*"],
+          clause: keyEq(loaderOptions.loaderFactory.options, key, row[key]),
+        });
       }
       return row;
     }

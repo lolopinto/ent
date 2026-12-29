@@ -1,5 +1,6 @@
 import { randomUUID } from "crypto";
 import { Allow, Deny, ID } from "../core/base";
+import { Eq } from "../core/clause";
 import { Dialect } from "../core/db";
 import { loadEnt, loadEntX } from "../core/ent";
 import { ObjectLoaderFactory } from "../core/loaders";
@@ -267,3 +268,45 @@ test.each([
   });
   expect((await load(childOwner.id)).data.balance).toBe(50);
 });
+
+test.each([true, false])(
+  "scoped saveX returns a row that left its default filter only if privacy allows it (%s)",
+  async (allowed) => {
+    const owner = await create();
+    const visible = {
+      ...options,
+      loaderFactory: new ObjectLoaderFactory({
+        ...loader,
+        clause: Eq("admin", false),
+      }),
+    };
+    const save = withTransactionScope(async () => {
+      const current = await loadEntX(viewer, owner.id, visible);
+      const action = new Guarded(
+        viewer,
+        schema,
+        new Map<string, unknown>([
+          ["admin", true],
+          ["balance", 80],
+        ]),
+        WriteOperation.Edit,
+        current,
+      );
+      // Generated builders use the same filtered factory for loads and saves.
+      action.builder.orchestrator.__getOptions().loaderOptions = visible;
+      requiredBalance = allowed ? 80 : 100;
+      const result = await action.saveX();
+      expect(result.data.admin).toBe(true);
+      expect(result.data.balance).toBe(80);
+      expect(await loadEnt(viewer, owner.id, visible)).toBeNull();
+      return result;
+    });
+    if (allowed) {
+      expect((await save).id).toBe(owner.id);
+    } else {
+      await expect(save).rejects.toThrow("was able to edit ent but not load it");
+    }
+    requiredBalance = undefined;
+    expect((await load(owner.id)).data.admin).toBe(allowed);
+  },
+);

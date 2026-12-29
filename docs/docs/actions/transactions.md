@@ -101,7 +101,8 @@ Use distinct keys for independent data. Include viewer identity in keys for perm
 
 - Await independent saves sequentially. A trigger can return child changesets as usual. Parallel root saves, multiple roots in `Transaction.run()`, and two edits or deletes of the same row in a single graph are rejected.
 - Create a fresh action after calling `valid()`, `validX()`, or `validWithErrors()` in a scope. A standalone validation consumes its prepared graph.
-- Treat returned Ents as snapshots. In a writer, recreate queries and loaders and reload mutation inputs after each save or raw SQL call. An old query or input can no longer tell you what the current transaction sees.
+- Treat returned Ents as snapshots. In a writer, recreate queries and loaders and reload mutation inputs after each save or direct SQL call on the transaction. An edit can return a row that no longer matches its default read filter, such as a newly archived record. Result privacy still applies, and ordinary loads still use the filter.
+- Use `loadCustom`, `loadCustomData` and `loadCustomCount` for read-only queries. These preserve existing readers and can run during final validation. Use the transaction methods for writes and locks so Ent invalidates earlier reads.
 - Use the supplied `tx.query`, `tx.queryAll` or `tx.exec` for raw SQL. `DB.getInstance().getPool()` inside the callback also uses the scope. A previously captured pool or a separate client is outside it. Leave transaction control to Ent.
 - Await every helper, query and save. A failed database query or save aborts the attempt even if the caller catches it. SQLite supports the ordinary write transaction below.
 
