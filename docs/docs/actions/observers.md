@@ -4,11 +4,36 @@ sidebar_position: 10
 
 # Observers
 
-Observers allow for coordinating changes that shouldn't be made within the same transaction as the write.
+Use an observer to send a confirmation email, publish an event or call another service after a write commits. Ent calls `observe()` after releasing the connection. A rollback discards the callbacks. An observer error cannot undo a commit.
 
-This is where things that hit external services should be placed. For example, sending an SMS, sending a confirmation email etc.
+## Reading the saved Ent
 
-As of right now, errors in Observers don't fail the transaction and it's up to the developer to handle them as they see fit. In the future, we may add the concept of *Critical Observers* which are expected to be rare instances when a failure within an Observer can roll back the transaction.
+In an observer, `builder.editedEnt()` and `builder.editedEntX()` use the row captured by the action. They don't reload it after commit. On PostgreSQL, `RETURNING` can capture the row before a trigger changeset or a database `AFTER` trigger updates it. On SQLite, Ent reloads inserted and updated rows during the save.
+
+For example, an action inserts an account with a balance of 100. A trigger changeset runs an SQL update that reduces the balance to 80. A second save in the same transaction reduces it to 50. The first action's observer can still see 100 on PostgreSQL or 80 in a SQLite transaction scope.
+
+**For the current balance**, load the account by ID inside `observe()`. Suppose the trigger also activates the account and the viewer can read only active accounts. On PostgreSQL, `builder.editedEnt()` can return `null` for the captured inactive row even though the committed account is visible. In that case, `builder.editedEntX()` throws.
+
+Use the account ID if you already know it. Ent also generates `builder.getEntID()` when the `id` field has `defaultValueOnCreate`, as in this example.
+
+```ts
+const id = await builder.getEntID();
+const current = await Account.load(builder.viewer, id);
+if (current) {
+  await sendBalanceUpdate(current.id, current.balance);
+}
+```
+
+`Account.load()` applies default filters and checks the current row against the viewer's read policy. This example uses the action's viewer (`builder.viewer`), which can differ from the viewer returned by [`viewerForEntLoad`](/docs/actions/viewer-ent-load).
+
+Here the observer reads 50 unless another transaction changes the balance before the load. If the account was deleted or is no longer visible, the load returns `null`.
+
+**For the balance after the first save**, capture the value returned by `saveX()` inside [`withTransactionScope`](/docs/actions/transactions#transaction-scopes). Use the callback argument `tx` to [send it after commit](/docs/actions/transactions#application-state-and-commit-callbacks). This sends 80 even though the final balance is 50.
+
+```ts
+const { id, balance } = await action.saveX();
+tx.afterCommit(Symbol("balance update"), () => sendBalanceUpdate(id, balance));
+```
 
 ## Observer Interface
 
