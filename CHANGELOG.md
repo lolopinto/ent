@@ -56,6 +56,7 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 - escape JSON member names in query helpers; interpret `$`-prefixed SQLite member names literally instead of as paths (#2053).
 - release `auto_schema` 0.0.42 with Mako 1.4.3 to address template path traversal; update example images to Docker v0.3.14 (#2048).
 - redact cache-hit keys and missing-row lookup values, retaining opaque lookup identifiers for diagnostics; metrics cache-hit keys are opaque process-local identities, while batch metrics provide stable structural loader names and optional process-local loader IDs. Dynamic clauses need an explicit instanceKey to correlate configurations across loader instances (#2054).
+- Requests that load entities only by ID or only by filters now use less memory. SQLite writes and PostgreSQL conflict reloads also avoid creating unused loaders (#2095).
 
 ### Fixed
 
