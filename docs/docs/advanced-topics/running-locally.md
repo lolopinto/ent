@@ -12,8 +12,8 @@ To run things locally, there are three primary runtimes used:
 
 Here's the steps to install locally:
 
-* Install [golang](https://golang.org/doc/install#download) version of 1.22.0
-* Get the latest version of the Ent CLI:
+* Install [golang](https://golang.org/doc/install#download) 1.25 or later for the pinned CLI
+* Install the pinned version of the Ent CLI:
 
 ```shell
 go install github.com/lolopinto/ent/tsent@v0.3.6
@@ -30,14 +30,21 @@ python3 -m pip install auto_schema==0.0.38
 * Install the following TypeScript packages globally:
 
 ```shell
-npm install -g typescript@5.3.2 @swc/core@1.3.100 @swc/cli@0.1.63 @biomejs/biome@2.4.7
+npm install -g typescript@5.3.2 ts-node@11.0.0-beta.1 @swc/core@1.3.100 @swc/cli@0.1.63 @biomejs/biome@2.4.7
 ```
 
 If you want generated TypeScript to follow project-specific formatting, add a `biome.json` or `biome.jsonc` file at the project root. `tsent codegen` will use that file automatically; otherwise it falls back to ent's bundled Biome config.
 
-* Install the same release of `@snowtop/ent` as your CLI in the application.
-  Ent includes `tsx` for Node codegen. See [ES modules and CommonJS](/docs/advanced-topics/configuration#es-modules-and-commonjs)
-  for compiling with `tsc` and configuring `#src/...` imports.
+* The pinned `tsent` v0.3.6 uses `ts-node-script` and needs these local dependencies.
+
+```shell
+npm install --save-dev typescript@5.3.2 tsconfig-paths@4.2.0 @swc-node/register@1.6.8
+```
+
+  When upgrading to a CLI with `tsent migrate imports`, install the corresponding
+  `@snowtop/ent` package. That CLI uses the package's `tsx` dependency for Node
+  codegen and no longer needs the `ts-node` or SWC registration steps. See
+  [ES modules and CommonJS](/docs/advanced-topics/configuration#es-modules-and-commonjs).
 
 * Install `rg`
 

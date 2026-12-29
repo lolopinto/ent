@@ -192,6 +192,13 @@ func TestPrepareBuildContext(t *testing.T) {
 				if strings.Contains(dockerfile, "npm ci --prefix /opt/ent-swc --ignore-scripts") != (suffix == "dev") {
 					t.Fatal("only development images should install the locked SWC tools")
 				}
+				// The pinned CLI invokes ts-node-script and registers these
+				// loaders inside the development image.
+				for _, tool := range []string{"ts-node@", "tsconfig-paths@", "@swc-node/register@", "npm install --save-dev typescript@5."} {
+					if strings.Contains(dockerfile, tool) != (suffix == "dev") {
+						t.Errorf("expected %s only in development images", tool)
+					}
+				}
 				if suffix == "dev" {
 					files = append(files, "swc-tools/package.json", "swc-tools/package-lock.json")
 				} else if _, err := os.Stat(filepath.Join(dir, "swc-tools")); !os.IsNotExist(err) {
