@@ -175,7 +175,9 @@ function commonTests() {
     const o = builder.orchestrator;
     o.setOnConflictOptions({ onConflictCols: ["id"] });
     o.addOutboundEdge("other", "edge", "User", { conditional: true });
-    expect(o.getInputEdges("edge", WriteOperation.Insert)).toEqual([]);
+    expect(o.getInputEdges("edge", WriteOperation.Insert)).toMatchObject([
+      { id: "other", options: { conditional: true } },
+    ]);
     expect(getOperations(await builder.build())).toHaveLength(3);
     expect(o["edges"]).toBeUndefined();
     expect(o["conditionalEdges"]?.size).toBe(1);
