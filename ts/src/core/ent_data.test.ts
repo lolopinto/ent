@@ -487,6 +487,79 @@ async function testLoadRow(addCtx?: boolean, disableWrite?: boolean) {
   );
 }
 
+describe("field privacy snapshots", () => {
+  class RawContact extends Contact {
+    rawData?: Data;
+    __setRawDBData(data: Data) {
+      this.rawData = data;
+    }
+  }
+
+  test("allowed fields use one snapshot and keep the original entity", async () => {
+    const ownKeys = jest.fn(Reflect.ownKeys);
+    const row = new Proxy<Data>(
+      { bar: 1, foo: "visible", baz: null },
+      { ownKeys },
+    );
+    const contact = await ent.applyPrivacyPolicyForRow(
+      new IDViewer(1),
+      {
+        ...Contact.loaderOptions(),
+        ent: RawContact,
+        fieldPrivacy: new Map([
+          ["foo", AlwaysAllowPrivacyPolicy],
+          ["baz", AlwaysDenyPrivacyPolicy],
+          ["missing", AlwaysDenyPrivacyPolicy],
+        ]),
+      },
+      row,
+    );
+    expect(ownKeys).toHaveBeenCalledTimes(1);
+    expect(contact?.data).toBe(row);
+    expect(contact?.rawData).not.toBe(row);
+    row.foo = "later";
+    expect(contact?.rawData?.foo).toBe("visible");
+  });
+
+  test("concurrent denials redact one copy of the pre-policy snapshot", async () => {
+    const row = { bar: 1, foo: "one", baz: "two", label: "before" };
+    const deny: PrivacyPolicy = {
+      rules: [
+        {
+          async apply() {
+            await Promise.resolve();
+            row.label = "later";
+            return Deny();
+          },
+        },
+      ],
+    };
+    const contact = await ent.applyPrivacyPolicyForRow(
+      new IDViewer(1),
+      {
+        ...Contact.loaderOptions(),
+        ent: RawContact,
+        fieldPrivacy: new Map([
+          ["foo", deny],
+          ["baz", deny],
+        ]),
+      },
+      row,
+    );
+    expect(contact?.data).toMatchObject({
+      foo: null,
+      baz: null,
+      label: "before",
+    });
+    expect(contact?.rawData).toMatchObject({
+      foo: "one",
+      baz: "two",
+      label: "before",
+    });
+    expect(row).toMatchObject({ foo: "one", baz: "two", label: "later" });
+  });
+});
+
 function commonTests() {
   describe("loadRow", () => {
     test("with context", async () => {
