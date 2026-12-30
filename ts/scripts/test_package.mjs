@@ -5,6 +5,7 @@ import { execFileSync } from "node:child_process";
 import {
   copyFileSync,
   existsSync,
+  readdirSync,
   readFileSync,
   mkdirSync,
   mkdtempSync,
@@ -30,6 +31,19 @@ try {
     "--strip-components=1",
   ]);
   const pkg = JSON.parse(readFileSync(join(dest, "package.json"), "utf8"));
+  // File subpaths use the wildcard. Directory imports need explicit entries
+  // because Node doesn't search for index.js through an exports wildcard.
+  for (const filename of readdirSync(dest, { recursive: true })) {
+    const name = filename.replaceAll("\\", "/");
+    if (name.endsWith("/index.js")) {
+      const key = "./" + name.slice(0, -"/index.js".length);
+      assert.equal(
+        pkg.exports[key],
+        "./" + name,
+        `Add ${key} to ts/package.json exports`,
+      );
+    }
+  }
   assert.equal(pkg.bin["ent-custom-compiler"], undefined);
   assert(!existsSync(join(dest, "scripts/custom_compiler.js")));
   assert(existsSync(join(dest, "scripts/register_tsx.mjs")));
@@ -41,19 +55,19 @@ try {
     writeFileSync(join(app, "package.json"), '{"type":"module"}');
     writeFileSync(
       join(app, "tsconfig.json"),
-      '{"compilerOptions":{"outDir":"dist","module":"NodeNext","target":"ES2022","skipLibCheck":true,"types":[]}}',
+      '{"compilerOptions":{"outDir":"dist","module":"NodeNext","target":"ES2022","skipLibCheck":true,"types":[]},"include":["src/**/*"]}',
     );
     writeFileSync(
       join(src, "ready.ts"),
-      "export const ready: boolean = await Promise.resolve(true);",
+      'export const ready = await Promise.resolve("isReady");',
     );
     writeFileSync(
       join(src, "graphql/resolvers/resolver.ts"),
       `import { gqlQuery } from "@snowtop/ent/graphql";
        import { ready } from "src/ready";
        export class Resolver {
-         @gqlQuery({ class: "Resolver", name: "isReady", type: Boolean })
-         isReady(): boolean { return ready; }
+         @gqlQuery({ class: "Resolver", name: ready, type: Boolean })
+         isReady(): boolean { return true; }
        }`,
     );
     // Run the shipped migration, then load its output via the npm binary.
@@ -66,16 +80,27 @@ try {
       readFileSync(join(src, "graphql/resolvers/resolver.ts"), "utf8"),
       /"#src\/ready"/,
     );
+    // An unrelated caller's tsconfig must not override the target app.
+    const caller = resolve(app, "caller");
+    mkdirSync(caller);
+    writeFileSync(
+      join(caller, "tsconfig.json"),
+      '{"compilerOptions":{"paths":{"#src/*":["./*"]}}}',
+    );
+    writeFileSync(
+      join(caller, "ready.ts"),
+      'export const ready = "wrongProject";',
+    );
     const result = execFileSync(
       process.execPath,
       [
         resolve(dest, pkg.bin["ent-custom-graphql"]),
         "--path",
-        src,
+        "../src",
         "--files",
         "src/graphql/resolvers/resolver.ts",
       ],
-      { cwd: app, input: "", encoding: "utf8" },
+      { cwd: caller, input: "", encoding: "utf8" },
     );
     assert.equal(JSON.parse(result).queries[0].gqlName, "isReady");
     // Compile the migrated project before any dist files exist. NodeNext must

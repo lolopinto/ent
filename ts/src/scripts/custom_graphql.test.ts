@@ -88,6 +88,11 @@ test("the project loader captures .js decorator imports and runs dynamic TS with
     );
     const resolvers = path.join(src, "graphql/resolvers");
     await mkdir(resolvers, { recursive: true });
+    await mkdir(path.join(src, "slug"));
+    await writeFile(
+      path.join(src, "slug/index.ts"),
+      'throw new Error("captured the directory instead of slug.ts")',
+    );
     await mkdir(path.join(root, "node_modules/@snowtop"), { recursive: true });
     await symlink(
       path.resolve(__dirname, ".."),

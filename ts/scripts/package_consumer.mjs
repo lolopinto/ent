@@ -9,20 +9,12 @@ const require = createRequire(import.meta.url);
 
 // Compare every named value on public entry points, including re-exports.
 // The synthetic CJS namespace default is intentionally different.
+const endpoints = Object.keys(require("@snowtop/ent/package.json").exports)
+  .filter((key) => !key.includes("*") && key !== "./package.json")
+  .map((key) => key.slice(1));
 for (const subpath of [
-  "",
-  "/action",
-  "/auth",
+  ...endpoints,
   "/config",
-  "/core/db",
-  "/core/db.js",
-  "/core/loaders",
-  "/core/query",
-  "/graphql",
-  "/imports",
-  "/schema",
-  "/testutils/ent-graphql-tests",
-  "/testutils/fake_data",
   "/action/transaction",
   "/graphql/graphql.js",
   "/graphql/upload",

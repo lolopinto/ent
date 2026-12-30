@@ -439,6 +439,29 @@ async function parseImports(filePath: string) {
   ]);
 }
 
+// Match tsimport.runtimePath before handing the path to a loader. In
+// particular, tsx can choose slug/index.ts over a sibling slug.ts.
+function scalarModule(src: string, spec: string) {
+  const local = /^#?src\//.test(spec)
+    ? path.resolve(src, spec.replace(/^#?src\//, ""))
+    : spec;
+  if (!path.isAbsolute(local)) {
+    return undefined;
+  }
+  if (/\.[cm]?[jt]sx?$/.test(spec)) {
+    return local;
+  }
+  const stem = spec.endsWith("/") ? path.join(local, "index") : local;
+  for (const candidate of [stem, path.join(stem, "index")]) {
+    for (const ext of [".ts", ".tsx", ".js"]) {
+      if (fs.statSync(candidate + ext, { throwIfNoEntry: false })?.isFile()) {
+        return candidate + ext;
+      }
+    }
+  }
+  return stem;
+}
+
 function findGraphQLPath(filePath: string): string | undefined {
   while (filePath !== "/") {
     const potentialPath = path.join(filePath, "node_modules");
@@ -530,10 +553,8 @@ async function main() {
     }
     // --path names the application's src directory, which can differ from
     // the invoker's own src directory when using ent-custom-graphql.
-    const file = /^#?src\//.test(type.importPath)
-      ? path.resolve(options.path, type.importPath.replace(/^#?src\//, ""))
-      : type.importPath;
-    if (path.isAbsolute(file)) {
+    const file = scalarModule(options.path, type.importPath);
+    if (file) {
       const mod = await projectLoader.load(file);
       captureScalarInfo(type, mod[type.type]);
     }
