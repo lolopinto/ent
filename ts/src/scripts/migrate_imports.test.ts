@@ -27,7 +27,7 @@ beforeEach(() => {
   );
   put(
     "tsconfig.json",
-    '{\n  // keep this\n  "compilerOptions": {"rootDir": ".", "outDir": "build", "paths": {"src/*": ["./src/*"]}},\n}',
+    '{\n  // keep this\n  "compilerOptions": {"module": "NodeNext", "rootDir": ".", "outDir": "build", "paths": {"src/*": ["./src/*"]}},\n}',
   );
   put("src/ent/index.ts", 'export * from "./user";');
   put("src/ent/user.ts", "export class User {}");
@@ -95,10 +95,7 @@ test("preserves formatting and handles barrels, import types, exports, require a
       custom: "echo ent-custom-compiler",
     },
   });
-  const config = changes.get(file("tsconfig.json"));
-  expect(config).toContain("// keep this");
-  expect(config).toContain('"src/*"');
-  expect(config).toContain('"#src/*"');
+  expect(changes.has(file("tsconfig.json"))).toBe(false);
   for (const [target, text] of changes) {
     fs.writeFileSync(target, text);
   }
@@ -125,19 +122,26 @@ test("unresolved source aliases do not result in guessed paths", () => {
   );
 });
 
-test("inherited path mappings are not silently shadowed", () => {
+test("native package aliases leave inherited paths intact", () => {
   put("src/index.ts", 'import "src/ent";');
   put(
     "base.json",
-    '{"compilerOptions":{"outDir":"dist","paths":{"lib/*":["./lib/*"]}}}',
+    '{"compilerOptions":{"module":"NodeNext","outDir":"dist","paths":{"lib/*":["./lib/*"]}}}',
   );
   put("tsconfig.json", '{"extends":"./base.json"}');
-  expect(() => planImportMigration(root)).toThrow("shadow inherited");
+  const config = JSON.parse(
+    planImportMigration(root).get(file("tsconfig.json"))!,
+  );
+  expect(config.extends).toBe("./base.json");
+  expect(config.compilerOptions).toEqual({ rootDir: "src" });
 });
 
 test("an included config outside src changes the inferred output directory", () => {
   put("ent.config.ts", 'import "src/ent";');
-  put("tsconfig.json", '{"compilerOptions":{"outDir":"lib"}}');
+  put(
+    "tsconfig.json",
+    '{"compilerOptions":{"module":"NodeNext","outDir":"lib"}}',
+  );
   const pkg = planImportMigration(root).get(file("package.json"))!;
   expect(JSON.parse(pkg).imports["#src/*"].default).toBe("./lib/src/*.js");
 });
@@ -177,6 +181,10 @@ test.each([
     JSON.parse(fs.readFileSync(file("package.json"), "utf8")).imports["#src/*"]
       .default,
   ).toBe("./dist/src/*.js");
+  expect(
+    JSON.parse(fs.readFileSync(file("tsconfig.json"), "utf8")).compilerOptions
+      .paths,
+  ).toBeUndefined();
   expect(planImportMigration(root).size).toBe(0);
   execFileSync(process.execPath, [
     require.resolve("typescript/bin/tsc"),
@@ -216,6 +224,7 @@ test.each([
     "tsconfig.json",
     JSON.stringify({
       compilerOptions: {
+        module: "NodeNext",
         rootDir: "src",
         outDir: "dist",
         paths: { [key]: ["./src/double.ts"] },
@@ -236,7 +245,7 @@ test("resolves inherited paths relative to the config that defines them", () => 
   );
   put(
     "tsconfig.json",
-    '{"extends":"./base/tsconfig.json","compilerOptions":{"rootDir":".","outDir":"dist"}}',
+    '{"extends":"./base/tsconfig.json","compilerOptions":{"module":"NodeNext","rootDir":".","outDir":"dist"}}',
   );
   expect(() => planImportMigration(root)).toThrow(
     /#src\/ent\/user.*tsconfig.json/,
@@ -255,6 +264,7 @@ test("ignores unrelated and less specific mappings", () => {
     "tsconfig.json",
     JSON.stringify({
       compilerOptions: {
+        module: "NodeNext",
         rootDir: "src",
         outDir: "dist",
         paths: { "#src/ent/admin": ["./admin.ts"], "*": ["./*"] },
@@ -294,4 +304,70 @@ test.each([
   expect(() => planImportMigration(root, relative)).toThrow(
     "cannot resolve src/types",
   );
+});
+
+test.each([
+  false,
+  true,
+])("keeps the target of remapped src imports (relative=%s)", (relative) => {
+  put("src/config.ts", 'export const name = "wrong";');
+  put("src/active/config.ts", 'export const name = "right";');
+  put("src/main.ts", 'import {name} from "src/config";');
+  put(
+    "base.json",
+    '{"compilerOptions":{"paths":{"src/*":["./src/active/*"]}}}',
+  );
+  put(
+    "tsconfig.json",
+    '{"extends":"./base.json","compilerOptions":{"module":"NodeNext","rootDir":"src","outDir":"dist"}}',
+  );
+  expect(
+    planImportMigration(root, relative).get(file("src/main.ts")),
+  ).toContain(relative ? '"./active/config.js"' : '"#src/active/config"');
+});
+
+test.each([
+  { module: "commonjs", moduleResolution: "node" },
+  { module: "NodeNext", resolvePackageJsonImports: false },
+])("uses relative imports without package import resolution %j", (compilerOptions) => {
+  put("src/main.ts", 'import "src/ent/user";');
+  put(
+    "tsconfig.json",
+    JSON.stringify({
+      compilerOptions: { ...compilerOptions, outDir: "dist", baseUrl: "." },
+    }),
+  );
+  const changes = planImportMigration(root);
+  expect(changes.get(file("src/main.ts"))).toBe('import "./ent/user.js";');
+  expect(changes.has(file("tsconfig.json"))).toBe(false);
+  expect(JSON.parse(changes.get(file("package.json"))!).imports).toEqual({
+    "#other": "./other.js",
+  });
+});
+
+test("does not guess a different target when a source mapping fails", () => {
+  put("src/main.ts", 'import "src/ent/user";');
+  put(
+    "tsconfig.json",
+    '{"compilerOptions":{"paths":{"src/*":["./missing/*"]}}}',
+  );
+  expect(() => planImportMigration(root, true)).toThrow(
+    "cannot resolve src/ent/user",
+  );
+});
+
+test("warns once about custom aliases used by runtime imports", () => {
+  put(
+    "tsconfig.json",
+    '{"compilerOptions":{"paths":{"@app/*":["./src/*"],"unused/*":["./unused/*"],"*":["./*"]}}}',
+  );
+  put(
+    "src/main.ts",
+    'import "@app/ent"; import "@app/ent/user"; import type {T} from "unused/t";',
+  );
+  const warn = jest.fn();
+  const changes = planImportMigration(root, false, warn);
+  expect(warn.mock.calls).toEqual([[expect.stringContaining("@app/*")]]);
+  expect(warn.mock.calls[0][0]).not.toContain("unused");
+  expect(changes.has(file("src/main.ts"))).toBe(false);
 });

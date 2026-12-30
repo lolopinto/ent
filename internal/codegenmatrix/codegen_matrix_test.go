@@ -564,6 +564,12 @@ func runCodegenFixture(t *testing.T, repo, appRoot string, fixture fixture) {
 
 	runFixtureGeneratedAssertions(t, appRoot)
 	if fixtureHasSurface(fixture, "module_consumer") {
+		// Migrate the handwritten consumer after its generated targets exist.
+		migrate := exec.Command(tsentBinary, "migrate", "imports")
+		migrate.Dir = appRoot
+		out, err := migrate.CombinedOutput()
+		require.NoError(t, err, "module consumer migration failed:\n%s", out)
+		require.Contains(t, string(out), "Updated src/module_consumer.ts")
 		// Compile the exact same source tree both ways, without regenerating.
 		esm := runModuleConsumer(t, repo, appRoot)
 		pkg := filepath.Join(appRoot, "package.json")
@@ -605,17 +611,24 @@ func runModuleConsumer(t *testing.T, repo, appRoot string) string {
 	tsc.Dir = appRoot
 	out, err := tsc.CombinedOutput()
 	require.NoError(t, err, "module consumer did not compile:\n%s", out)
-	// Only the emitted tree is deployed. A source alias must not mask a
-	// broken runtime mapping when running plain Node or Bun.
+	// Bun also reads tsconfig when executing compiled JS. The alias and a
+	// generated relative import must share one entity even with src present.
+	withSource := executeModuleConsumer(t, appRoot)
 	src := filepath.Join(appRoot, "src")
 	hidden := filepath.Join(appRoot, "hidden-src")
 	require.NoError(t, os.Rename(src, hidden))
 	defer func() { require.NoError(t, os.Rename(hidden, src)) }()
+	require.Equal(t, withSource, executeModuleConsumer(t, appRoot))
+	return withSource
+}
+
+func executeModuleConsumer(t *testing.T, appRoot string) string {
+	t.Helper()
 	cmd := exec.Command(os.Getenv("ENT_RUNTIME"), "dist/module_consumer.js")
 	cmd.Dir = appRoot
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	out, err = cmd.Output()
+	out, err := cmd.Output()
 	require.NoError(t, err, "module consumer failed:\n%s", stderr.String())
 	require.Contains(t, string(out), "decoratedRuntimeReady")
 	return string(out)

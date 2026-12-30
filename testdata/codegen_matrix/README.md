@@ -53,10 +53,11 @@ The matrix catalog lives in `features.yml`.
   idempotence checks over a broad schema surface. This is also the
   [native ESM example](fixtures/feature_stress). It uses the built package,
   a `#src/*` package imports map, and its own NodeNext tsconfig. Each
-  runtime executes [the consumer](fixtures/feature_stress/src/module_consumer.ts)
-  against the emitted JavaScript, repeats with only the package type changed
-  to CommonJS, and compares the printed schemas. Both builds must execute
-  the decorated query and custom scalar with the source tree hidden and no loader.
+  runtime migrates [the consumer](fixtures/feature_stress/src/module_consumer.ts)
+  and runs the emitted JavaScript with source present and then hidden. The
+  package alias and relative import must return the same entity class. Both
+  ESM and CommonJS builds execute the decorated query and custom scalar and
+  produce identical printed schemas.
   It runs once with the default Node/pg launcher settings and once with
   Bun/Bun SQL settings, so generated Bun-specific resolver exports and
   Postgres value conversion helpers stay covered by the same broad fixture.

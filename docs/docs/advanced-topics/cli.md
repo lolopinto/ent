@@ -27,9 +27,12 @@ without executing application code, running codegen or connecting to a database.
 The launcher honors `ENT_RUNTIME` and `ent.yml`. With neither set, it uses
 Node if available and falls back to Bun on Bun-only installations.
 
-- Handwritten imports such as `src/ent/user` become `#src/ent/user`.
-  When needed, the command adds the `#src/*` mapping to `package.json` and
-  `tsconfig.json` using the project's `rootDir` and `outDir`. If TypeScript
+- Migration resolves `src/...` imports using the project's TypeScript settings.
+  With package imports enabled (for example, `NodeNext`), a handwritten import
+  of `src/ent/user` becomes `#src/ent/user`. Older resolution modes such as
+  `node` get relative `.js` imports automatically.
+- When needed, the command adds the `#src/*` mapping to `package.json`
+  using the project's `rootDir` and `outDir`. If TypeScript
   infers the source root, migration follows transitive imports and records
   that root explicitly. For example, importing a root-level `ent.config.ts`
   from `src/` can put compiled files under `dist/src/`.
@@ -39,8 +42,10 @@ Node if available and falls back to Bun on Bun-only installations.
   as `import type { Options } from "./types.js"` for `types.d.ts`.
   The command also removes trailing slashes from Ent package imports.
 - Standard `ent-custom-compiler` invocations in npm scripts become `tsc`.
-  Review custom wrappers, compiler flags, Dockerfiles and test runner mappings
-  separately.
+  The command warns about other TypeScript path aliases such as `@app/*`.
+  Since `tsc` leaves those imports in JavaScript, convert them or configure
+  runtime resolution. Review custom wrappers, compiler flags, Dockerfiles
+  and test runner mappings separately.
 
 Use `tsent migrate imports --relative` to convert bare `src/...` imports to
 relative paths throughout the project without adding aliases. Both modes
