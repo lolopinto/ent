@@ -25,7 +25,7 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 
 ### Changed
 
-- Ent uses TypeScript 7.1.2 for compilation and code generation. Node users need 20.19 or 22.12 and later. The `@snowtop/ent/imports` entry point now provides `parseCustomImportsAsync` for Node and Bun. The synchronous `parseCustomImports` requires Node.
+- Ent and the backend examples use TypeScript 7.1.2. Ent requires Node 20.19+ on the 20.x line or Node 22.12 and later. The `@snowtop/ent/imports` entry point now provides `parseCustomImportsAsync` for Node and Bun. The synchronous `parseCustomImports` requires Node (#2115, #2116).
 - Upgrade `tsent` and `@snowtop/ent` together. Codegen always emits relative `.js` imports and uses `tsx` on Node. Replace `ent-custom-compiler` with `tsc`, migrate handwritten `src/...` imports and remove trailing slashes from Ent package imports such as `@snowtop/ent/schema/` (#2113).
 - Single-edge and unique-edge lookups now batch compatible requests in a shared context, and ID2 queries honor `withoutTransformations()` (#2092).
 - Edge queries use less memory when they only have source IDs or need no pagination details (#2103).
