@@ -11,9 +11,12 @@ const args = process.argv.slice(2);
 const { path: src } = parseArgs(args);
 const env = { ...process.env };
 if (typeof src === "string" && !env.TSX_TSCONFIG_PATH) {
-  const tsconfig = resolve(src, "..", "tsconfig.json");
-  if (existsSync(tsconfig)) {
-    env.TSX_TSCONFIG_PATH = tsconfig;
+  for (const name of ["tsconfig.json", "tsconfig.build.json"]) {
+    const tsconfig = resolve(src, "..", name);
+    if (existsSync(tsconfig)) {
+      env.TSX_TSCONFIG_PATH = tsconfig;
+      break;
+    }
   }
 }
 

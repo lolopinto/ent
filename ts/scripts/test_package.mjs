@@ -6,6 +6,7 @@ import {
   copyFileSync,
   existsSync,
   readdirSync,
+  renameSync,
   readFileSync,
   mkdirSync,
   mkdtempSync,
@@ -91,23 +92,37 @@ try {
       join(caller, "ready.ts"),
       'export const ready = "wrongProject";',
     );
-    const result = execFileSync(
-      process.execPath,
-      [
-        resolve(dest, pkg.bin["ent-custom-graphql"]),
-        "--path",
-        "../src",
-        "--files",
-        "src/graphql/resolvers/resolver.ts",
-      ],
-      { cwd: caller, input: "", encoding: "utf8" },
+    writeFileSync(
+      join(app, "dynamic.ts"),
+      `import { ready } from "#src/ready";
+       console.log(JSON.stringify({customTypes:{Ready:{type:"Ready",tsType:ready}}}));`,
     );
-    assert.equal(JSON.parse(result).queries[0].gqlName, "isReady");
+    function checkCapture() {
+      const result = execFileSync(
+        process.execPath,
+        [
+          resolve(dest, pkg.bin["ent-custom-graphql"]),
+          "--path",
+          "../src",
+          "--files",
+          "src/graphql/resolvers/resolver.ts",
+          "--dynamic_path",
+          "../dynamic.ts",
+        ],
+        { cwd: caller, input: "", encoding: "utf8" },
+      );
+      const metadata = JSON.parse(result);
+      assert.equal(metadata.queries[0].gqlName, "isReady");
+      assert.equal(metadata.customTypes.Ready.tsType, "isReady");
+    }
+    checkCapture();
+    renameSync(join(app, "tsconfig.json"), join(app, "tsconfig.build.json"));
+    checkCapture();
     // Compile the migrated project before any dist files exist. NodeNext must
     // resolve #src/ready back to its source without an ambiguous root (TS2210).
     execFileSync(
       process.execPath,
-      [resolve("node_modules/typescript/bin/tsc"), "-p", "."],
+      [resolve("node_modules/typescript/bin/tsc"), "-p", "tsconfig.build.json"],
       { cwd: app, stdio: "inherit" },
     );
     execFileSync(

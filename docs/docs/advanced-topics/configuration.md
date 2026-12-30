@@ -98,6 +98,10 @@ TypeScript's `emitDecoratorMetadata`. Code that depends on reflected
 `design:paramtypes` or `design:returntype` cannot rely on that information
 during Node codegen. Run `tsc` separately for type checking.
 
+When you run `ent-custom-graphql --path app/src`, the CLI looks in `app/`
+for `tsconfig.json` and then `tsconfig.build.json`. Set `TSX_TSCONFIG_PATH`
+to select a different configuration for both decorators and dynamic inputs.
+
 #### Upgrading
 
 1. Upgrade `tsent` and `@snowtop/ent` together. Remove `codegen.relativeImports`
