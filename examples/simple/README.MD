@@ -28,14 +28,9 @@ This example is Bun-first for codegen, runtime, and tests:
 - `npm run runtime:smoke` runs a Bun runtime smoke test against a temporary database using Bun's native Postgres driver
 - `npm run start-fast` starts the GraphQL server locally through `bun`
 
-Docker still uses a local example Dockerfile. Build the shared base image first from [`ts/Dockerfile`](/Users/ola/code/ent/ts/Dockerfile:1):
-
-```shell
-cd ../../ts
-docker build -t ent .
-```
-
-Then `npm run start` will build the example image on top of that shared base and boot the app with Bun.
+`npm start` syncs the local Ent packages into the example and starts the
+development container with Docker Compose. Bun uses the `development` import
+condition to load TypeScript directly, so the app does not need a `dist/` build.
 
 For a production image, build the local Ent package and pass it to Docker
 from `examples/simple`. The example uses APIs added since the pinned release.

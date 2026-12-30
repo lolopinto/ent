@@ -4,4 +4,4 @@ WORKDIR /app
 
 COPY . .
 
-CMD ["bun", "src/graphql/index.bun.ts"]
+CMD ["bun", "--conditions=development", "src/graphql/index.bun.ts"]
