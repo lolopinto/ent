@@ -5,13 +5,10 @@
     "outDir": "./dist",
     "target": "es2020",
     "strictNullChecks": true,
-    "module": "commonjs",
+    "module": "NodeNext",
+    "rootDir": "src",
     "downlevelIteration": true,
     "baseUrl": ".",
-    "paths": {
-      "#src/*": ["src/*"]
-    },
-    "moduleResolution": "node",
     "esModuleInterop": true,
     "strict": true,
     "noUnusedLocals": true,
