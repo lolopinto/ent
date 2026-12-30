@@ -1,8 +1,8 @@
-import { ChangeTodoStatusAction } from "src/ent/todo/actions/change_todo_status_action";
-import { RenameTodoStatusAction } from "src/ent/todo/actions/rename_todo_status_action";
-import { DeleteTodoAction } from "src/ent/todo/actions/delete_todo_action";
-import { Account, Todo } from "src/ent/";
-import { AccountTodoStatus, NodeType } from "src/ent/generated/types";
+import { ChangeTodoStatusAction } from "#src/ent/todo/actions/change_todo_status_action";
+import { RenameTodoStatusAction } from "#src/ent/todo/actions/rename_todo_status_action";
+import { DeleteTodoAction } from "#src/ent/todo/actions/delete_todo_action";
+import { Account, Todo } from "#src/ent/index";
+import { AccountTodoStatus, NodeType } from "#src/ent/generated/types";
 import {
   createAccount,
   createTag,

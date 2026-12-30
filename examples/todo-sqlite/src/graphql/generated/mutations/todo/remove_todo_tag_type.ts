@@ -7,15 +7,15 @@ import type {
   GraphQLResolveInfo,
 } from "graphql";
 import type { Context, Viewer } from "@snowtop/ent";
-import type { Todo } from "src/ent/";
+import type { Todo } from "../../../../ent/index.js";
 import {
   GraphQLID,
   GraphQLInputObjectType,
   GraphQLNonNull,
   GraphQLObjectType,
 } from "graphql";
-import { TodoRemoveTagAction } from "src/ent/todo/actions/todo_remove_tag_action";
-import { TodoType } from "src/graphql/resolvers/";
+import { TodoRemoveTagAction } from "../../../../ent/todo/actions/todo_remove_tag_action.js";
+import { TodoType } from "../../../resolvers/index.js";
 
 interface customRemoveTodoTagInput {
   id: string;

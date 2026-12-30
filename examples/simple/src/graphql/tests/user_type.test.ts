@@ -35,7 +35,7 @@ import { LoggedOutExampleViewer, ExampleViewer } from "../../viewer/viewer";
 import CreateCommentAction from "../../ent/comment/actions/create_comment_action";
 import { buildInsertQuery } from "@snowtop/ent/core/ent";
 import { getSimpleInsertAction } from "@snowtop/ent/action/experimental_action";
-import { UserBuilder } from "src/ent/generated/user/actions/user_builder";
+import { UserBuilder } from "#src/ent/generated/user/actions/user_builder";
 import { DateTime } from "luxon";
 
 afterEach(() => {

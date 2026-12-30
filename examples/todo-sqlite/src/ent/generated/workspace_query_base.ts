@@ -6,7 +6,7 @@ import {
   AssocEdgeLoaderFactory,
   AssocEdgeQueryBase,
 } from "@snowtop/ent";
-import { EdgeType } from "src/ent/generated/types";
+import { EdgeType } from "./types.js";
 import {
   Account,
   AccountToClosedTodosDupQuery,
@@ -16,7 +16,7 @@ import {
   AccountToWorkspacesQuery,
   Workspace,
   WorkspaceToMembersEdge,
-} from "src/ent/internal";
+} from "../internal.js";
 
 export const workspaceToMembersCountLoaderFactory =
   new AssocEdgeCountLoaderFactory(EdgeType.WorkspaceToMembers);

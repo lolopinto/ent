@@ -6,7 +6,7 @@ import {
   LoggedOutViewer,
   UUIDType,
 } from "@snowtop/ent";
-import { Guest, User } from "src/ent";
+import { Guest, User } from "#src/ent/index";
 import { getJWT } from "./jwt";
 
 export class OurContext implements RequestContext {

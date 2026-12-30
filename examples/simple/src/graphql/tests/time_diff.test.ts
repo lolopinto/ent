@@ -4,7 +4,7 @@ import {
   queryRootConfig,
 } from "@snowtop/ent-graphql-tests";
 import schema from "../generated/schema";
-import { ExampleViewer } from "src/viewer/viewer";
+import { ExampleViewer } from "#src/viewer/viewer";
 import { DateTime } from "luxon";
 
 function getConfig(

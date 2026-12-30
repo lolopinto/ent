@@ -11,6 +11,8 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 
 ### Added
 
+- Run `tsent migrate imports --dry-run` to preview import and build script changes. Migration respects existing TypeScript mappings, checks for conflicts, and uses native `#src/...` imports where supported. Older resolution modes and `--relative` use relative `.js` paths. Run without `--dry-run` to apply the changes (#2113).
+- ESM and CommonJS consumers share a single Ent runtime. Handwritten code can use `#src/...` imports through a `package.json` imports map with source and compiled targets (#2113).
 - PostgreSQL and SQLite applications can use `withTransactionScope` to include reads, action preparation and writes in one transaction, opt into whole-callback retries, and check the final state with `validateBeforeCommit`. Helpers can join a compatible scope, keep per-attempt and per-read data, and register keyed after-commit callbacks. Use `withReadSnapshot` for consistent read-only views. Set `transactionScope: "serializable"` on a schema action to require a scope and open or join it automatically in the generated GraphQL mutation. This option is incompatible with `__canFailBETA: true` (#2109).
 - Enable streaming multipart uploads on Node and Bun with `createGraphQLFetchHandler({ schema, uploads: {} })`. Resolvers can use `file.stream()` for a Web stream or `file.createReadStream()` for a Node stream (#2088).
 - Native Bun SQL now decodes registered PostgreSQL extension types, including PostGIS and pgvector, on Bun 1.4.4 or later. Both drivers preserve nested extension arrays and honor type-specific separators (#2083).
@@ -23,6 +25,7 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 
 ### Changed
 
+- Upgrade `tsent` and `@snowtop/ent` together. Codegen always emits relative `.js` imports and uses `tsx` on Node. Replace `ent-custom-compiler` with `tsc`, migrate handwritten `src/...` imports and remove trailing slashes from Ent package imports such as `@snowtop/ent/schema/` (#2113).
 - Single-edge and unique-edge lookups now batch compatible requests in a shared context, and ID2 queries honor `withoutTransformations()` (#2092).
 - Edge queries use less memory when they only have source IDs or need no pagination details (#2103).
 - Reading SQLite timestamps in the UTC format written by Ent now allocates less memory (#2105).

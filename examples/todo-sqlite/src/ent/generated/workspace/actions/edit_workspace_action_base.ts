@@ -11,8 +11,8 @@ import type {
 } from "@snowtop/ent/action";
 import { AllowIfViewerHasIdentityPrivacyPolicy } from "@snowtop/ent";
 import { WriteOperation } from "@snowtop/ent/action";
-import { Workspace } from "src/ent/";
-import { WorkspaceBuilder } from "src/ent/generated/workspace/actions/workspace_builder";
+import { Workspace } from "../../../index.js";
+import { WorkspaceBuilder } from "./workspace_builder.js";
 
 export interface WorkspaceEditInput {
   id?: ID;

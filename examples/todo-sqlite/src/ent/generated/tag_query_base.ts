@@ -6,14 +6,14 @@ import {
   AssocEdgeLoaderFactory,
   AssocEdgeQueryBase,
 } from "@snowtop/ent";
-import { EdgeType } from "src/ent/generated/types";
+import { EdgeType } from "./types.js";
 import {
   Tag,
   TagToTodosEdge,
   Todo,
   TodoToTagsQuery,
   TodoToTodoScopeQuery,
-} from "src/ent/internal";
+} from "../internal.js";
 
 export const tagToTodosCountLoaderFactory = new AssocEdgeCountLoaderFactory(
   EdgeType.TagToTodos,

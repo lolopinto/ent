@@ -88,7 +88,12 @@ func init() {
 		detectDanglingFilesCmd,
 		runScriptCmd,
 		migrationCmd,
+		migrateCmd,
 	})
+
+	addCommands(migrateCmd, []*cobra.Command{migrateImportsCmd})
+	migrateImportsCmd.Flags().Bool("dry-run", false, "list planned edits without changing files")
+	migrateImportsCmd.Flags().Bool("relative", false, "use relative .js paths instead of adding a #src/* alias")
 
 	addCommands(generateCmd, []*cobra.Command{
 		generateSchemaCmd,

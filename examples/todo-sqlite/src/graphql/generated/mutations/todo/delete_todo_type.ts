@@ -13,7 +13,7 @@ import {
   GraphQLNonNull,
   GraphQLObjectType,
 } from "graphql";
-import { DeleteTodoAction } from "src/ent/todo/actions/delete_todo_action";
+import { DeleteTodoAction } from "../../../../ent/todo/actions/delete_todo_action.js";
 
 interface customDeleteTodoInput {
   id: string;

@@ -17,12 +17,12 @@ import {
   Workspace,
   WorkspaceToMembersQuery,
   WorkspaceToScopedTodosQuery,
-} from "src/ent/";
+} from "../../../ent/index.js";
 import {
   AccountType,
   WorkspaceToMembersConnectionType,
   WorkspaceToScopedTodosConnectionType,
-} from "src/graphql/resolvers/internal";
+} from "../../resolvers/internal.js";
 
 export const WorkspaceType = new GraphQLObjectType({
   name: "Workspace",

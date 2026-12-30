@@ -31,6 +31,12 @@
   ],
   "queries": [
     {
+      "name": "exampleSlug",
+      "fieldType": "FUNCTION",
+      "resultType": "MatrixSlug",
+      "functionContents": "return 'matrix';"
+    },
+    {
       "name": "currentMethod",
       "fieldType": "ASYNC_FUNCTION",
       "resultType": "String",
@@ -51,6 +57,11 @@
     }
   ],
   "customTypes": {
+    "MatrixSlug": {
+      "type": "MatrixSlug",
+      "importPath": "__APP_ROOT__/src/graphql/slug",
+      "tsType": "string"
+    },
     "ImportedDisciplineType": {
       "type": "ImportedDisciplineType",
       "importPath": "src/graphql/resolvers/imported_discipline_type",

@@ -12,7 +12,7 @@ import {
   TagQueryType,
   TodoQueryType,
   WorkspaceQueryType,
-} from "src/graphql/resolvers/internal";
+} from "../../resolvers/internal.js";
 
 export const QueryType = new GraphQLObjectType({
   name: "Query",

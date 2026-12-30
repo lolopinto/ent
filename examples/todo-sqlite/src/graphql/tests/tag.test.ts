@@ -1,7 +1,7 @@
 import { expectMutation } from "@snowtop/ent-graphql-tests";
-import { Tag } from "src/ent";
-import { createAccount, createTag } from "src/ent/testutils/util";
-import schema from "src/graphql/generated/schema";
+import { Tag } from "#src/ent/index";
+import { createAccount, createTag } from "#src/ent/testutils/util";
+import schema from "#src/graphql/generated/schema";
 
 test("create", async () => {
   const account = await createAccount();

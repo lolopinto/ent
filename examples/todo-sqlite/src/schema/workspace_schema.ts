@@ -1,6 +1,6 @@
 import { UUIDType } from "@snowtop/ent";
 import { ActionOperation, StringType } from "@snowtop/ent";
-import { TodoBaseEntSchema } from "src/schema/patterns/base";
+import { TodoBaseEntSchema } from "#src/schema/patterns/base";
 import { TodoContainerPattern } from "./patterns/todo_pattern";
 
 const WorkSpaceSchema = new TodoBaseEntSchema({

@@ -293,13 +293,6 @@ func (cfg *Config) PostgresDriver() codegenapi.PostgresDriver {
 	return PostgresDriverPG
 }
 
-func (cfg *Config) ShouldUseRelativePaths() bool {
-	if codegen := cfg.getCodegenConfig(); codegen != nil {
-		return codegen.RelativeImports
-	}
-	return false
-}
-
 func (cfg *Config) DisableBase64Encoding() bool {
 	if codegen := cfg.getCodegenConfig(); codegen != nil {
 		return codegen.DisableBase64Encoding
@@ -813,7 +806,6 @@ type CodegenConfig struct {
 	DefaultEntPolicy               *PrivacyConfig                   `yaml:"defaultEntPolicy"`
 	DefaultActionPolicy            *PrivacyConfig                   `yaml:"defaultActionPolicy"`
 	Prettier                       *PrettierConfig                  `yaml:"prettier"`
-	RelativeImports                bool                             `yaml:"relativeImports"`
 	DisableGraphQLRoot             bool                             `yaml:"disableGraphQLRoot"`
 	GeneratedHeader                string                           `yaml:"generatedHeader"`
 	DisableBase64Encoding          bool                             `yaml:"disableBase64Encoding"`
@@ -860,7 +852,6 @@ func (cfg *CodegenConfig) Clone() *CodegenConfig {
 		DefaultEntPolicy:               clonePrivacyConfig(cfg.DefaultEntPolicy),
 		DefaultActionPolicy:            clonePrivacyConfig(cfg.DefaultActionPolicy),
 		Prettier:                       clonePrettierConfig(cfg.Prettier),
-		RelativeImports:                cfg.RelativeImports,
 		DisableGraphQLRoot:             cfg.DisableGraphQLRoot,
 		GeneratedHeader:                cfg.GeneratedHeader,
 		DisableBase64Encoding:          cfg.DisableBase64Encoding,

@@ -7,7 +7,7 @@ import {
   AssocEdgeQueryBase,
   CustomEdgeQueryBase,
 } from "@snowtop/ent";
-import { EdgeType } from "src/ent/generated/types";
+import { EdgeType } from "./types.js";
 import {
   Account,
   AccountToClosedTodosDupEdge,
@@ -21,7 +21,7 @@ import {
   Workspace,
   WorkspaceToMembersQuery,
   WorkspaceToScopedTodosQuery,
-} from "src/ent/internal";
+} from "../internal.js";
 
 export const accountToClosedTodosDupCountLoaderFactory =
   new AssocEdgeCountLoaderFactory(EdgeType.AccountToClosedTodosDup);

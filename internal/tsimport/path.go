@@ -1,51 +1,110 @@
 package tsimport
 
 import (
+	"os"
 	"path"
 	"path/filepath"
 	"strings"
 )
 
-// always src/
-// may eventually be something else but we don't support that yet
-var prefix = "src/"
-
 func getImportPath(cfg Config, filePath, importPath string) (string, error) {
-	if !cfg.ShouldUseRelativePaths() || filePath == "" {
-		return importPath, nil
+	wd := cfg.GetAbsPathToRoot()
+	dir := filepath.Dir(filePath)
+	if !filepath.IsAbs(dir) {
+		dir = filepath.Join(wd, dir)
+	}
+	if strings.HasPrefix(importPath, "./") || strings.HasPrefix(importPath, "../") || importPath == "." || importPath == ".." {
+		return runtimePath(dir, importPath), nil
 	}
 	if filePath == "" {
 		return importPath, nil
 	}
-	wd := cfg.GetAbsPathToRoot()
 
-	isDir := strings.HasSuffix(importPath, "/")
-
-	// not trying to render src/blah, we don't care
-	if !strings.HasPrefix(importPath, prefix) {
+	// Custom GraphQL metadata may supply an absolute path. Only rewrite
+	// files inside this application's source tree.
+	if filepath.IsAbs(importPath) {
+		local, ok := sourceRelativePath(filepath.Join(wd, "src"), importPath)
+		if !ok {
+			return importPath, nil
+		}
+		trailingSlash := strings.HasSuffix(filepath.ToSlash(importPath), "/")
+		importPath = "src/" + filepath.ToSlash(local)
+		if trailingSlash {
+			importPath += "/"
+		}
+	} else if strings.HasPrefix(importPath, "#src/") {
+		importPath = strings.TrimPrefix(importPath, "#")
+	} else if !strings.HasPrefix(importPath, "src/") {
 		return importPath, nil
 	}
-	if !path.IsAbs(filePath) {
-		filePath = path.Join(wd, filePath)
-	}
-	importPath = path.Join(wd, importPath)
-
-	if !isDir {
-		importPath = importPath + ".ts"
-	}
-	relPath, err := filepath.Rel(path.Dir(filePath), importPath)
+	target := filepath.Join(wd, runtimePath(wd, importPath))
+	rel, err := filepath.Rel(dir, target)
 	if err != nil {
 		return "", err
 	}
-	// retrim the suffix we added above
-	if !isDir {
-		relPath = strings.TrimSuffix(relPath, ".ts")
+	rel = filepath.ToSlash(rel)
+	if !strings.HasPrefix(rel, "../") {
+		rel = "./" + rel
 	}
+	return rel, nil
+}
 
-	if !strings.HasPrefix(relPath, "..") {
-		relPath = "./" + relPath
+func sourceRelativePath(src, target string) (string, bool) {
+	if rel, err := filepath.Rel(src, target); err == nil && filepath.IsLocal(rel) {
+		return rel, true
 	}
-	return relPath, nil
+	// The CLI and the application can see different spellings of a symlinked
+	// project root. Resolve the parent only: the extensionless target itself
+	// often doesn't exist (e.g. slug refers to slug.ts).
+	realSrc, err := filepath.EvalSymlinks(src)
+	if err != nil {
+		return "", false
+	}
+	target = filepath.Clean(target)
+	dir, err := filepath.EvalSymlinks(filepath.Dir(target))
+	if err != nil {
+		return "", false
+	}
+	rel, err := filepath.Rel(realSrc, filepath.Join(dir, filepath.Base(target)))
+	return rel, err == nil && filepath.IsLocal(rel)
+}
+
+// A trailing slash identifies a barrel. Other local specifiers are file
+// stems, which may contain dots (e.g. "custom.edge" or "ent.config").
+func runtimePath(base, spec string) string {
+	if spec == "." || spec == ".." {
+		spec += "/"
+	}
+	if strings.HasSuffix(spec, "/") {
+		return spec + "index.js"
+	}
+	ext := path.Ext(spec)
+	switch ext {
+	case ".js", ".mjs", ".cjs", ".json":
+		return spec
+	case ".ts", ".tsx":
+		return strings.TrimSuffix(spec, ext) + ".js"
+	case ".mts", ".cts":
+		return strings.TrimSuffix(spec, "ts") + "js"
+	}
+	// Configured imports can name a directory without a trailing slash.
+	// Prefer user.ts over user/index.ts. A directory containing only actions
+	// also exists while the generator is still writing user.ts.
+	stem := filepath.Join(base, spec)
+	if info, err := os.Stat(stem); err == nil && info.IsDir() &&
+		!hasModuleFile(stem) && hasModuleFile(filepath.Join(stem, "index")) {
+		return spec + "/index.js"
+	}
+	return spec + ".js"
+}
+
+func hasModuleFile(stem string) bool {
+	for _, ext := range []string{".ts", ".tsx", ".js"} {
+		if info, err := os.Stat(stem + ext); err == nil && !info.IsDir() {
+			return true
+		}
+	}
+	return false
 }
 
 func getErrorPath(cfg Config, filePath string) string {

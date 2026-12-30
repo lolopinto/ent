@@ -4,8 +4,8 @@ import type { GraphQLFieldConfig, GraphQLResolveInfo } from "graphql";
 import type { Context, Viewer } from "@snowtop/ent";
 import { GraphQLInt, GraphQLNonNull, GraphQLString } from "graphql";
 import { GraphQLEdgeConnection } from "@snowtop/ent/graphql";
-import { RootToClosedTodosLastDayConnectionType } from "src/graphql/resolvers/internal";
-import { TodoResolver } from "src/graphql/resolvers/todos_resolver";
+import { RootToClosedTodosLastDayConnectionType } from "../../resolvers/internal.js";
+import { TodoResolver } from "../../resolvers/todos_resolver.js";
 
 interface ClosedTodosLastDayArgs {
   first: number | null;

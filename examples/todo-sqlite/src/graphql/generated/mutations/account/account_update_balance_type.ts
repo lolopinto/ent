@@ -7,8 +7,8 @@ import type {
   GraphQLResolveInfo,
 } from "graphql";
 import type { Context, Viewer } from "@snowtop/ent";
-import type { Account } from "src/ent/";
-import type { AccountUpdateBalanceInput } from "src/ent/account/actions/account_update_balance_action";
+import type { Account } from "../../../../ent/index.js";
+import type { AccountUpdateBalanceInput } from "../../../../ent/account/actions/account_update_balance_action.js";
 import {
   GraphQLID,
   GraphQLInputObjectType,
@@ -16,8 +16,8 @@ import {
   GraphQLNonNull,
   GraphQLObjectType,
 } from "graphql";
-import { AccountUpdateBalanceAction } from "src/ent/account/actions/account_update_balance_action";
-import { AccountType } from "src/graphql/resolvers/";
+import { AccountUpdateBalanceAction } from "../../../../ent/account/actions/account_update_balance_action.js";
+import { AccountType } from "../../../resolvers/index.js";
 
 interface customAccountUpdateBalanceInput extends AccountUpdateBalanceInput {
   id: string;

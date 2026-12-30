@@ -11,6 +11,57 @@ It's used when run via Docker or when [run locally](/docs/advanced-topics/runnin
 
 Here are the current supported commands:
 
+## migrate imports
+
+Run this command from the application root after upgrading both `tsent` and
+`@snowtop/ent`. Start with a clean working tree so you can review the edits.
+
+```shell
+tsent migrate imports --dry-run
+tsent migrate imports
+```
+
+The preview lists files without writing them. The second command updates
+TypeScript files in `src/` and the root `ent.config.ts`. It reads source
+without executing application code, running codegen or connecting to a database.
+The launcher honors `ENT_RUNTIME` and `ent.yml`. With neither set, it uses
+Node if available and falls back to Bun on Bun-only installations.
+
+- Migration resolves `src/...` imports using the project's TypeScript settings.
+  With package imports enabled (for example, `NodeNext`), a handwritten import
+  of `src/ent/user` becomes `#src/ent/user`. Older resolution modes such as
+  `node` get relative `.js` imports automatically.
+- When needed, the command adds the `#src/*` mapping to `package.json`
+  using the project's `rootDir` and `outDir`. If TypeScript
+  infers the source root, migration follows transitive imports and records
+  that root explicitly. For example, importing a root-level `ent.config.ts`
+  from `src/` can put compiled files under `dist/src/`.
+- Relative imports and existing generated files use explicit JavaScript
+  filenames. Directory imports name the barrel, for example `./ent/index.js`.
+  Type-only references to declaration files also use relative paths, such
+  as `import type { Options } from "./types.js"` for `types.d.ts`.
+  The command also removes trailing slashes from Ent package imports.
+- Standard `ent-custom-compiler` invocations in npm scripts become `tsc`.
+  The command warns about other TypeScript path aliases such as `@app/*`
+  or `#lib/*` without a corresponding package import.
+  Since `tsc` leaves those imports in JavaScript, convert them or configure
+  runtime resolution. Review custom wrappers, compiler flags, Dockerfiles
+  and test runner mappings separately.
+
+Use `tsent migrate imports --relative` to convert bare `src/...` imports to
+relative paths throughout the project without adding aliases. Both modes
+preserve the existing module type. The command checks for unresolved `src/...`
+imports and conflicting mappings before writing any files. Exact or more
+specific `package.json` imports can override a proposed alias. Even broad
+TypeScript paths such as `"#*": ["./*"]` can redirect Bun to source files
+while the app is running compiled JavaScript. If the command reports a
+conflict, review the mapping or use `--relative`.
+Computed module names and unrelated string literals stay unchanged.
+
+Review the diff, run `tsent codegen`, then compile and test the app. See
+[ES modules and CommonJS](/docs/advanced-topics/configuration#es-modules-and-commonjs)
+for the Jest mapping and instructions for switching to ESM.
+
 ## codegen
 
 `codegen` is the mostly commonly used command. It reads the schema, validates it and does the following changes:

@@ -2,11 +2,11 @@ import { PlaceBase } from "./internal";
 import type {
   NearbyPlaceRow,
   NearbyPlacesOptions,
-} from "src/search/nearby_places";
+} from "../search/nearby_places.js";
 import {
   buildNearbyPlacesQuery,
   nearbyPlaces,
-} from "src/search/nearby_places";
+} from "../search/nearby_places.js";
 
 export class Place extends PlaceBase {
   static async nearby(options: NearbyPlacesOptions): Promise<NearbyPlaceRow[]> {

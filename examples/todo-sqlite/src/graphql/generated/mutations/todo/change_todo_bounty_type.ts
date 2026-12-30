@@ -7,8 +7,8 @@ import type {
   GraphQLResolveInfo,
 } from "graphql";
 import type { Context, Viewer } from "@snowtop/ent";
-import type { Todo } from "src/ent/";
-import type { ChangeTodoBountyInput } from "src/ent/todo/actions/change_todo_bounty_action";
+import type { Todo } from "../../../../ent/index.js";
+import type { ChangeTodoBountyInput } from "../../../../ent/todo/actions/change_todo_bounty_action.js";
 import {
   GraphQLID,
   GraphQLInputObjectType,
@@ -16,8 +16,8 @@ import {
   GraphQLNonNull,
   GraphQLObjectType,
 } from "graphql";
-import { ChangeTodoBountyAction } from "src/ent/todo/actions/change_todo_bounty_action";
-import { TodoType } from "src/graphql/resolvers/";
+import { ChangeTodoBountyAction } from "../../../../ent/todo/actions/change_todo_bounty_action.js";
+import { TodoType } from "../../../resolvers/index.js";
 
 interface customChangeTodoBountyInput extends ChangeTodoBountyInput {
   id: string;

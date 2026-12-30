@@ -1,12 +1,12 @@
 import { Viewer, ID } from "@snowtop/ent";
-import { CreateEventActivityActionBase } from "src/ent/generated/event_activity/actions/create_event_activity_action_base";
-import type { EventActivityCreateInput, CreateEventActivityActionTriggers } from "src/ent/generated/event_activity/actions/create_event_activity_action_base";
-import { AllowIfEventCreatorPrivacyPolicy } from "src/ent/event/privacy/event_creator";
+import { CreateEventActivityActionBase } from "#src/ent/generated/event_activity/actions/create_event_activity_action_base";
+import type { EventActivityCreateInput, CreateEventActivityActionTriggers } from "#src/ent/generated/event_activity/actions/create_event_activity_action_base";
+import { AllowIfEventCreatorPrivacyPolicy } from "#src/ent/event/privacy/event_creator";
 export type { EventActivityCreateInput };
 import { Builder } from "@snowtop/ent/action";
-import CreateAddressAction from "src/ent/address/actions/create_address_action";
-import { NodeType } from "src/ent/generated/const";
-import { Event, EventToGuestGroupsQuery } from "src/ent";
+import CreateAddressAction from "#src/ent/address/actions/create_address_action";
+import { NodeType } from "#src/ent/generated/const";
+import { Event, EventToGuestGroupsQuery } from "#src/ent/index";
 
 // we're only writing this once except with --force and packageName provided
 export default class CreateEventActivityAction extends CreateEventActivityActionBase {

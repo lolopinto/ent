@@ -3,8 +3,8 @@
 import type { GraphQLFieldConfig, GraphQLResolveInfo } from "graphql";
 import type { Context, Viewer } from "@snowtop/ent";
 import { GraphQLID, GraphQLNonNull } from "graphql";
-import { Tag } from "src/ent/";
-import { TagType } from "src/graphql/resolvers/internal";
+import { Tag } from "../../../ent/index.js";
+import { TagType } from "../../resolvers/internal.js";
 
 interface TagQueryArgs {
   id: string;

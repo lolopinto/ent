@@ -4,7 +4,7 @@ import { defineConfig, type EntConfig } from "../config";
 
 // tsent supplies the application's src/schema directory. Do not walk up
 // into another package or load TypeScript files at application runtime.
-export function readEntConfig(schemaDir: string): EntConfig | undefined {
+export function findEntConfig(schemaDir: string): string | undefined {
   const files = [
     path.resolve(schemaDir, "..", "ent.config.ts"),
     path.resolve(schemaDir, "../..", "ent.config.ts"),
@@ -12,8 +12,10 @@ export function readEntConfig(schemaDir: string): EntConfig | undefined {
   if (files.length > 1) {
     throw new Error("Use only one of src/ent.config.ts and ent.config.ts");
   }
-  if (files.length === 0) {
-    return undefined;
-  }
-  return defineConfig(require(files[0]).default);
+  return files[0];
+}
+
+export function readEntConfig(schemaDir: string): EntConfig | undefined {
+  const file = findEntConfig(schemaDir);
+  return file ? defineConfig(require(file).default) : undefined;
 }

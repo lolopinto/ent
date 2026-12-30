@@ -38,7 +38,7 @@ func TestRelativeEditInputCopyOnWrite(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "account.ts"), []byte("export default {fields: {}};"), 0644))
 
 	checkGeneratedTypes(t, root, "account/actions/edit_account_action_base.ts", true)
-	cmd := exec.Command("node", "-r", "ts-node/register/transpile-only", "-e", `
+	cmd := exec.Command("node", "--import", "tsx", "-e", `
     const assert = require("node:assert/strict");
     require("tsconfig-paths").register({baseUrl: process.cwd(), paths: {
       "@snowtop/ent": ["src/index.ts"], "@snowtop/ent/*": ["src/*"], "src/*": [process.argv[1]+"/src/*"],

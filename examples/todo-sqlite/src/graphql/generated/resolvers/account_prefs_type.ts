@@ -8,7 +8,7 @@ import {
   GraphQLObjectType,
   GraphQLString,
 } from "graphql";
-import { AccountPrefs } from "src/ent/generated/types";
+import { AccountPrefs } from "../../../ent/generated/types.js";
 
 export const AccountPrefsType = new GraphQLObjectType({
   name: "AccountPrefs",

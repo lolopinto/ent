@@ -5,8 +5,8 @@ import {
   PrivacyPolicy,
   Viewer,
 } from "@snowtop/ent";
-import { WorkspaceBase } from "src/ent/internal";
-import { EdgeType } from "src/ent/generated/types";
+import { WorkspaceBase } from "#src/ent/internal";
+import { EdgeType } from "#src/ent/generated/types";
 
 export class Workspace extends WorkspaceBase {
   getPrivacyPolicy(): PrivacyPolicy<this, Viewer> {

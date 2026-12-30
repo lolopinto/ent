@@ -7,8 +7,8 @@ import type {
   GraphQLResolveInfo,
 } from "graphql";
 import type { Context, Viewer } from "@snowtop/ent";
-import type { GuestGroup } from "src/ent/";
-import type { GuestGroupCreateInput } from "src/ent/guest_group/actions/create_guest_group_action";
+import type { GuestGroup } from "../../../../ent/index.js";
+import type { GuestGroupCreateInput } from "../../../../ent/guest_group/actions/create_guest_group_action.js";
 import {
   GraphQLID,
   GraphQLInputObjectType,
@@ -21,8 +21,8 @@ import {
   mustDecodeIDFromGQLID,
   mustDecodeNullableIDFromGQLID,
 } from "@snowtop/ent/graphql";
-import CreateGuestGroupAction from "src/ent/guest_group/actions/create_guest_group_action";
-import { GuestGroupType, GuestTagType } from "src/graphql/resolvers/";
+import CreateGuestGroupAction from "../../../../ent/guest_group/actions/create_guest_group_action.js";
+import { GuestGroupType, GuestTagType } from "../../../resolvers/index.js";
 
 interface customGuestGroupCreateInput extends GuestGroupCreateInput {
   eventId: string;

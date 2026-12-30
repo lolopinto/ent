@@ -64,11 +64,6 @@ func getRawSchema(dirPath string, fromTest bool, cmdInfo *cmd.CommandInfo) ([]by
 	execCmd.Stderr = os.Stderr
 	execCmd.Env = cmdInfo.Env
 
-	if cmdInfo.UseSwc {
-		cleanup := cmdInfo.MaybeSetupSwcrc(dirPath)
-		defer cleanup()
-	}
-
 	// flags not showing up in command but my guess is it's function of what's passed to process.argv
 	if err := execCmd.Run(); err != nil {
 		return nil, fmt.Errorf("error getting raw schema: %w", err)

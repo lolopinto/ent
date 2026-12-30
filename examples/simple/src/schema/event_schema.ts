@@ -13,7 +13,7 @@ import {
   ByteaType,
   BinaryTextType,
   StructTypeAsList,
-} from "@snowtop/ent/schema/";
+} from "@snowtop/ent/schema";
 import { EdgeType } from "../ent/generated/types";
 
 /// explicit schema

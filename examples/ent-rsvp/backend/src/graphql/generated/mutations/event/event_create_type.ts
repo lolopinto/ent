@@ -7,8 +7,8 @@ import type {
   GraphQLResolveInfo,
 } from "graphql";
 import type { Context, Viewer } from "@snowtop/ent";
-import type { Event } from "src/ent/";
-import type { EventCreateInput } from "src/ent/event/actions/create_event_action";
+import type { Event } from "../../../../ent/index.js";
+import type { EventCreateInput } from "../../../../ent/event/actions/create_event_action.js";
 import {
   GraphQLBoolean,
   GraphQLID,
@@ -22,9 +22,9 @@ import {
   GraphQLTime,
   mustDecodeNullableIDFromGQLID,
 } from "@snowtop/ent/graphql";
-import CreateEventAction from "src/ent/event/actions/create_event_action";
-import { AddressEventActivityCreateInput } from "src/graphql/generated/mutations/event_activity/event_activity_create_type";
-import { EventType } from "src/graphql/resolvers/";
+import CreateEventAction from "../../../../ent/event/actions/create_event_action.js";
+import { AddressEventActivityCreateInput } from "../event_activity/event_activity_create_type.js";
+import { EventType } from "../../../resolvers/index.js";
 
 interface EventCreatePayload {
   event: Event;

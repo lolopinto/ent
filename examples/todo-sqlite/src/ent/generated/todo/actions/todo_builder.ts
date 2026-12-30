@@ -15,10 +15,10 @@ import {
   saveBuilder,
   saveBuilderX,
 } from "@snowtop/ent/action";
-import { Account, Tag, Todo } from "src/ent/";
-import { todoLoaderInfo } from "src/ent/generated/loaders";
-import { EdgeType, NodeType } from "src/ent/generated/types";
-import schema from "src/schema/todo_schema";
+import { Account, Tag, Todo } from "../../../index.js";
+import { todoLoaderInfo } from "../../loaders.js";
+import { EdgeType, NodeType } from "../../types.js";
+import schema from "../../../../schema/todo_schema.js";
 
 export interface TodoInput {
   id?: ID;

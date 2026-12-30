@@ -9,7 +9,7 @@ import {
   PrivacyPolicy,
 } from "@snowtop/ent";
 import { gqlConnection, gqlField } from "@snowtop/ent/graphql";
-import { AccountBase, Todo } from "src/ent/internal";
+import { AccountBase, Todo } from "#src/ent/internal";
 
 export class Account extends AccountBase {
   getPrivacyPolicy(): PrivacyPolicy<this> {

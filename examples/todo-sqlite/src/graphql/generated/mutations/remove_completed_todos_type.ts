@@ -3,8 +3,8 @@
 import type { GraphQLFieldConfig, GraphQLResolveInfo } from "graphql";
 import type { Context, Viewer } from "@snowtop/ent";
 import { GraphQLID, GraphQLNonNull } from "graphql";
-import { TodosResolver } from "src/graphql/mutations/todo/todo_resolver";
-import { AccountType } from "src/graphql/resolvers/";
+import { TodosResolver } from "../../mutations/todo/todo_resolver.js";
+import { AccountType } from "../../resolvers/index.js";
 
 interface RemoveCompletedTodosArgs {
   accountID: any;

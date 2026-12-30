@@ -1,2 +1,2 @@
-import { AssigneeToTodosQueryBase } from "src/ent/internal";
+import { AssigneeToTodosQueryBase } from "#src/ent/internal";
 export class AssigneeToTodosQuery extends AssigneeToTodosQueryBase {}

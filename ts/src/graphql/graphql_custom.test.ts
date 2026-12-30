@@ -186,6 +186,21 @@ test("mutation with input type", async () => {
   GQLCapture.resolve([]);
 });
 
+test("custom scalar metadata is collected from a fallback module", async () => {
+  await addCustomType(
+    {
+      type: "GraphQLTime",
+      importPath: "missing-module",
+      secondaryImportPath: "./scalars/time",
+    },
+    GQLCapture,
+  );
+  expect(GQLCapture.getCustomTypes().get("GraphQLTime")?.scalarInfo).toEqual({
+    name: "Time",
+    description: "Time scalar type",
+  });
+});
+
 test("custom enum type is not captured as scalar", async () => {
   await addCustomType(
     {

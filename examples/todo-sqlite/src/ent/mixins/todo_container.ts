@@ -4,7 +4,7 @@ import { Viewer } from "@snowtop/ent";
 import {
   ITodoContainerBase,
   TodoContainerBaseMixin,
-} from "src/ent/generated/mixins/todo_container_base";
+} from "../generated/mixins/todo_container_base.js";
 
 export interface ITodoContainer<TViewer extends Viewer = Viewer>
   extends ITodoContainerBase<TViewer> {

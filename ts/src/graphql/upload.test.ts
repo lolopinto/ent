@@ -185,7 +185,7 @@ test("early native FormData rejections leave the caller alive", () => {
   `;
   const preload = process.versions.bun
     ? []
-    : ["-r", "ts-node/register/transpile-only"];
+    : ["--import", "tsx"];
   const child = spawnSync(process.execPath, [...preload, "-e", script], {
     cwd: resolve(__dirname, "../.."),
     encoding: "utf8",

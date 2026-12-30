@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "paths": {
+      "@snowtop/ent": ["../../../ts/src/index.ts"],
+      "@snowtop/ent/*": ["../../../ts/src/*"]
+    }
+  }
+}

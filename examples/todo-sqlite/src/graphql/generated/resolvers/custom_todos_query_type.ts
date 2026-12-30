@@ -9,8 +9,8 @@ import {
   GraphQLString,
 } from "graphql";
 import { GraphQLEdgeConnection, GraphQLTime } from "@snowtop/ent/graphql";
-import { RootToCustomTodosConnectionType } from "src/graphql/resolvers/internal";
-import { TodoResolver } from "src/graphql/resolvers/todos_resolver";
+import { RootToCustomTodosConnectionType } from "../../resolvers/internal.js";
+import { TodoResolver } from "../../resolvers/todos_resolver.js";
 
 interface CustomTodosArgs {
   completed: boolean | null;

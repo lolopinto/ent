@@ -1,5 +1,3 @@
-#!/usr/bin/env node
-
 import * as glob from "glob";
 import * as path from "path";
 import * as fs from "fs";
@@ -10,6 +8,7 @@ import {
   ProcessedField,
   ProcessedCustomField,
   addCustomType,
+  captureScalarInfo,
   CustomObject,
   CustomQuery,
   CustomField,
@@ -28,6 +27,7 @@ import { exit } from "process";
 import { Data } from "../core/base";
 import { spawn } from "child_process";
 import { GRAPHQL_PATH } from "../core/const";
+import { projectLoader } from "./project_loader";
 import { writeJSONToStdout } from "./stdout";
 const { parseArgs } = require("./parse_args");
 
@@ -190,31 +190,13 @@ async function captureDynamic(filePath: string, gqlCapture: typeof GQLCapture) {
     return;
   }
   return new Promise((resolve, reject) => {
-    const env = {
-      ...process.env,
-    };
-    let cmd = "ts-node";
-    const args: string[] = [];
-    const runtime = isBunRuntime() ? "bun" : "node";
-
-    if (runtime === "bun") {
-      cmd = "bun";
-      args.push(filePath);
-    } else {
-      if (process.env.ENABLE_SWC) {
-        cmd = "node";
-        // we seem to get tsconfig-paths by default because child process but not 100% sure...
-        args.push("-r", "@swc-node/register");
-        env.SWCRC = "true";
-      } else {
-        args.push("--transpileOnly");
-      }
-      args.push(filePath);
+    const args = ["--conditions=development"];
+    if (!isBunRuntime()) {
+      args.push("--import", require.resolve("./register_tsx.mjs"));
     }
-    const r = spawn(cmd, args, {
-      env,
-    });
+    const r = spawn(process.execPath, [...args, filePath]);
 
+    r.on("error", reject);
     const datas: string[] = [];
     r.stdout.on("data", (data) => {
       datas.push(data.toString());
@@ -361,6 +343,14 @@ const customGraphQLDecoratorImports = new Set([
   "gqlUnionType",
 ]);
 
+const decoratorModules = new Set([
+  GRAPHQL_PATH,
+  GRAPHQL_PATH + "/index",
+  GRAPHQL_PATH + "/index.js",
+  GRAPHQL_PATH + "/graphql",
+  GRAPHQL_PATH + "/graphql.js",
+]);
+
 function fileImportsGraphQLDecorators(file: string) {
   const contents = fs.readFileSync(file, {
     encoding: "utf8",
@@ -380,8 +370,7 @@ function fileImportsGraphQLDecorators(file: string) {
     const moduleSpecifier = statement.moduleSpecifier;
     if (
       !ts.isStringLiteral(moduleSpecifier) ||
-      (moduleSpecifier.text !== "@snowtop/ent/graphql" &&
-        moduleSpecifier.text !== "@snowtop/ent/graphql/graphql")
+      !decoratorModules.has(moduleSpecifier.text)
     ) {
       continue;
     }
@@ -419,7 +408,7 @@ async function requireFiles(files: string[]) {
       if (isBunRuntime()) {
         await import(pathToFileURL(file).href);
       } else {
-        await require(file);
+        await projectLoader.load(file);
       }
     } catch (e) {
       throw new Error(`${(e as Error).message} loading ${file}`);
@@ -450,6 +439,29 @@ async function parseImports(filePath: string) {
   ]);
 }
 
+// Match tsimport.runtimePath before handing the path to a loader. In
+// particular, tsx can choose slug/index.ts over a sibling slug.ts.
+function scalarModule(src: string, spec: string) {
+  const local = /^#?src\//.test(spec)
+    ? path.resolve(src, spec.replace(/^#?src\//, ""))
+    : spec;
+  if (!path.isAbsolute(local)) {
+    return undefined;
+  }
+  if (/\.[cm]?[jt]sx?$/.test(spec)) {
+    return local;
+  }
+  const stem = spec.endsWith("/") ? path.join(local, "index") : local;
+  for (const candidate of [stem, path.join(stem, "index")]) {
+    for (const ext of [".ts", ".tsx", ".js"]) {
+      if (fs.statSync(candidate + ext, { throwIfNoEntry: false })?.isFile()) {
+        return candidate + ext;
+      }
+    }
+  }
+  return stem;
+}
+
 function findGraphQLPath(filePath: string): string | undefined {
   while (filePath !== "/") {
     const potentialPath = path.join(filePath, "node_modules");
@@ -464,10 +476,6 @@ function findGraphQLPath(filePath: string): string | undefined {
   return undefined;
 }
 
-// test as follows:
-// there should be an easier way to do this...
-// also, there should be a way to get the list of objects here that's not manual
-//echo "User\nContact\nContactEmail\nComment" | ts-node-script --log-error --project ./tsconfig.json -r tsconfig-paths/register ../../ts/src/scripts/custom_graphql.ts --path ~/code/ent/examples/simple/src/
 async function main() {
   const options = parseArgs(process.argv.slice(2));
 
@@ -475,27 +483,22 @@ async function main() {
     throw new Error("path required");
   }
 
+  options.path = path.resolve(options.path);
   const gqlPath = process.env.GRAPHQL_PATH || findGraphQLPath(options.path);
   if (!gqlPath) {
     throw new Error("could not find graphql path");
   }
 
-  // use different variable  so that we use the correct GQLCapture as needed
-  // for local dev, get the one from the file system. otherwise, get the one
-  // from node_modules
-  let gqlCapture: typeof GQLCapture;
-  if (process.env.LOCAL_SCRIPT_PATH || isBunRuntime()) {
-    const r = require("../graphql/graphql");
-    gqlCapture = r.GQLCapture;
-    gqlCapture.enable(true);
-  } else {
-    const r = require(gqlPath);
-    if (!r.GQLCapture) {
-      throw new Error("could not find GQLCapture in module");
-    }
-    gqlCapture = r.GQLCapture;
-    gqlCapture.enable(true);
+  // Source builds resolve the project's decorator imports to this checkout.
+  // Installed Node projects use the registry from their package.
+  const { GQLCapture: gqlCapture }: { GQLCapture: typeof GQLCapture } =
+    process.env.LOCAL_SCRIPT_PATH || isBunRuntime()
+      ? require("../graphql/graphql")
+      : require(gqlPath);
+  if (!gqlCapture) {
+    throw new Error("could not find GQLCapture in module");
   }
+  gqlCapture.enable(true);
 
   // known custom types that are not required
   // if not in the schema, will be ignored
@@ -537,6 +540,25 @@ async function main() {
     captureDynamic(options.dynamic_path, gqlCapture),
     parseImports(options.path),
   ]);
+  // Load local scalars after both decorators and dynamic inputs register
+  // their project-relative paths. The printed schema needs their metadata.
+  for (const type of gqlCapture.getCustomTypes().values()) {
+    if (
+      !type.importPath ||
+      type.scalarInfo ||
+      type.enumMap ||
+      type.structFields
+    ) {
+      continue;
+    }
+    // --path names the application's src directory, which can differ from
+    // the invoker's own src directory when using ent-custom-graphql.
+    const file = scalarModule(options.path, type.importPath);
+    if (file) {
+      const mod = await projectLoader.load(file);
+      captureScalarInfo(type, mod[type.type]);
+    }
+  }
   const { nodes, nodesMap } = inputsRead;
 
   function fromMap<T extends any>(m: Map<string, T>) {

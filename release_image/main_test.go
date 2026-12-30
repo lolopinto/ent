@@ -189,13 +189,15 @@ func TestPrepareBuildContext(t *testing.T) {
 					}
 				}
 				files := []string{"check-node-version.sh", "install-bun.sh"}
-				if strings.Contains(dockerfile, "npm ci --prefix /opt/ent-swc --ignore-scripts") != (suffix == "dev") {
-					t.Fatal("only development images should install the locked SWC tools")
+				if strings.Contains(dockerfile, "swc-tools") || strings.Contains(dockerfile, "/opt/ent-swc") {
+					t.Fatal("the pinned CLI never invokes the standalone SWC compiler")
 				}
-				if suffix == "dev" {
-					files = append(files, "swc-tools/package.json", "swc-tools/package-lock.json")
-				} else if _, err := os.Stat(filepath.Join(dir, "swc-tools")); !os.IsNotExist(err) {
-					t.Fatal("slim build contexts must exclude development tools")
+				// The pinned CLI invokes ts-node-script and registers these
+				// loaders inside the development image.
+				for _, tool := range []string{"ts-node@", "tsconfig-paths@", "@swc-node/register@", "npm install --save-dev typescript@5."} {
+					if strings.Contains(dockerfile, tool) != (suffix == "dev") {
+						t.Errorf("expected %s only in development images", tool)
+					}
 				}
 				for _, name := range files {
 					if readTestFile(t, filepath.Join(dir, name)) != readTestFile(t, filepath.Join("../ts", name)) {

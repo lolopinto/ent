@@ -11,7 +11,7 @@ import type {
   Viewer,
 } from "@snowtop/ent";
 import type { Field } from "@snowtop/ent/schema";
-import type { WorkspaceDBData } from "src/ent/generated/loaders";
+import type { WorkspaceDBData } from "./loaders.js";
 import {
   AllowIfViewerPrivacyPolicy,
   convertDate,
@@ -31,16 +31,16 @@ import {
   workspaceLoaderInfo,
   workspaceNoTransformLoader,
   workspaceSlugLoader,
-} from "src/ent/generated/loaders";
-import { NodeType } from "src/ent/generated/types";
+} from "./loaders.js";
+import { NodeType } from "./types.js";
 import {
   Account,
   ITodoContainer,
   TodoContainerMixin,
   WorkspaceToMembersQuery,
   WorkspaceToScopedTodosQuery,
-} from "src/ent/internal";
-import schema from "src/schema/workspace_schema";
+} from "../internal.js";
+import schema from "../../schema/workspace_schema.js";
 
 export class WorkspaceBase
   extends TodoContainerMixin(class {} as new (...args: any[]) => ITodoContainer)

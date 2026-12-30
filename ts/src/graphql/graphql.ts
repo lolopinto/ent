@@ -316,6 +316,22 @@ const isGraphQLEnumType = (type: Type): type is GraphQLEnumType => {
   );
 };
 
+export function captureScalarInfo(
+  type: CustomTypeInput | CustomType,
+  value: Type,
+) {
+  if (!isGraphQLScalarType(value)) {
+    return;
+  }
+  type.scalarInfo = {
+    description: value.description,
+    name: value.name,
+  };
+  if (value.specifiedByURL) {
+    type.scalarInfo.specifiedByUrl = value.specifiedByURL;
+  }
+}
+
 export const addCustomType = async (
   type: CustomTypeInput,
   gqlCapture: typeof GQLCapture,
@@ -342,32 +358,11 @@ export const addCustomType = async (
   }
   if (type.importPath) {
     try {
-      const r = require(type.importPath);
-      const ct = r[type.type];
-      // this gets us the information needed for scalars
-      if (ct && isGraphQLScalarType(ct)) {
-        type.scalarInfo = {
-          description: ct.description,
-          name: ct.name,
-        };
-        if (ct.specifiedByURL) {
-          type.scalarInfo.specifiedByUrl = ct.specifiedByURL;
-        }
-      }
-    } catch (e) {
+      captureScalarInfo(type, require(type.importPath)[type.type]);
+    } catch {
       if (type.secondaryImportPath) {
         try {
-          const r = require(type.secondaryImportPath);
-          const ct = r[type.type];
-          if (ct && isGraphQLScalarType(ct)) {
-            type.scalarInfo = {
-              description: ct.description,
-              name: ct.name,
-            };
-            if (ct.specifiedByURL) {
-              type.scalarInfo.specifiedByUrl = ct.specifiedByURL;
-            }
-          }
+          captureScalarInfo(type, require(type.secondaryImportPath)[type.type]);
         } catch {}
       }
     }

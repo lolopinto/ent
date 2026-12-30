@@ -1,2 +1,2 @@
-import { GuestToGuestDataQueryBase } from "src/ent/internal";
+import { GuestToGuestDataQueryBase } from "#src/ent/internal";
 export class GuestToGuestDataQuery extends GuestToGuestDataQueryBase {}

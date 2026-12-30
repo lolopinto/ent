@@ -102,7 +102,7 @@ func TestEntityOwnsOverriddenMixinReads(t *testing.T) {
 	t.Run("all fields deferred", func(t *testing.T) {
 		checkGeneratedTypes(t, root, "mixins/details_base.ts", true)
 	})
-	cmd := exec.Command("node", "-r", "ts-node/register/transpile-only", "-e", `
+	cmd := exec.Command("node", "--import", "tsx", "-e", `
 		const assert = require("node:assert/strict");
 		const {test} = require("node:test");
 		require("tsconfig-paths").register({baseUrl: process.cwd(), paths: {

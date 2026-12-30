@@ -66,7 +66,7 @@ jobs:
       uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
       with:
         bun-version: 1.4.4
-    - run: npm install -g ts-node@11.0.0-beta.1 typescript@5.3.2 @biomejs/biome@2.4.7 prettier@3.8.3
+    - run: npm install -g typescript@5.3.2 @biomejs/biome@2.4.7 prettier@3.8.3
     - name: Install locked SWC tools
       run: |
         npm ci --prefix ts/swc-tools --ignore-scripts
@@ -74,7 +74,6 @@ jobs:
     - run: |
         cd ts 
         npm ci
-        npm install --save-dev @swc-node/register@1.6.8
 
     - name: Setup ripgrep
       run: sudo apt-get update && sudo apt-get install -y ripgrep

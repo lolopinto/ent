@@ -1,5 +1,5 @@
-import { CustomTodoEdge } from "src/ent/edge/custom_edge";
-import { AccountToWorkspacesQueryBase } from "src/ent/internal";
+import { CustomTodoEdge } from "#src/ent/edge/custom_edge";
+import { AccountToWorkspacesQueryBase } from "#src/ent/internal";
 
 export class AccountToWorkspacesEdge extends CustomTodoEdge {}
 

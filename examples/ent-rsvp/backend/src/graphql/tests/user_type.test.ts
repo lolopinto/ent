@@ -1,9 +1,9 @@
 import { expectMutation } from "@snowtop/ent-graphql-tests";
-import { User } from "src/ent";
+import { User } from "#src/ent/index";
 import { IDViewer } from "@snowtop/ent";
-import schema from "src/graphql/generated/schema";
+import schema from "#src/graphql/generated/schema";
 import { mustDecodeIDFromGQLID } from "@snowtop/ent/graphql";
-import { randomEmail } from "src/util/random";
+import { randomEmail } from "#src/util/random";
 
 test("create user", async () => {
   const email = randomEmail();

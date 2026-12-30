@@ -67,7 +67,7 @@ jobs:
           node-version: '24.24.0'
           cache: npm
           cache-dependency-path: ts/package-lock.json
-      - run: npm install -g ts-node@11.0.0-beta.1 typescript@5.3.2 jest @biomejs/biome@2.4.7
+      - run: npm install -g typescript@5.3.2 jest @biomejs/biome@2.4.7
       - name: Install locked SWC tools
         run: |
           npm ci --prefix ts/swc-tools --ignore-scripts
@@ -75,6 +75,8 @@ jobs:
       - run: |
           cd ts 
           npm ci
+          npm run prepare-code
+          npm pack ./dist --pack-destination ..
 
       - name: Setup ripgrep
         run: sudo apt-get update && sudo apt-get install -y ripgrep
@@ -87,7 +89,7 @@ jobs:
           # clone ent-starter
           git clone https://github.com/lolopinto/ent-starter.git 
           cd ent-starter
-          npm install @snowtop/ent '@snowtop/ent-email@0.1.0-alpha1'
+          npm install ../snowtop-ent-*.tgz '@snowtop/ent-email@0.1.0-alpha1'
           mkdir -p src/schema
           cat ../.github/testdata/schema1.json | tsent generate schemas 
           tsent codegen

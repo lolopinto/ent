@@ -1,10 +1,5 @@
 import { TransformFile, transform } from "../tsc/transform";
-import {
-  getImportInfo,
-  getCustomInfo,
-  transformRelative,
-  transformImport,
-} from "../tsc/ast";
+import { getImportInfo, transformRelative, transformImport } from "../tsc/ast";
 import ts, { isImportDeclaration } from "typescript";
 import path from "path";
 
@@ -49,20 +44,17 @@ class TransformImports implements TransformFile {
 
   impsToMove = new Map();
   cwd = "";
-  relative = false;
 
   constructor() {
     this.cwd = process.cwd();
     const gt = new GatherExportsInGeneratedTypes();
     transform(gt);
     gt.names.forEach((v) => this.impsToMove.set(v, true));
-
-    this.relative = getCustomInfo().relativeImports ?? this.relative;
   }
 
   private getSrcPath(file: string, text: string) {
-    if (text.startsWith("src")) {
-      return text;
+    if (/^#?src\//.test(text)) {
+      return text.replace(/^#/, "");
     }
     const dir = path.dirname(path.join(this.cwd, file));
     const fullPath = path.join(dir, text);
@@ -84,15 +76,13 @@ class TransformImports implements TransformFile {
       return { node };
     }
     const text = node.moduleSpecifier.getText(sourceFile).slice(1, -1);
-    const pathToWrite = transformRelative(
-      file,
-      "src/ent/generated/types",
-      this.relative,
-    );
-    const current = transformRelative(file, text, this.relative);
+    const pathToWrite = transformRelative(file, "src/ent/generated/types.js");
     const srcPath = this.getSrcPath(file, text);
     // nothing to do here
-    if (!srcPath.startsWith("src/ent") || pathToWrite === current) {
+    if (
+      !srcPath.startsWith("src/ent/") ||
+      srcPath.replace(/\.js$/, "") === "src/ent/generated/types"
+    ) {
       return { node };
     }
 
@@ -123,7 +113,6 @@ class TransformImports implements TransformFile {
   }
 }
 
-//  ts-node-script --swc --project ./tsconfig.json -r tsconfig-paths/register ../../ts/src/scripts/move_types.ts
 function main() {
   transform(new TransformImports());
 }

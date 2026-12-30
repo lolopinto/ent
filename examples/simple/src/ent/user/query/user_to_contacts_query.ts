@@ -2,7 +2,7 @@
  * Copyright whaa whaa
  */
 
-import { ExampleViewer } from "src/viewer/viewer";
+import { ExampleViewer } from "#src/viewer/viewer";
 import { User, UserToContactsQueryBase } from "../../internal";
 import { ID } from "@snowtop/ent";
 

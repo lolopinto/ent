@@ -1,7 +1,7 @@
-import { EventActivityToAttendingQueryBase } from "src/ent/internal";
+import { EventActivityToAttendingQueryBase } from "#src/ent/internal";
 import { AssocEdge, Context } from "@snowtop/ent";
 import { gqlContextType, gqlField } from "@snowtop/ent/graphql";
-import { GuestData } from "src/ent";
+import { GuestData } from "#src/ent/index";
 
 export class EventActivityToAttendingEdge extends AssocEdge {
   @gqlField({

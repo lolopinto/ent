@@ -3,7 +3,7 @@
  */
 
 import { AlwaysAllowPrivacyPolicy, PrivacyPolicy } from "@snowtop/ent";
-import { ExampleViewer } from "src/viewer/viewer";
+import { ExampleViewer } from "#src/viewer/viewer";
 import { DefaultsExampleBase } from "./internal";
 
 export class DefaultsExample extends DefaultsExampleBase {

@@ -7,7 +7,7 @@ import {
   query,
 } from "@snowtop/ent";
 import { sensitiveValue } from "@snowtop/ent/core/clause";
-import { AuthCodeBase } from "src/ent/internal";
+import { AuthCodeBase } from "#src/ent/internal";
 
 const inviteLifetimeMs = 30 * 24 * 60 * 60 * 1000;
 

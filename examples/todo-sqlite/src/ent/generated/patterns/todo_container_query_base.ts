@@ -13,13 +13,13 @@ import {
   AssocEdgeQueryBase,
   loadEnt,
 } from "@snowtop/ent";
-import { EdgeType } from "src/ent/generated/types";
+import { EdgeType } from "../types.js";
 import {
   ObjectToScopedTodosEdge,
   Todo,
   TodoToTagsQuery,
   TodoToTodoScopeQuery,
-} from "src/ent/internal";
+} from "../../internal.js";
 
 export const objectToScopedTodosCountLoaderFactory =
   new AssocEdgeCountLoaderFactory(EdgeType.ObjectToScopedTodos);

@@ -3,11 +3,11 @@ import {
   queryRootConfig,
 } from "@snowtop/ent-graphql-tests";
 import { encodeGQLID, mustDecodeIDFromGQLID } from "@snowtop/ent/graphql";
-import { User, Comment } from "src/ent";
-import CreateCommentAction from "src/ent/comment/actions/create_comment_action";
-import CreateUserAction from "src/ent/user/actions/create_user_action";
-import { randomEmail, randomPhoneNumber } from "src/util/random";
-import { ExampleViewer, LoggedOutExampleViewer } from "src/viewer/viewer";
+import { User, Comment } from "#src/ent/index";
+import CreateCommentAction from "#src/ent/comment/actions/create_comment_action";
+import CreateUserAction from "#src/ent/user/actions/create_user_action";
+import { randomEmail, randomPhoneNumber } from "#src/util/random";
+import { ExampleViewer, LoggedOutExampleViewer } from "#src/viewer/viewer";
 import schema from "../generated/schema";
 
 const createUser = async () => {

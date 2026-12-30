@@ -9,11 +9,11 @@ import type {
   Trigger,
   Validator,
 } from "@snowtop/ent/action";
-import type { AccountInput } from "src/ent/generated/account/actions/account_builder";
+import type { AccountInput } from "./account_builder.js";
 import { AllowIfViewerHasIdentityPrivacyPolicy } from "@snowtop/ent";
 import { WriteOperation } from "@snowtop/ent/action";
-import { Account } from "src/ent/";
-import { AccountBuilder } from "src/ent/generated/account/actions/account_builder";
+import { Account } from "../../../index.js";
+import { AccountBuilder } from "./account_builder.js";
 
 export type DeleteAccountActionTriggers = (
   | Trigger<

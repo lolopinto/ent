@@ -29,6 +29,7 @@ type BuildInfo struct {
 	forceWriteAll         bool                      `yaml:"-"`
 	// this is only public for yaml reasons
 	DefaultGraphQLMutationName codegenapi.GraphQLMutationName `yaml:"defaultGraphQLMutationName"`
+	ExplicitImportExtensions   bool                           `yaml:"explicitImportExtensions,omitempty"`
 }
 
 // flag as Changed
@@ -78,12 +79,15 @@ var Time string
 // compare with existing schema and write new one after
 // bi.PostProcess
 func NewBuildInfo(cfg Config) *BuildInfo {
+	// ExplicitImportExtensions forces regeneration for older CLIs' output
+	// even when the project configuration has not changed.
 	bi := &BuildInfo{
-		Runtime:        cfg.Runtime(),
-		PostgresDriver: cfg.PostgresDriver(),
-		BuildTime:      Time,
-		DockerVersion:  DockerVersion,
-		cfg:            cfg,
+		Runtime:                  cfg.Runtime(),
+		ExplicitImportExtensions: true,
+		PostgresDriver:           cfg.PostgresDriver(),
+		BuildTime:                Time,
+		DockerVersion:            DockerVersion,
+		cfg:                      cfg,
 	}
 
 	simulProd := util.EnvIsTrue("CODEGEN_SIMULATE_PROD")
@@ -184,7 +188,8 @@ func buildInfoEqual(bi1, bi2 *BuildInfo) bool {
 	if ret != nil {
 		return *ret
 	}
-	return bi1.Runtime == bi2.Runtime && bi1.PostgresDriver == bi2.PostgresDriver && bi1.BuildTime == bi2.BuildTime &&
+	return bi1.ExplicitImportExtensions == bi2.ExplicitImportExtensions &&
+		bi1.Runtime == bi2.Runtime && bi1.PostgresDriver == bi2.PostgresDriver && bi1.BuildTime == bi2.BuildTime &&
 		bi1.DockerVersion == bi2.DockerVersion &&
 		bi1.ConfigTime == bi2.ConfigTime
 }

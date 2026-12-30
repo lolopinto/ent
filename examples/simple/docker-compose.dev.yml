@@ -11,4 +11,3 @@ services:
       - .:/app:rw,delegated
     environment:
       - DB_CONNECTION_STRING=postgres://$USER:@host.docker.internal/tsent_test
-      # - ENABLE_SWC=true

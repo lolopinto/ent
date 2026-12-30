@@ -1,7 +1,7 @@
-import { User } from "src/ent";
+import { User } from "#src/ent/index";
 import { LoggedOutViewer } from "@snowtop/ent";
 import CreateUserAction from "../user/actions/create_user_action";
-import { randomEmail } from "src/util/random";
+import { randomEmail } from "#src/util/random";
 
 test("create user", async () => {
   const user = await CreateUserAction.create(new LoggedOutViewer(), {

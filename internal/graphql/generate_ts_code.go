@@ -795,11 +795,6 @@ func ParseRawCustomData(processor *codegen.Processor, fromTest bool) ([]byte, er
 	cmdInfo := cmd.CommandForConfig(processor.Config, fromTest)
 	scriptPath := util.GetPathToScript("scripts/custom_graphql.ts", processor.Config.GetAbsPathToRoot(), fromTest, cmdInfo.Runtime)
 
-	if cmdInfo.UseSwc {
-		cleanup := cmdInfo.MaybeSetupSwcrc(processor.Config.GetAbsPathToRoot())
-		defer cleanup()
-	}
-
 	if fromTest {
 		cmdInfo.Env = append(cmdInfo.Env,
 			fmt.Sprintf(
@@ -1832,10 +1827,9 @@ type typeInfo struct {
 	Exported   bool
 }
 
-const resolverPath = "src/graphql/resolvers"
-
 // get all types to be passed to GraphQLschema
 func getAllTypes(s *gqlSchema, cfg *codegen.Config) []typeInfo {
+	const resolverPath = "src/graphql/resolvers/"
 	var nodes []typeInfo
 	var conns []typeInfo
 	var actionTypes []typeInfo
@@ -4495,10 +4489,6 @@ func generateSchemaFile(processor *codegen.Processor, hasMutations bool) error {
 	}
 
 	cmdInfo := cmd.CommandForConfig(processor.Config, false)
-	if cmdInfo.UseSwc {
-		cleanup := cmdInfo.MaybeSetupSwcrc(processor.Config.GetAbsPathToRoot())
-		defer cleanup()
-	}
 	cmdArgs := append(cmdInfo.Args, filePath)
 	command := exec.Command(cmdInfo.Name, cmdArgs...)
 	// TODO check this and do something useful with it
@@ -4525,6 +4515,7 @@ type schemaData struct {
 }
 
 func writeSchemaFile(cfg *codegen.Config, fileToWrite string, hasMutations bool) error {
+	imps := tsimport.NewImports(cfg, fileToWrite)
 	return file.Write(
 		&file.TemplatedBasedFileWriter{
 			Config: cfg,
@@ -4536,6 +4527,8 @@ func writeSchemaFile(cfg *codegen.Config, fileToWrite string, hasMutations bool)
 			},
 			TemplateFS:   templates,
 			TemplatePath: "generate_schema.tmpl",
+			TsImports:    imps,
+			FuncMap:      imps.FuncMap(),
 			PathToFile:   fileToWrite,
 		},
 		file.DisableLog(),

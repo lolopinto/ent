@@ -60,7 +60,6 @@ class FixActionExports implements TransformFile {
   }
 }
 
-// ts-node-script --swc --project ./tsconfig.json -r tsconfig-paths/register ../../ts/src/scripts/fix_action_exports.ts
 function main() {
   const f = new FixActionExports();
   transform(f);

@@ -6,7 +6,7 @@ import {
   GraphQLConnectionType,
   GraphQLNodeInterface,
 } from "@snowtop/ent/graphql";
-import { TodoToTodoScopeEdge } from "src/ent/";
+import { TodoToTodoScopeEdge } from "../../../../ent/index.js";
 
 var connType: GraphQLConnectionType<
   GraphQLObjectType,

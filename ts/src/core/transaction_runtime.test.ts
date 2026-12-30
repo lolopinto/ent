@@ -7,7 +7,7 @@ const bun = spawnSync("bun", ["--version"], { encoding: "utf8" });
 test("transaction scope in real Node/pg runtime", () => {
   const result = spawnSync(
     process.execPath,
-    ["-r", "ts-node/register", fixture, "pg"],
+    ["--import", "tsx", fixture, "pg"],
     {
       encoding: "utf8",
       timeout: 30000,

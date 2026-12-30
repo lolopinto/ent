@@ -30,8 +30,8 @@ func TestDisableUserEditableBuilderPersistence(t *testing.T) {
 	require.NoError(t, err, "generated action input types:\n%s", out)
 
 	// Resolve Ent imports to the package built for this test.
-	t.Setenv("TS_NODE_PROJECT", filepath.Join(appRoot, "tsconfig.generated.json"))
-	cmd = exec.Command("node", "-r", "ts-node/register", "src/internal_fields_test.ts")
+	t.Setenv("TSX_TSCONFIG_PATH", filepath.Join(appRoot, "tsconfig.generated.json"))
+	cmd = exec.Command("node", "--import", "tsx", "src/internal_fields_test.ts")
 	cmd.Dir = appRoot
 	out, err = cmd.CombinedOutput()
 	require.NoError(t, err, "generated builder runtime regression:\n%s", out)

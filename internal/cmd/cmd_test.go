@@ -16,12 +16,45 @@ func TestGetCommandInfoDefaultsToNodeLauncher(t *testing.T) {
 
 	info, err := GetCommandInfo(dir, false)
 	require.NoError(t, err)
-	require.Equal(t, "ts-node-script", info.Name)
+	require.Equal(t, "node", info.Name)
 	require.Equal(t, "node", info.Runtime)
 
 	scriptPath := util.GetPathToScript("scripts/custom_graphql.ts", dir, false, info.Runtime)
 	require.True(t, strings.Contains(scriptPath, "node_modules"))
 	require.True(t, strings.HasSuffix(scriptPath, filepath.Join("scripts", "custom_graphql.js")))
+}
+
+func TestMigrationCommandInfoBunOnly(t *testing.T) {
+	dir := t.TempDir()
+	// Test launcher selection even on builders without Bun installed.
+	executable, err := os.Executable()
+	require.NoError(t, err)
+	require.NoError(t, os.Symlink(executable, filepath.Join(dir, "bun")))
+	t.Setenv("PATH", dir)
+	t.Setenv("ENT_RUNTIME", "")
+	require.NoError(t, os.Unsetenv("ENT_RUNTIME"))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "ent.config.ts"), []byte(`throw Error("must not load"); export default { runtime: "bun" };`), 0o644))
+	info, err := MigrationCommandInfo(dir)
+	require.NoError(t, err)
+	require.Equal(t, "bun", info.Name)
+	require.Contains(t, info.Env, "ENT_RUNTIME=bun")
+
+	t.Run("environment overrides fallback", func(t *testing.T) {
+		t.Setenv("ENT_RUNTIME", "node")
+		info, err := MigrationCommandInfo(dir)
+		require.NoError(t, err)
+		require.Equal(t, "node", info.Name)
+	})
+
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "ent.yml"), []byte("runtime: node\n"), 0o644))
+	info, err = MigrationCommandInfo(dir)
+	require.NoError(t, err)
+	require.Equal(t, "node", info.Name)
+
+	t.Setenv("ENT_RUNTIME", "bun")
+	info, err = MigrationCommandInfo(dir)
+	require.NoError(t, err)
+	require.Equal(t, "bun", info.Name)
 }
 
 func TestGetCommandInfoUsesBunRuntimeFromConfig(t *testing.T) {
@@ -31,6 +64,7 @@ func TestGetCommandInfoUsesBunRuntimeFromConfig(t *testing.T) {
 	info, err := GetCommandInfo(dir, false)
 	require.NoError(t, err)
 	require.Equal(t, "bun", info.Name)
+	require.Equal(t, []string{"--conditions=development"}, info.Args)
 	require.Equal(t, "bun", info.Runtime)
 	require.Contains(t, info.Env, "ENT_RUNTIME=bun")
 	require.Contains(t, info.Env, "ENT_POSTGRES_DRIVER=pg")
@@ -104,10 +138,7 @@ export default { runtime, postgresDriver: "bun" };`), 0644))
 		}
 		bin := t.TempDir()
 		require.NoError(t, os.Symlink(bun, filepath.Join(bin, "bun")))
-		// npm still installs ts-node-script, whose shebang requires node.
-		t.Setenv("PATH", bin+string(os.PathListSeparator)+filepath.Join(dir, "node_modules/.bin"))
-		_, err = exec.LookPath("ts-node-script")
-		require.NoError(t, err)
+		t.Setenv("PATH", bin)
 		info, err := GetCommandInfo(dir, false)
 		require.NoError(t, err)
 		require.Equal(t, "bun", info.Name)
@@ -151,7 +182,7 @@ func TestGetCommandInfoEnvOverridesConfig(t *testing.T) {
 
 	info, err := GetCommandInfo(dir, false)
 	require.NoError(t, err)
-	require.Equal(t, "ts-node-script", info.Name)
+	require.Equal(t, "node", info.Name)
 	require.Equal(t, "node", info.Runtime)
 	require.Contains(t, info.Env, "ENT_RUNTIME=node")
 	require.Contains(t, info.Env, "ENT_POSTGRES_DRIVER=pg")
@@ -170,4 +201,41 @@ func TestGetCommandInfoRejectsInvalidConfigDriver(t *testing.T) {
 
 	_, err := GetCommandInfo(dir, false)
 	require.EqualError(t, err, "invalid postgresDriver \"jdbc\". valid values: pg, bun")
+}
+
+func TestGetCommandInfoSourceImports(t *testing.T) {
+	t.Setenv("LOCAL_SCRIPT_PATH", "true")
+	for _, kind := range []string{"module", "commonjs"} {
+		t.Run(kind, func(t *testing.T) {
+			dir := t.TempDir()
+			require.NoError(t, os.MkdirAll(filepath.Join(dir, "src"), 0755))
+			// Old build output must not take precedence over TypeScript.
+			require.NoError(t, os.MkdirAll(filepath.Join(dir, "dist"), 0755))
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "dist/target.js"), []byte("throw Error('loaded stale dist')"), 0644))
+			runtime := "export const runtime = 'node';"
+			if kind == "module" {
+				runtime = "export const runtime = await Promise.resolve('node');"
+			}
+			for name, contents := range map[string]string{
+				"package.json":      `{"type":"` + kind + `","imports":{"#src/*":{"development":"./src/*.ts","default":"./dist/*.js"}}}`,
+				"tsconfig.json":     `{"compilerOptions":{"module":"NodeNext","target":"ES2022"}}`,
+				"src/target.ts":     runtime,
+				"src/ent.config.ts": `import { runtime } from "#src/target"; export default { runtime, postgresDriver: "pg" };`,
+			} {
+				require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(contents), 0644))
+			}
+			info, err := GetCommandInfo(dir, false)
+			require.NoError(t, err)
+			require.Equal(t, "node", info.Name)
+			require.Equal(t, []string{"--conditions=development", "--import", util.GetPathToScript("scripts/register_tsx.mjs", dir, false, "node")}, info.Args)
+			require.Contains(t, info.Env, "ENT_POSTGRES_DRIVER=pg")
+
+			// A non-default value ensures we actually unwrapped the config
+			// from the TS module in each format.
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "src/target.ts"), []byte("export const runtime = 'bun'"), 0644))
+			info, err = GetCommandInfo(dir, false)
+			require.NoError(t, err)
+			require.Equal(t, "bun", info.Name)
+		})
+	}
 }

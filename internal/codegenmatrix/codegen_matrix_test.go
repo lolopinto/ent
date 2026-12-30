@@ -401,6 +401,14 @@ func writeGeneratedHarnessFiles(t *testing.T, repo, appRoot, entDist string) {
 	}
 	linkHarnessNodeModules(t, filepath.Join(repo, "ts", "node_modules"), nodeModules, entDist)
 
+	replaceHarnessPlaceholders(t, appRoot)
+	// A fixture with its own tsconfig exercises the installed package
+	// without the source aliases used by the legacy harness.
+	if _, err := os.Stat(filepath.Join(appRoot, "tsconfig.json")); err == nil {
+		return
+	} else if !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
 	writeHarnessTSConfig(t, filepath.Join(appRoot, "tsconfig.json"), entPathMapping{
 		packageRoot:     filepath.Join(repo, "ts", "src", "index.ts"),
 		packageWildcard: filepath.Join(repo, "ts", "src", "*"),
@@ -409,7 +417,6 @@ func writeGeneratedHarnessFiles(t *testing.T, repo, appRoot, entDist string) {
 		packageRoot:     filepath.Join(entDist, "index.d.ts"),
 		packageWildcard: filepath.Join(entDist, "*"),
 	})
-	replaceHarnessPlaceholders(t, appRoot)
 }
 
 func linkHarnessNodeModules(t *testing.T, sourceNodeModules, targetNodeModules, entDist string) {
@@ -531,8 +538,15 @@ func runCodegenFixture(t *testing.T, repo, appRoot string, fixture fixture) {
 	t.Helper()
 	envPath := filepath.Join(repo, "ts", "node_modules", ".bin") + string(os.PathListSeparator) + os.Getenv("PATH")
 	t.Setenv("PATH", envPath)
-	t.Setenv("LOCAL_SCRIPT_PATH", "true")
-	t.Setenv("GRAPHQL_PATH", filepath.Join(repo, "ts", "src", "graphql"))
+	if fixtureHasSurface(fixture, "module_consumer") {
+		// Use installed scripts, real package exports and declarations for
+		// both schema reading and compilation. Source aliases hide failures.
+		t.Setenv("LOCAL_SCRIPT_PATH", "")
+		t.Setenv("GRAPHQL_PATH", "")
+	} else {
+		t.Setenv("LOCAL_SCRIPT_PATH", "true")
+		t.Setenv("GRAPHQL_PATH", filepath.Join(repo, "ts", "src", "graphql"))
+	}
 	configureFixtureDatabase(t, fixture)
 	tsentBinary := buildTsentBinary(t, repo)
 
@@ -549,6 +563,23 @@ func runCodegenFixture(t *testing.T, repo, appRoot string, fixture fixture) {
 	require.Equal(t, firstHash, secondHash, "codegen fixture is not idempotent; changed files: %s\n%s", strings.Join(changedSnapshotFiles(firstSnapshot, secondSnapshot), ", "), snapshotChangeSummary(firstSnapshot, secondSnapshot))
 
 	runFixtureGeneratedAssertions(t, appRoot)
+	if fixtureHasSurface(fixture, "module_consumer") {
+		// Migrate the handwritten consumer after its generated targets exist.
+		migrate := exec.Command(tsentBinary, "migrate", "imports")
+		migrate.Dir = appRoot
+		out, err := migrate.CombinedOutput()
+		require.NoError(t, err, "module consumer migration failed:\n%s", out)
+		require.Contains(t, string(out), "Updated src/module_consumer.ts")
+		// Compile the exact same source tree both ways, without regenerating.
+		esm := runModuleConsumer(t, repo, appRoot)
+		pkg := filepath.Join(appRoot, "package.json")
+		data, err := os.ReadFile(pkg)
+		require.NoError(t, err)
+		require.Contains(t, string(data), `"type": "module"`)
+		require.NoError(t, os.WriteFile(pkg, bytes.Replace(data, []byte(`"type": "module"`), []byte(`"type": "commonjs"`), 1), fileMode))
+		require.Equal(t, esm, runModuleConsumer(t, repo, appRoot))
+		return
+	}
 
 	cmd := exec.Command(filepath.Join(repo, "ts", "node_modules", ".bin", "tsc"), "--noEmit", "--project", filepath.Join(appRoot, "tsconfig.generated.json"))
 	if fixtureHasSurface(fixture, "postgres_runtime") {
@@ -574,6 +605,35 @@ func runCodegenFixture(t *testing.T, repo, appRoot string, fixture fixture) {
 	}
 }
 
+func runModuleConsumer(t *testing.T, repo, appRoot string) string {
+	t.Helper()
+	tsc := exec.Command(filepath.Join(repo, "ts", "node_modules", ".bin", "tsc"), "-p", ".")
+	tsc.Dir = appRoot
+	out, err := tsc.CombinedOutput()
+	require.NoError(t, err, "module consumer did not compile:\n%s", out)
+	// Bun also reads tsconfig when executing compiled JS. The alias and a
+	// generated relative import must share one entity even with src present.
+	withSource := executeModuleConsumer(t, appRoot)
+	src := filepath.Join(appRoot, "src")
+	hidden := filepath.Join(appRoot, "hidden-src")
+	require.NoError(t, os.Rename(src, hidden))
+	defer func() { require.NoError(t, os.Rename(hidden, src)) }()
+	require.Equal(t, withSource, executeModuleConsumer(t, appRoot))
+	return withSource
+}
+
+func executeModuleConsumer(t *testing.T, appRoot string) string {
+	t.Helper()
+	cmd := exec.Command(os.Getenv("ENT_RUNTIME"), "dist/module_consumer.js")
+	cmd.Dir = appRoot
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	require.NoError(t, err, "module consumer failed:\n%s", stderr.String())
+	require.Contains(t, string(out), "decoratedRuntimeReady")
+	return string(out)
+}
+
 func runPostgresConsumer(t *testing.T, repo, appRoot string) {
 	t.Helper()
 	// Drop the source aliases used for schema parsing. A real package user
@@ -584,7 +644,7 @@ func runPostgresConsumer(t *testing.T, repo, appRoot string) {
 	args := []string{"runtime.cjs"}
 	target := os.Getenv("ENT_RUNTIME")
 	if target == "node" {
-		args = append([]string{"-r", "ts-node/register/transpile-only"}, args...)
+		args = append([]string{"--import", "tsx"}, args...)
 	}
 	cmd := exec.Command(target, args...)
 	cmd.Dir = appRoot
@@ -924,6 +984,7 @@ func syntheticOwners() []string {
 		"custom_graphql.gqlMutation",
 		"custom_graphql.gqlConnection",
 		"custom_graphql.mutationReturnType",
+		"codegen.globalImportPath",
 		"codegen.prettier",
 	}
 }

@@ -11,7 +11,7 @@ import type {
   Viewer,
 } from "@snowtop/ent";
 import type { Field } from "@snowtop/ent/schema";
-import type { TodoDBData } from "src/ent/generated/loaders";
+import type { TodoDBData } from "./loaders.js";
 import {
   AllowIfViewerPrivacyPolicy,
   convertBool,
@@ -25,19 +25,19 @@ import {
   loadEnts,
 } from "@snowtop/ent";
 import { getFields } from "@snowtop/ent/schema";
-import { loadEntByType, loadEntXByType } from "src/ent/generated/loadAny";
+import { loadEntByType, loadEntXByType } from "./loadAny.js";
 import {
   todoLoader,
   todoLoaderInfo,
   todoNoTransformLoader,
-} from "src/ent/generated/loaders";
-import { NodeType } from "src/ent/generated/types";
+} from "./loaders.js";
+import { NodeType } from "./types.js";
 import {
   Account,
   TodoToTagsQuery,
   TodoToTodoScopeQuery,
-} from "src/ent/internal";
-import schema from "src/schema/todo_schema";
+} from "../internal.js";
+import schema from "../../schema/todo_schema.js";
 
 export class TodoBase implements Ent<Viewer> {
   protected readonly data: TodoDBData;

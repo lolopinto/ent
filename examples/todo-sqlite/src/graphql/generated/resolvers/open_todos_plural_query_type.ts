@@ -3,8 +3,8 @@
 import type { GraphQLFieldConfig, GraphQLResolveInfo } from "graphql";
 import type { Context, Viewer } from "@snowtop/ent";
 import { GraphQLID, GraphQLList, GraphQLNonNull } from "graphql";
-import { TodoType } from "src/graphql/resolvers/internal";
-import { TodoResolver } from "src/graphql/resolvers/todos_resolver";
+import { TodoType } from "../../resolvers/internal.js";
+import { TodoResolver } from "../../resolvers/todos_resolver.js";
 
 interface OpenTodosPluralArgs {
   id: any;

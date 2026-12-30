@@ -5,7 +5,7 @@
 
 import type { GraphQLFieldConfigMap } from "graphql";
 import type { Context } from "@snowtop/ent";
-import type { ExampleViewer as ExampleViewerAlias } from "../../../viewer/viewer";
+import type { ExampleViewer as ExampleViewerAlias } from "../../../viewer/viewer.js";
 import { GraphQLObjectType } from "graphql";
 import {
   CanViewerDoQueryType,
@@ -34,7 +34,7 @@ import {
   UserStatisticsConnectionQueryType,
   UserStatisticsListDeprecatedQueryType,
   ViewerQueryType,
-} from "../../resolvers/internal";
+} from "../../resolvers/internal.js";
 
 export const QueryType = new GraphQLObjectType({
   name: "Query",

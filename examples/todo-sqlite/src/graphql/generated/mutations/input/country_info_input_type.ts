@@ -2,7 +2,7 @@
 
 import type { GraphQLInputFieldConfigMap } from "graphql";
 import { GraphQLInputObjectType, GraphQLList, GraphQLNonNull } from "graphql";
-import { CountryInputType } from "src/graphql/generated/mutations/input/country_input_type";
+import { CountryInputType } from "./country_input_type.js";
 
 export const CountryInfoInputType = new GraphQLInputObjectType({
   name: "CountryInfoInput",

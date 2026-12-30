@@ -111,11 +111,28 @@ sessions. It does not send email.
 * Run `npm run dev` from `ent-rsvp-web` for the web
 * Run `npm run start-fast` from `backend` to start the web server.
 
+## Local codegen and builds
+
+From `backend`, run `npm run codegen` with the repository's Go and Python
+dependencies installed. The local CLI uses the source mapping in
+`tsconfig.codegen.json` to share a single Ent instance with the schema.
+The example uses APIs added since the pinned release. Install the local build
+before compiling or testing the app.
+
+```shell
+npm --prefix ../../../ts run prepare-code
+npm install --no-save --ignore-scripts --install-links ../../../ts/dist
+npm run compile
+```
+
 ## Docker migrations
 
-Build from `backend` with
-`docker build --build-context ent-graphql=../../../ts/src/graphql .`.
-The extra context supplies the local upload module until the pinned Ent
-release includes it. Keep database credentials out of the build. Run `tsent upgrade` once as a
+With the package built, run the following from `backend`.
+
+```shell
+docker build --build-context ent-dist=../../../ts/dist .
+```
+
+Keep database credentials out of the build. Run `tsent upgrade` once as a
 release job using the built image with `DB_CONNECTION_STRING` supplied at runtime.
 Start the app with the same database configuration after the migration succeeds.

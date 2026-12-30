@@ -5,8 +5,8 @@ import {
   type RequestContext,
 } from "@snowtop/ent";
 import { gqlContextType, gqlMutation, gqlQuery } from "@snowtop/ent/graphql";
-import { getJWT } from "src/context/jwt";
-import { AuthCode, Guest, User } from "src/ent";
+import { getJWT } from "#src/context/jwt";
+import { AuthCode, Guest, User } from "#src/ent/index";
 import { GraphQLViewer } from "../../resolvers/viewer_type";
 import { GraphQLError, GraphQLString } from "graphql";
 import {

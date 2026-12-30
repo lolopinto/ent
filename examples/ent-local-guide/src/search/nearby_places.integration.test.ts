@@ -1,14 +1,14 @@
-import { Place } from "src/ent/place";
+import { Place } from "../ent/place.js";
 import { DB, IDViewer } from "@snowtop/ent";
 import { geoPoint } from "@snowtop/ent-postgis";
-import CreatePlaceAction from "src/ent/place/actions/create_place_action";
+import CreatePlaceAction from "../ent/place/actions/create_place_action.js";
 import CreatePlaceReviewAction, {
   type PlaceReviewCreateInput,
-} from "src/ent/place_review/actions/create_place_review_action";
-import { PlaceCategory } from "src/ent/generated/types";
-import CreateUserAction from "src/ent/user/actions/create_user_action";
-import FavoritePlace from "src/ent/user/actions/favorite_place";
-import { nearbyPlaces } from "src/search/nearby_places";
+} from "../ent/place_review/actions/create_place_review_action.js";
+import { PlaceCategory } from "../ent/generated/types.js";
+import CreateUserAction from "../ent/user/actions/create_user_action.js";
+import FavoritePlace from "../ent/user/actions/favorite_place.js";
+import { nearbyPlaces } from "./nearby_places.js";
 
 const dbTest = process.env.POSTGRES_TEST_DB ? test : test.skip;
 const bootstrapViewer = new IDViewer("local-guide-bootstrap");

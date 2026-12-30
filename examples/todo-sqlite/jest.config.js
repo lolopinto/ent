@@ -4,9 +4,8 @@ module.exports = {
   testRegex: "(/tests/.*|(\\.|/)(test|spec))\\.(tsx?)$",
   rootDir: ".",
   moduleNameMapper: {
-    // corresponding change from paths in tsconfig.json
-    // map to src/ so that we don't have relative paths like "./../"
-    "^src/(.*)": "<rootDir>/src/$1",
+    "^#src/(.*)$": "<rootDir>/src/$1",
+    "^(\\.{1,2}/.*)\\.js$": "$1",
   },
   setupFilesAfterEnv: [
     "jest-expect-message",

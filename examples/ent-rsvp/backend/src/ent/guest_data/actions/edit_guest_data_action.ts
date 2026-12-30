@@ -1,6 +1,6 @@
 import { AlwaysAllowPrivacyPolicy } from "@snowtop/ent";
-import { EditGuestDataActionBase } from "src/ent/generated/guest_data/actions/edit_guest_data_action_base";
-import type { GuestDataEditInput } from "src/ent/generated/guest_data/actions/edit_guest_data_action_base";
+import { EditGuestDataActionBase } from "#src/ent/generated/guest_data/actions/edit_guest_data_action_base";
+import type { GuestDataEditInput } from "#src/ent/generated/guest_data/actions/edit_guest_data_action_base";
 
 export type { GuestDataEditInput };
 

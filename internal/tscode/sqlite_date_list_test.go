@@ -54,7 +54,7 @@ func TestSQLiteDateListRoundTrip(t *testing.T) {
 			events: TimestampListType({nullable: true, nullableContents: true}),
 		}};
 	`), 0644))
-	cmd := exec.Command("node", "-r", "ts-node/register/transpile-only", "-e", `
+	cmd := exec.Command("node", "--import", "tsx", "-e", `
 		const assert = require("node:assert/strict");
 		const {randomUUID} = require("node:crypto");
 		const {test, after} = require("node:test");

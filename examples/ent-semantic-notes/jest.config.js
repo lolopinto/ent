@@ -18,7 +18,7 @@ module.exports = {
   testRegex: "(/tests/.*|(\\.|/)(test|spec))\\.(tsx?)$",
   rootDir: ".",
   moduleNameMapper: {
-    "^src/(.*)": "<rootDir>/src/$1",
+    "^(\\.{1,2}/.*)\\.js$": "$1",
     "^@snowtop/ent$": "<rootDir>/../../ts/src/index.ts",
     "^@snowtop/ent/(.*)$": "<rootDir>/../../ts/src/$1",
     "^@snowtop/ent-pgvector$":

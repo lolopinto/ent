@@ -3,8 +3,8 @@
 import type { GraphQLFieldConfigMap } from "graphql";
 import type { Context, Viewer } from "@snowtop/ent";
 import { GraphQLList, GraphQLNonNull, GraphQLObjectType } from "graphql";
-import { CountryInfo } from "src/ent/generated/types";
-import { CountryType } from "src/graphql/resolvers/internal";
+import { CountryInfo } from "../../../ent/generated/types.js";
+import { CountryType } from "../../resolvers/internal.js";
 
 export const CountryInfoType = new GraphQLObjectType({
   name: "CountryInfo",

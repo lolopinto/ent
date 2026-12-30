@@ -10,8 +10,8 @@ import {
   Data,
 } from "@snowtop/ent";
 import { Builder } from "@snowtop/ent/action";
-import { EventActivity } from "src/ent";
-import { Event } from "src/ent/internal";
+import { EventActivity } from "#src/ent/index";
+import { Event } from "#src/ent/internal";
 
 export class AllowIfEventCreatorRule implements PrivacyPolicyRule {
   constructor(

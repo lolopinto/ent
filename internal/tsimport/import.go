@@ -30,7 +30,6 @@ type Imports struct {
 
 type Config interface {
 	GetAbsPathToRoot() string
-	ShouldUseRelativePaths() bool
 	DebugMode() bool
 }
 

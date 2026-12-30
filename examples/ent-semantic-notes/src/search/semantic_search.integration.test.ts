@@ -1,13 +1,13 @@
-import { NoteChunk } from "src/ent/note_chunk";
+import { NoteChunk } from "../ent/note_chunk.js";
 import { DB, IDViewer } from "@snowtop/ent";
-import type { NoteChunkCreateInput } from "src/ent/note_chunk/actions/create_note_chunk_action";
-import CreateNoteAction from "src/ent/note/actions/create_note_action";
-import NoteAddSavedByAction from "src/ent/note/actions/note_add_saved_by_action";
-import CreateNoteChunkAction from "src/ent/note_chunk/actions/create_note_chunk_action";
-import CreateUserAction from "src/ent/user/actions/create_user_action";
-import CreateWorkspaceAction from "src/ent/workspace/actions/create_workspace_action";
-import WorkspaceAddMemberAction from "src/ent/workspace/actions/workspace_add_member_action";
-import { semanticChunkSearch } from "src/search/semantic_search";
+import type { NoteChunkCreateInput } from "../ent/note_chunk/actions/create_note_chunk_action.js";
+import CreateNoteAction from "../ent/note/actions/create_note_action.js";
+import NoteAddSavedByAction from "../ent/note/actions/note_add_saved_by_action.js";
+import CreateNoteChunkAction from "../ent/note_chunk/actions/create_note_chunk_action.js";
+import CreateUserAction from "../ent/user/actions/create_user_action.js";
+import CreateWorkspaceAction from "../ent/workspace/actions/create_workspace_action.js";
+import WorkspaceAddMemberAction from "../ent/workspace/actions/workspace_add_member_action.js";
+import { semanticChunkSearch } from "./semantic_search.js";
 
 const dbTest = process.env.POSTGRES_TEST_DB ? test : test.skip;
 const bootstrapViewer = new IDViewer("semantic-notes-bootstrap");

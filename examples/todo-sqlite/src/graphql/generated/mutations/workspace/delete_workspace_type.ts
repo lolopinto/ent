@@ -13,7 +13,7 @@ import {
   GraphQLNonNull,
   GraphQLObjectType,
 } from "graphql";
-import { DeleteWorkspaceAction } from "src/ent/workspace/actions/delete_workspace_action";
+import { DeleteWorkspaceAction } from "../../../../ent/workspace/actions/delete_workspace_action.js";
 
 interface customDeleteWorkspaceInput {
   id: string;

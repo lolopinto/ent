@@ -3,7 +3,7 @@
 import type { GraphQLFieldConfigMap } from "graphql";
 import type { Context, Viewer } from "@snowtop/ent";
 import { GraphQLObjectType } from "graphql";
-import { NodeQueryType } from "../../resolvers/internal";
+import { NodeQueryType } from "../../resolvers/internal.js";
 
 export const QueryType = new GraphQLObjectType({
   name: "Query",

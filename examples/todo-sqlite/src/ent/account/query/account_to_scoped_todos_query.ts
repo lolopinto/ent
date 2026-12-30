@@ -2,7 +2,7 @@ import {
   Account,
   ObjectToScopedTodosEdge,
   ObjectToScopedTodosQuery,
-} from "src/ent/internal";
+} from "#src/ent/internal";
 
 export class AccountToScopedTodosEdge extends ObjectToScopedTodosEdge {}
 

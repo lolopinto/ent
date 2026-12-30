@@ -8,9 +8,9 @@ jest.mock("@snowtop/ent", () => {
 
 import { buildQueryData, loadRows } from "@snowtop/ent";
 import { geoPoint } from "@snowtop/ent-postgis";
-import config from "src/ent.config";
-import { nearbyPlaces } from "src/search/nearby_places";
-import { Place } from "src/ent/place";
+import config from "../ent.config.js";
+import { nearbyPlaces } from "./nearby_places.js";
+import { Place } from "../ent/place.js";
 
 describe("local guide nearby search", () => {
   test("declares postgis in ent.config.ts", () => {

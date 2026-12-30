@@ -31,4 +31,9 @@ func TestStandaloneDockerNodeOverride(t *testing.T) {
 	if got := strings.TrimSpace(string(out)); !strings.HasPrefix(got, "v22.") {
 		t.Fatalf("want Node22, got %q", got)
 	}
+	out, err = exec.Command("docker", "run", "--rm", "--network", "none", tag, "sh", "-ec",
+		`ts-node-script --version && node -r tsconfig-paths/register -r @swc-node/register -e "process.exit(0)"`).CombinedOutput()
+	if err != nil {
+		t.Fatalf("load pinned CLI dependencies: %v\n%s", err, out)
+	}
 }

@@ -15,11 +15,11 @@ import {
   saveBuilder,
   saveBuilderX,
 } from "@snowtop/ent/action";
-import { Account, Workspace } from "src/ent/";
-import { workspaceLoaderInfo } from "src/ent/generated/loaders";
-import { TodoContainerBuilder } from "src/ent/generated/mixins/todo_container/actions/todo_container_builder";
-import { EdgeType, NodeType } from "src/ent/generated/types";
-import schema from "src/schema/workspace_schema";
+import { Account, Workspace } from "../../../index.js";
+import { workspaceLoaderInfo } from "../../loaders.js";
+import { TodoContainerBuilder } from "../../mixins/todo_container/actions/todo_container_builder.js";
+import { EdgeType, NodeType } from "../../types.js";
+import schema from "../../../../schema/workspace_schema.js";
 
 export interface WorkspaceInput {
   id?: ID;

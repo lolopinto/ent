@@ -11,7 +11,7 @@ import { User } from "../../";
 
 import { ExampleViewer } from "../../../viewer/viewer";
 import { ContactLabel, UserAccountStatus } from "../../../ent/generated/types";
-import CreateUserStatisticsAction from "src/ent/user_statistics/actions/create_user_statistics_action";
+import CreateUserStatisticsAction from "#src/ent/user_statistics/actions/create_user_statistics_action";
 export type { UserCreateInput };
 // we're only writing this once except with --force and packageName provided
 export default class CreateUserAction extends CreateUserActionBase {

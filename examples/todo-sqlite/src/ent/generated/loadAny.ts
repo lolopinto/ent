@@ -2,8 +2,8 @@
 
 import type { Ent, ID, LoadEntOptions, Viewer } from "@snowtop/ent";
 import { loadEnt, loadEntX } from "@snowtop/ent";
-import { NodeType } from "src/ent/generated/types";
-import { Account, Tag, Todo, Workspace } from "src/ent/internal";
+import { NodeType } from "./types.js";
+import { Account, Tag, Todo, Workspace } from "../internal.js";
 
 export async function loadEntByType(
   viewer: Viewer,

@@ -11,8 +11,8 @@ import type {
 } from "@snowtop/ent/action";
 import { AllowIfViewerHasIdentityPrivacyPolicy } from "@snowtop/ent";
 import { WriteOperation } from "@snowtop/ent/action";
-import { Todo } from "src/ent/";
-import { TodoBuilder } from "src/ent/generated/todo/actions/todo_builder";
+import { Todo } from "../../../index.js";
+import { TodoBuilder } from "./todo_builder.js";
 
 export interface RenameTodoInput {
   text?: string;

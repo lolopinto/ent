@@ -14,7 +14,7 @@ import type { Data, UpdateOperation } from "@snowtop/ent";
 import type { TransformedUpdateOperation } from "@snowtop/ent";
 import { SQLStatementOperation } from "@snowtop/ent";
 import { FakeComms, Mode } from "@snowtop/ent/testutils/fake_comms";
-import EditUserStatisticsAction from "src/ent/user_statistics/actions/edit_user_statistics_action";
+import EditUserStatisticsAction from "#src/ent/user_statistics/actions/edit_user_statistics_action";
 export type { AuthCodeCreateInput };
 // we're only writing this once except with --force and packageName provided
 export default class CreateAuthCodeAction extends CreateAuthCodeActionBase {
