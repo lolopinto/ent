@@ -85,10 +85,11 @@ interface Migration {
   options: ts.CompilerOptions;
   aliases: Set<string>;
   otherPaths: Set<string>;
+  packageImports: string[];
 }
 
 function rewriteFile(
-  { root, options, aliases, otherPaths }: Migration,
+  { root, options, aliases, otherPaths, packageImports }: Migration,
   file: string,
   source: string,
   relative: boolean,
@@ -159,7 +160,10 @@ function rewriteFile(
             next = "./" + next;
           }
         }
-      } else if (!spec.startsWith("#") && !isErasedReference(node)) {
+      } else if (
+        !isErasedReference(node) &&
+        !packageImports.some((key) => matchesPattern(key, spec))
+      ) {
         for (const key of Object.keys(options.paths ?? {})) {
           if (key !== "*" && matchesPattern(key, spec)) {
             otherPaths.add(key);
@@ -265,26 +269,50 @@ function isWithin(dir: string, file: string) {
   );
 }
 
-// Exact keys and narrower patterns can win over #src/* in Node or TypeScript.
-// Leave unrelated mappings and broader fallbacks (e.g. "*") alone.
 function checkAliasConflicts(
   aliases: Set<string>,
-  mappings: Record<string, unknown> | undefined,
-  file: string,
+  imports: Record<string, unknown> | undefined,
+  options: ts.CompilerOptions,
+  tsconfig: string,
 ) {
-  for (const key of Object.keys(mappings ?? {})) {
-    if (
-      !key.startsWith("#src/") ||
-      (file === "package.json" && key === "#src/*")
-    ) {
-      continue;
+  // Only narrower package entries can override the new #src/* entry.
+  const packageKeys = Object.keys(imports ?? {}).filter(
+    (key) => key.startsWith("#src/") && key !== "#src/*",
+  );
+  const pathEntries = Object.entries(options.paths ?? {});
+  for (const alias of aliases) {
+    const packageKey = packageKeys.find((key) => matchesPattern(key, alias));
+    if (packageKey) {
+      throw new Error(
+        `Cannot migrate to ${alias}. The package.json mapping for ${packageKey} can override #src/*. Check the mapping or run with --relative.`,
+      );
     }
-    for (const alias of aliases) {
-      if (matchesPattern(key, alias)) {
-        throw new Error(
-          `Cannot migrate to ${alias}. The ${file} mapping for ${key} can override #src/*. Check the mapping or run with --relative.`,
-        );
+    for (const [key, targets] of pathEntries) {
+      if (!matchesPattern(key, alias)) {
+        continue;
       }
+      // Bun can follow a broader TS path (e.g. "#*" -> "./*") before
+      // package imports. Probe just that path, without package resolution,
+      // so harmless fallbacks like "*" -> "./*" remain usable.
+      if (!key.startsWith("#src/")) {
+        const target = ts.resolveModuleName(
+          alias,
+          tsconfig,
+          {
+            ...options,
+            paths: { [key]: targets },
+            moduleResolution: ts.ModuleResolutionKind.Node10,
+            resolvePackageJsonImports: false,
+          },
+          ts.sys,
+        ).resolvedModule;
+        if (!target || /\.d\.[cm]?ts$/.test(target.resolvedFileName)) {
+          continue;
+        }
+      }
+      throw new Error(
+        `Cannot migrate to ${alias}. The tsconfig.json mapping for ${key} can override the compiled package import. Check the mapping or run with --relative.`,
+      );
     }
   }
 }
@@ -326,14 +354,13 @@ function configureAlias(
 ) {
   const src = path.join(root, "src");
   const tsconfig = path.join(root, "tsconfig.json");
-  const { outDir, paths, rootDir, composite } = options.options;
+  const { outDir, rootDir, composite } = options.options;
   if (!outDir || !fs.lstatSync(tsconfig).isFile()) {
     throw new Error(
       "Set compilerOptions.outDir in tsconfig.json or run with --relative.",
     );
   }
-  checkAliasConflicts(aliases, imports, "package.json");
-  checkAliasConflicts(aliases, paths, "tsconfig.json");
+  checkAliasConflicts(aliases, imports, options.options, tsconfig);
   const sourceRoot =
     rootDir ?? (composite ? root : inferRootDir(options, src, changes));
   if (!isWithin(sourceRoot, src)) {
@@ -400,6 +427,9 @@ export function planImportMigration(
     options: project?.options ?? {},
     aliases: new Set(),
     otherPaths: new Set(),
+    packageImports: Object.keys(pkg.imports ?? {}).filter(
+      (key) => pkg.imports[key] != null,
+    ),
   };
   // Bun follows tsconfig paths even when executing dist/*.js. A source
   // mapping would load a second copy of entities imported by generated JS.

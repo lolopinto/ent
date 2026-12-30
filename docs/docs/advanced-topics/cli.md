@@ -42,7 +42,8 @@ Node if available and falls back to Bun on Bun-only installations.
   as `import type { Options } from "./types.js"` for `types.d.ts`.
   The command also removes trailing slashes from Ent package imports.
 - Standard `ent-custom-compiler` invocations in npm scripts become `tsc`.
-  The command warns about other TypeScript path aliases such as `@app/*`.
+  The command warns about other TypeScript path aliases such as `@app/*`
+  or `#lib/*` without a corresponding package import.
   Since `tsc` leaves those imports in JavaScript, convert them or configure
   runtime resolution. Review custom wrappers, compiler flags, Dockerfiles
   and test runner mappings separately.
@@ -50,9 +51,11 @@ Node if available and falls back to Bun on Bun-only installations.
 Use `tsent migrate imports --relative` to convert bare `src/...` imports to
 relative paths throughout the project without adding aliases. Both modes
 preserve the existing module type. The command checks for unresolved `src/...`
-imports and conflicting mappings before writing any files. If an exact or
-more specific pattern in `package.json` imports or TypeScript paths could
-override a proposed alias, review that mapping or use `--relative`.
+imports and conflicting mappings before writing any files. Exact or more
+specific `package.json` imports can override a proposed alias. Even broad
+TypeScript paths such as `"#*": ["./*"]` can redirect Bun to source files
+while the app is running compiled JavaScript. If the command reports a
+conflict, review the mapping or use `--relative`.
 Computed module names and unrelated string literals stay unchanged.
 
 Review the diff, run `tsent codegen`, then compile and test the app. See

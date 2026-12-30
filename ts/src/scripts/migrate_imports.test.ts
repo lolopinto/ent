@@ -252,6 +252,28 @@ test("resolves inherited paths relative to the config that defines them", () => 
   );
 });
 
+test("rejects a broader TypeScript path that would load a second copy of an entity", () => {
+  put("src/main.ts", 'import { User } from "src/ent";');
+  put(
+    "tsconfig.json",
+    JSON.stringify({
+      compilerOptions: {
+        module: "NodeNext",
+        rootDir: "src",
+        outDir: "dist",
+        baseUrl: ".",
+        paths: { "src/*": ["./src/*"], "#*": ["./*"] },
+      },
+    }),
+  );
+  expect(() => planImportMigration(root)).toThrow(
+    /#src\/ent\/index.*tsconfig.json.*#\*/,
+  );
+  expect(planImportMigration(root, true).get(file("src/main.ts"))).toContain(
+    '"./ent/index.js"',
+  );
+});
+
 test("ignores unrelated and less specific mappings", () => {
   put("src/main.ts", 'import "src/ent/user";');
   put(
@@ -267,7 +289,11 @@ test("ignores unrelated and less specific mappings", () => {
         module: "NodeNext",
         rootDir: "src",
         outDir: "dist",
-        paths: { "#src/ent/admin": ["./admin.ts"], "*": ["./*"] },
+        paths: {
+          "#src/ent/admin": ["./admin.ts"],
+          "#*": ["./unrelated/*"],
+          "*": ["./*"],
+        },
       },
     }),
   );
@@ -370,4 +396,37 @@ test("warns once about custom aliases used by runtime imports", () => {
   expect(warn.mock.calls).toEqual([[expect.stringContaining("@app/*")]]);
   expect(warn.mock.calls[0][0]).not.toContain("unused");
   expect(changes.has(file("src/main.ts"))).toBe(false);
+});
+
+test("warns about TS-only hash imports but leaves package imports alone", () => {
+  put(
+    "tsconfig.json",
+    JSON.stringify({
+      compilerOptions: {
+        paths: {
+          "#lib/*": ["./src/*"],
+          "#native/*": ["./src/*"],
+          "#exact": ["./src/config"],
+        },
+      },
+    }),
+  );
+  put(
+    "package.json",
+    JSON.stringify({
+      imports: { "#native/*": "./dist/*.js", "#exact": "./dist/config.js" },
+      scripts: { build: "ent-custom-compiler" },
+    }),
+  );
+  put(
+    "src/main.ts",
+    'import "#lib/config"; import "#native/config"; import "#exact";',
+  );
+  const warn = jest.fn();
+  const changes = planImportMigration(root, false, warn);
+  expect(warn.mock.calls).toEqual([[expect.stringContaining("#lib/*")]]);
+  expect(warn.mock.calls[0][0]).not.toMatch(/#native|#exact/);
+  expect(JSON.parse(changes.get(file("package.json"))!).scripts.build).toBe(
+    "tsc",
+  );
 });
