@@ -28,6 +28,15 @@ This example is Bun-first for codegen, runtime, and tests:
 - `npm run runtime:smoke` runs a Bun runtime smoke test against a temporary database using Bun's native Postgres driver
 - `npm run start-fast` starts the GraphQL server locally through `bun`
 
+Before the first `npm start`, install dependencies from `examples/simple`.
+The startup script builds both Ent and its GraphQL test helpers.
+
+```shell
+npm install --prefix ../../ts
+npm install --prefix ../../ts/packages/ent-graphql-tests
+npm install
+```
+
 `npm start` syncs the local Ent packages into the example and starts the
 development container with Docker Compose. Bun uses the `development` import
 condition to load TypeScript directly, so the app does not need a `dist/` build.
