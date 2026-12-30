@@ -174,12 +174,6 @@ func prepareBuildContext(dir string, d dockerfileData) error {
 		return err
 	}
 	files := []string{"check-node-version.sh", "install-bun.sh"}
-	if d.Development() {
-		if err := os.MkdirAll(path.Join(dir, "swc-tools"), 0755); err != nil {
-			return err
-		}
-		files = append(files, "swc-tools/package.json", "swc-tools/package-lock.json")
-	}
 	for _, name := range files {
 		contents, err := os.ReadFile(util.GetAbsolutePath("../ts/" + name))
 		if err != nil {

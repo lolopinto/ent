@@ -79,9 +79,10 @@ var Time string
 // compare with existing schema and write new one after
 // bi.PostProcess
 func NewBuildInfo(cfg Config) *BuildInfo {
+	// ExplicitImportExtensions forces regeneration for older CLIs' output
+	// even when the project configuration has not changed.
 	bi := &BuildInfo{
-		Runtime: cfg.Runtime(),
-		// Regenerate files produced by older CLIs even if ent.yml is unchanged.
+		Runtime:                  cfg.Runtime(),
 		ExplicitImportExtensions: true,
 		PostgresDriver:           cfg.PostgresDriver(),
 		BuildTime:                Time,

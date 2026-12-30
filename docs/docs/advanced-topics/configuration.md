@@ -80,6 +80,10 @@ handwritten files use `import { User } from "#src/ent/index"` in either format.
 ```
 
 Use a file stem such as `#src/ent/user` or `#src/ent/index` with this mapping.
+Keep the `#src/*` mapping in `package.json`. Adding a matching TypeScript
+`paths` entry pointing at source can make Bun load both the source and compiled
+versions of an entity, breaking `instanceof` checks.
+
 Keep `default` last. Adjust both paths to match the source and output directories.
 Codegen passes `--conditions=development` so config, schemas, dynamic GraphQL
 inputs and resolvers can import source files before the first build. Use the
@@ -115,8 +119,9 @@ during Node codegen. Run `tsc` separately for type checking.
 }
 ```
 
-Some versions of `graphql-helix` expose an ESM entry point without its TypeScript
-declarations. If strict compilation reports TS7016 for the Express GraphQL
+With `graphql-helix` 1.8.2 through 1.13.0, TypeScript in NodeNext ESM mode
+looks for `index.d.mts` alongside `index.mjs`. These releases ship `index.d.ts`.
+If strict compilation reports TS7016 for the Express GraphQL
 entry point, add `"paths": { "graphql-helix": ["./node_modules/graphql-helix/dist/index.d.ts"] }`
 to `compilerOptions` when using that package layout.
 

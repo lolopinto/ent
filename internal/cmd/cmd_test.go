@@ -205,7 +205,6 @@ func TestGetCommandInfoRejectsInvalidConfigDriver(t *testing.T) {
 
 func TestGetCommandInfoSourceImports(t *testing.T) {
 	t.Setenv("LOCAL_SCRIPT_PATH", "true")
-	t.Setenv("ENABLE_SWC", "true")
 	for _, kind := range []string{"module", "commonjs"} {
 		t.Run(kind, func(t *testing.T) {
 			dir := t.TempDir()

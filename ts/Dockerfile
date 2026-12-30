@@ -111,12 +111,10 @@ RUN apt update && apt --assume-yes install zsh && \
 # The pinned tsent v0.3.12 still launches ts-node-script for Node codegen.
 RUN npm install -g typescript@5.3.2 ts-node@11.0.0-beta.1 @biomejs/biome@2.4.7 prettier@3.8.3
 
-COPY swc-tools/package.json swc-tools/package-lock.json /opt/ent-swc/
-RUN npm ci --prefix /opt/ent-swc --ignore-scripts --no-audit --no-fund
-ENV PATH="$PATH:/opt/ent-swc/node_modules/.bin"
 
 WORKDIR /app
-# Match the CLI compiler. The legacy SWC register cannot use TypeScript 7.
+# The pinned CLI also preloads tsconfig-paths and supports ENABLE_SWC.
+# The optional SWC preload requires a local TypeScript 5 peer.
 RUN npm install --save-dev typescript@5.3.2 tsconfig-paths@4.2.0 @swc-node/register@1.6.8
 
 COPY --from=golang-image /root/go/bin/tsent /root/go/bin/tsent
