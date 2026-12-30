@@ -36,7 +36,16 @@ beforeEach(() => {
 
 afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
-test("preserves formatting and handles barrels, import types, exports, require and dynamic imports", () => {
+async function migrationError(relative = false) {
+  try {
+    await planImportMigration(root, relative);
+  } catch (error) {
+    return (error as Error).message;
+  }
+  throw new Error("Expected import migration to fail");
+}
+
+test("preserves formatting and handles barrels, import types, exports, require and dynamic imports", async () => {
   const before = [
     "import type { User } from 'src/ent/user'; // unchanged comment",
     'export * from "src/ent/user/";',
@@ -59,7 +68,7 @@ test("preserves formatting and handles barrels, import types, exports, require a
   );
   put("ent.config.ts", 'import "src/ent"; throw Error("never execute");');
   put("src/node_modules/foreign/main.ts", 'import "src/ent";');
-  const changes = planImportMigration(root);
+  const changes = await planImportMigration(root);
   expect(fs.readFileSync(file("src/index.ts"), "utf8")).toBe(before);
   expect(changes.get(file("src/index.ts"))).toBe(
     [
@@ -99,30 +108,42 @@ test("preserves formatting and handles barrels, import types, exports, require a
   for (const [target, text] of changes) {
     fs.writeFileSync(target, text);
   }
-  expect(planImportMigration(root).size).toBe(0);
+  expect((await planImportMigration(root)).size).toBe(0);
 });
 
-test("rejects conflicting aliases before writing and supports relative-only migration", () => {
+test("preserves a UTF-8 BOM, comments and quotes across multiple edits", async () => {
+  const header = "\uFEFF// café ☕\r\n";
+  put(
+    "src/main.ts",
+    header + 'import "./ent";\r\nexport * from "src/ent/user";',
+  );
+  const changes = await planImportMigration(root);
+  expect(changes.get(file("src/main.ts"))).toBe(
+    header + 'import "./ent/index.js";\r\nexport * from "#src/ent/user";',
+  );
+});
+
+test("rejects conflicting aliases before writing and supports relative-only migration", async () => {
   put("src/index.ts", 'import "src/ent";');
   put("package.json", '{"imports":{"#src/*":"./custom/*"}}');
-  expect(() => planImportMigration(root)).toThrow("Conflicting #src/*");
+  expect(await migrationError()).toMatch("Conflicting #src/*");
   expect(fs.readFileSync(file("src/ent/index.ts"), "utf8")).toContain(
     '"./user"',
   );
-  const changes = planImportMigration(root, true);
+  const changes = await planImportMigration(root, true);
   expect(changes.get(file("src/index.ts"))).toBe('import "./ent/index.js";');
   expect(changes.has(file("package.json"))).toBe(false);
   expect(changes.has(file("tsconfig.json"))).toBe(false);
 });
 
-test("unresolved source aliases do not result in guessed paths", () => {
+test("unresolved source aliases do not result in guessed paths", async () => {
   put("src/missing.ts", 'import "src/ent/missing";');
-  expect(() => planImportMigration(root)).toThrow(
+  expect(await migrationError()).toMatch(
     "src/missing.ts: cannot resolve src/ent/missing",
   );
 });
 
-test("native package aliases leave inherited paths intact", () => {
+test("native package aliases leave inherited paths intact", async () => {
   put("src/index.ts", 'import "src/ent";');
   put(
     "base.json",
@@ -130,26 +151,50 @@ test("native package aliases leave inherited paths intact", () => {
   );
   put("tsconfig.json", '{"extends":"./base.json"}');
   const config = JSON.parse(
-    planImportMigration(root).get(file("tsconfig.json"))!,
+    (await planImportMigration(root)).get(file("tsconfig.json"))!,
   );
   expect(config.extends).toBe("./base.json");
   expect(config.compilerOptions).toEqual({ rootDir: "src" });
 });
 
-test("an included config outside src changes the inferred output directory", () => {
+test("asset declarations do not emit JavaScript or move the output directory", async () => {
+  put("assets/icon.d.svg.ts", "declare const url: string; export default url;");
+  put("src/main.ts", 'import "../assets/icon.svg";\nimport "src/ent/user";');
+  put(
+    "tsconfig.json",
+    '{"compilerOptions":{"module":"NodeNext","outDir":"lib","allowArbitraryExtensions":true}}',
+  );
+  const changes = await planImportMigration(root);
+  const config = JSON.parse(changes.get(file("tsconfig.json"))!);
+  expect(config.compilerOptions.rootDir).toBe("src");
+  expect(changes.get(file("src/main.ts"))).toBe(
+    'import "../assets/icon.svg";\nimport "#src/ent/user";',
+  );
+});
+
+test("type-only asset references keep the original extension", async () => {
+  put("src/style.d.css.ts", "export interface Style {}");
+  put("src/main.ts", 'import type { Style } from "src/style.css";');
+  const changes = await planImportMigration(root);
+  expect(changes.get(file("src/main.ts"))).toBe(
+    'import type { Style } from "./style.css";',
+  );
+});
+
+test("an included config outside src changes the inferred output directory", async () => {
   put("ent.config.ts", 'import "src/ent";');
   put(
     "tsconfig.json",
     '{"compilerOptions":{"module":"NodeNext","outDir":"lib"}}',
   );
-  const pkg = planImportMigration(root).get(file("package.json"))!;
+  const pkg = (await planImportMigration(root)).get(file("package.json"))!;
   expect(JSON.parse(pkg).imports["#src/*"].default).toBe("./lib/src/*.js");
 });
 
 test.each([
   "module",
   "commonjs",
-])("compiled %s aliases follow transitive inputs outside include", (type) => {
+])("compiled %s aliases follow transitive inputs outside include", async (type) => {
   put("package.json", JSON.stringify({ type }));
   put(
     "tsconfig.json",
@@ -174,7 +219,7 @@ test.each([
     ].join("\n"),
   );
   put("src/main.ts", 'import {name} from "src/ent/user"; console.log(name);');
-  for (const [target, text] of planImportMigration(root)) {
+  for (const [target, text] of await planImportMigration(root)) {
     fs.writeFileSync(target, text);
   }
   expect(
@@ -185,9 +230,12 @@ test.each([
     JSON.parse(fs.readFileSync(file("tsconfig.json"), "utf8")).compilerOptions
       .paths,
   ).toBeUndefined();
-  expect(planImportMigration(root).size).toBe(0);
+  expect((await planImportMigration(root)).size).toBe(0);
   execFileSync(process.execPath, [
-    require.resolve("typescript/bin/tsc"),
+    path.join(
+      path.dirname(require.resolve("typescript/package.json")),
+      "bin/tsc",
+    ),
     "-p",
     root,
   ]);
@@ -202,13 +250,11 @@ test.each([
   "#src/ent/user",
   "#src/ent/*",
   "#src/*/user",
-])("rejects a package mapping that shadows a migrated alias (%s)", (key) => {
+])("rejects a package mapping that shadows a migrated alias (%s)", async (key) => {
   put("src/main.ts", 'import "src/ent/user";');
   put("package.json", JSON.stringify({ imports: { [key]: "./double.js" } }));
-  expect(() => planImportMigration(root)).toThrow(
-    /#src\/ent\/user.*package.json/,
-  );
-  expect(planImportMigration(root, true).get(file("src/main.ts"))).toBe(
+  expect(await migrationError()).toMatch(/#src\/ent\/user.*package.json/);
+  expect((await planImportMigration(root, true)).get(file("src/main.ts"))).toBe(
     'import "./ent/user.js";',
   );
 });
@@ -217,7 +263,7 @@ test.each([
   "#src/ent/user",
   "#src/ent/*",
   "#src/*/user",
-])("rejects a TypeScript path that shadows a migrated alias (%s)", (key) => {
+])("rejects a TypeScript path that shadows a migrated alias (%s)", async (key) => {
   put("src/main.ts", 'import "src/ent/user";');
   put("src/double.ts", "export class TestDouble {}");
   put(
@@ -231,12 +277,10 @@ test.each([
       },
     }),
   );
-  expect(() => planImportMigration(root)).toThrow(
-    /#src\/ent\/user.*tsconfig.json/,
-  );
+  expect(await migrationError()).toMatch(/#src\/ent\/user.*tsconfig.json/);
 });
 
-test("resolves inherited paths relative to the config that defines them", () => {
+test("resolves inherited paths relative to the config that defines them", async () => {
   put("src/main.ts", 'import "src/ent/user";');
   put("base/src/ent/user.ts", "export class TestDouble {}");
   put(
@@ -247,12 +291,10 @@ test("resolves inherited paths relative to the config that defines them", () => 
     "tsconfig.json",
     '{"extends":"./base/tsconfig.json","compilerOptions":{"module":"NodeNext","rootDir":".","outDir":"dist"}}',
   );
-  expect(() => planImportMigration(root)).toThrow(
-    /#src\/ent\/user.*tsconfig.json/,
-  );
+  expect(await migrationError()).toMatch(/#src\/ent\/user.*tsconfig.json/);
 });
 
-test("rejects a broader TypeScript path that would load a second copy of an entity", () => {
+test("rejects a broader TypeScript path that would load a second copy of an entity", async () => {
   put("src/main.ts", 'import { User } from "src/ent";');
   put(
     "tsconfig.json",
@@ -266,15 +308,15 @@ test("rejects a broader TypeScript path that would load a second copy of an enti
       },
     }),
   );
-  expect(() => planImportMigration(root)).toThrow(
+  expect(await migrationError()).toMatch(
     /#src\/ent\/index.*tsconfig.json.*#\*/,
   );
-  expect(planImportMigration(root, true).get(file("src/main.ts"))).toContain(
-    '"./ent/index.js"',
-  );
+  expect(
+    (await planImportMigration(root, true)).get(file("src/main.ts")),
+  ).toContain('"./ent/index.js"');
 });
 
-test("ignores unrelated and less specific mappings", () => {
+test("ignores unrelated and less specific mappings", async () => {
   put("src/main.ts", 'import "src/ent/user";');
   put(
     "package.json",
@@ -297,7 +339,7 @@ test("ignores unrelated and less specific mappings", () => {
       },
     }),
   );
-  expect(planImportMigration(root).get(file("src/main.ts"))).toBe(
+  expect((await planImportMigration(root)).get(file("src/main.ts"))).toBe(
     'import "#src/ent/user";',
   );
 });
@@ -305,7 +347,7 @@ test("ignores unrelated and less specific mappings", () => {
 test.each([
   false,
   true,
-])("declarations work in erased type references (relative=%s)", (relative) => {
+])("declarations work in erased type references (relative=%s)", async (relative) => {
   put("src/types.d.ts", "export interface Options {}");
   put(
     "src/ent/types.ts",
@@ -316,7 +358,7 @@ test.each([
       'type Local = import("../types").Options;',
     ].join("\n"),
   );
-  const changes = planImportMigration(root, relative);
+  const changes = await planImportMigration(root, relative);
   expect(changes.get(file("src/ent/types.ts"))).toBe(
     [
       'import type { Options } from "../types.js";',
@@ -327,15 +369,13 @@ test.each([
   );
   expect(changes.has(file("tsconfig.json"))).toBe(false);
   put("src/main.ts", 'import "src/types";');
-  expect(() => planImportMigration(root, relative)).toThrow(
-    "cannot resolve src/types",
-  );
+  expect(await migrationError(relative)).toMatch("cannot resolve src/types");
 });
 
 test.each([
   false,
   true,
-])("keeps the target of remapped src imports (relative=%s)", (relative) => {
+])("keeps the target of remapped src imports (relative=%s)", async (relative) => {
   put("src/config.ts", 'export const name = "wrong";');
   put("src/active/config.ts", 'export const name = "right";');
   put("src/main.ts", 'import {name} from "src/config";');
@@ -348,14 +388,14 @@ test.each([
     '{"extends":"./base.json","compilerOptions":{"module":"NodeNext","rootDir":"src","outDir":"dist"}}',
   );
   expect(
-    planImportMigration(root, relative).get(file("src/main.ts")),
+    (await planImportMigration(root, relative)).get(file("src/main.ts")),
   ).toContain(relative ? '"./active/config.js"' : '"#src/active/config"');
 });
 
 test.each([
   { module: "commonjs", moduleResolution: "node" },
   { module: "NodeNext", resolvePackageJsonImports: false },
-])("uses relative imports without package import resolution %j", (compilerOptions) => {
+])("uses relative imports without package import resolution %j", async (compilerOptions) => {
   put("src/main.ts", 'import "src/ent/user";');
   put(
     "tsconfig.json",
@@ -363,7 +403,7 @@ test.each([
       compilerOptions: { ...compilerOptions, outDir: "dist", baseUrl: "." },
     }),
   );
-  const changes = planImportMigration(root);
+  const changes = await planImportMigration(root);
   expect(changes.get(file("src/main.ts"))).toBe('import "./ent/user.js";');
   expect(changes.has(file("tsconfig.json"))).toBe(false);
   expect(JSON.parse(changes.get(file("package.json"))!).imports).toEqual({
@@ -371,18 +411,27 @@ test.each([
   });
 });
 
-test("does not guess a different target when a source mapping fails", () => {
+test("an explicit wildcard takes precedence over legacy baseUrl lookup", async () => {
+  put("src/main.ts", 'import "src/ent/user";');
+  put("vendor/src/ent/user.ts", "export class UnrelatedUser {}");
+  put(
+    "tsconfig.json",
+    '{"compilerOptions":{"baseUrl":"./vendor","paths":{"*":["types/*"]}}}',
+  );
+  const changes = await planImportMigration(root, true);
+  expect(changes.get(file("src/main.ts"))).toBe('import "./ent/user.js";');
+});
+
+test("does not guess a different target when a source mapping fails", async () => {
   put("src/main.ts", 'import "src/ent/user";');
   put(
     "tsconfig.json",
     '{"compilerOptions":{"paths":{"src/*":["./missing/*"]}}}',
   );
-  expect(() => planImportMigration(root, true)).toThrow(
-    "cannot resolve src/ent/user",
-  );
+  expect(await migrationError(true)).toMatch("cannot resolve src/ent/user");
 });
 
-test("warns once about custom aliases used by runtime imports", () => {
+test("warns once about custom aliases used by runtime imports", async () => {
   put(
     "tsconfig.json",
     '{"compilerOptions":{"paths":{"@app/*":["./src/*"],"unused/*":["./unused/*"],"*":["./*"]}}}',
@@ -392,13 +441,13 @@ test("warns once about custom aliases used by runtime imports", () => {
     'import "@app/ent"; import "@app/ent/user"; import type {T} from "unused/t";',
   );
   const warn = jest.fn();
-  const changes = planImportMigration(root, false, warn);
+  const changes = await planImportMigration(root, false, warn);
   expect(warn.mock.calls).toEqual([[expect.stringContaining("@app/*")]]);
   expect(warn.mock.calls[0][0]).not.toContain("unused");
   expect(changes.has(file("src/main.ts"))).toBe(false);
 });
 
-test("warns about TS-only hash imports but leaves package imports alone", () => {
+test("warns about TS-only hash imports but leaves package imports alone", async () => {
   put(
     "tsconfig.json",
     JSON.stringify({
@@ -423,10 +472,36 @@ test("warns about TS-only hash imports but leaves package imports alone", () => 
     'import "#lib/config"; import "#native/config"; import "#exact";',
   );
   const warn = jest.fn();
-  const changes = planImportMigration(root, false, warn);
+  const changes = await planImportMigration(root, false, warn);
   expect(warn.mock.calls).toEqual([[expect.stringContaining("#lib/*")]]);
   expect(warn.mock.calls[0][0]).not.toMatch(/#native|#exact/);
   expect(JSON.parse(changes.get(file("package.json"))!).scripts.build).toBe(
     "tsc",
+  );
+});
+
+test.each([
+  {},
+  { "src/*": ["src/*"] },
+])("resolves inherited legacy baseUrl before falling back to the project root %j", async (paths) => {
+  put("src/config.ts", 'export const name = "wrong";');
+  put("legacy/lib/src/config.ts", 'export const name = "right";');
+  put("src/main.ts", 'import { name } from "src/config";');
+  put(
+    "legacy/base.json",
+    JSON.stringify({
+      compilerOptions: {
+        baseUrl: "./lib",
+        paths,
+        moduleResolution: "node",
+        module: "commonjs",
+        downlevelIteration: true,
+      },
+    }),
+  );
+  put("tsconfig.json", '{"extends":"./legacy/base.json"}');
+  const changes = await planImportMigration(root);
+  expect(changes.get(file("src/main.ts"))).toBe(
+    'import { name } from "../legacy/lib/src/config.js";',
   );
 });

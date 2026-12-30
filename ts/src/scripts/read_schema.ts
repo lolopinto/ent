@@ -3,7 +3,7 @@ import * as path from "path";
 const { parseArgs } = require("./parse_args");
 import { projectLoader, readProjectConfig } from "./project_loader";
 import { parseSchema } from "../parse_schema/parse";
-import { getCustomInfo } from "../tsc/ast";
+import { getCustomInfo } from "../tsc/custom_info";
 import { GlobalSchema } from "../schema/schema";
 import { toClassName } from "../names/names";
 import { writeJSONToStdout } from "./stdout";

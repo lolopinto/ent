@@ -478,15 +478,14 @@ func writeHarnessTSConfig(t *testing.T, path string, entPaths entPathMapping) {
   "compilerOptions": {
     "lib": ["es2018", "esnext.asynciterable"],
     "target": "es2020",
-    "module": "commonjs",
-    "downlevelIteration": true,
-    "baseUrl": ".",
+    "module": "NodeNext",
+    "types": ["node", "jest"],
     "paths": {
-      "src/*": ["src/*"],
+      "src/*": ["./src/*"],
       "@snowtop/ent": [%q],
       "@snowtop/ent/*": [%q]
     },
-    "moduleResolution": "node",
+    "moduleResolution": "NodeNext",
     "esModuleInterop": true,
     "strict": false,
     "skipLibCheck": true
@@ -639,7 +638,7 @@ func runPostgresConsumer(t *testing.T, repo, appRoot string) {
 	// Drop the source aliases used for schema parsing. A real package user
 	// resolves @snowtop/ent and its subpaths via node_modules.
 	require.NoError(t, os.WriteFile(filepath.Join(appRoot, "tsconfig.json"), []byte(`{
-      "compilerOptions":{"target":"es2020","module":"commonjs","moduleResolution":"node","esModuleInterop":true}
+      "compilerOptions":{"target":"es2020","module":"NodeNext","esModuleInterop":true}
     }`), fileMode))
 	args := []string{"runtime.cjs"}
 	target := os.Getenv("ENT_RUNTIME")

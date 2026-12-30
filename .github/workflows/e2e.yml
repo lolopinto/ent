@@ -67,7 +67,7 @@ jobs:
           node-version: '24.24.0'
           cache: npm
           cache-dependency-path: ts/package-lock.json
-      - run: npm install -g typescript@5.3.2 jest @biomejs/biome@2.4.7
+      - run: npm install -g @biomejs/biome@2.4.7
       - name: Install locked SWC tools
         run: |
           npm ci --prefix ts/swc-tools --ignore-scripts
@@ -120,8 +120,11 @@ jobs:
           tsent codegen
           cp ../.github/testdata/jest.config.js.example jest.config.js
           cp ../.github/testdata/verify_graphql_schema.test.ts.example src/verify_graphql_schema.test.ts
-          npm install ts-jest jest @types/jest
-          jest
+          npm install --save-dev typescript@7.1.2 jest@30.5.2 @types/jest@30.0.0
+          # The starter still uses ent-custom-compiler and legacy tsconfig options.
+          tsent migrate imports --relative
+          cp ../.github/testdata/tsconfig.json.example tsconfig.json
+          npm test -- --runInBand
         env:
           DB_CONNECTION_STRING: 'postgres://postgres:postgres@localhost:5432/postgres'
           LOCAL_AUTO_SCHEMA: 'true'

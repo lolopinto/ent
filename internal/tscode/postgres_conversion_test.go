@@ -168,20 +168,24 @@ func TestStoredStructRead(t *testing.T) {
 func checkGeneratedTypes(t *testing.T, root, name string, strict bool) {
 	t.Helper()
 	cmd := exec.Command("node", "-e", `
-		const ts = require("typescript");
+		const ts = require("typescript/sync");
 		const file = process.argv[1];
-		const program = ts.createProgram([file], {
-			strict: process.argv[2] === "true", noUnusedLocals: true,
-			target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS,
-			baseUrl: process.cwd(), paths: {
-				"@snowtop/ent": ["src/index.ts"], "@snowtop/ent/*": ["src/*"], "src/*": [process.argv[3]+"/src/*"],
-			},
-		});
-		const source = program.getSourceFile(file);
-		if (!source) throw new Error("Missing generated file " + file);
-		const errors = program.getSemanticDiagnostics(source);
-		for (const d of errors) console.error("TS" + d.code, ts.flattenDiagnosticMessageText(d.messageText, "\n"));
-		if (errors.length) process.exitCode = 1;
+		const api = new ts.API({cwd: process.cwd()});
+		try {
+			const program = api.createProgram([file], {
+				strict: process.argv[2] === "true", noUnusedLocals: true,
+				target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.NodeNext,
+				paths: {
+					"@snowtop/ent": ["./src/index.ts"], "@snowtop/ent/*": ["./src/*"], "src/*": [process.argv[3]+"/src/*"],
+				},
+			});
+			if (!program.getSourceFileMetadata(file)) throw new Error("Missing generated file " + file);
+			const errors = program.getSemanticDiagnostics(file);
+			for (const d of errors) console.error("TS" + d.code, d.text);
+			if (errors.length) process.exitCode = 1;
+		} finally {
+			api.close();
+		}
 	`, filepath.Join(root, "src/ent/generated", name), strconv.FormatBool(strict), root)
 	cmd.Dir = "../../ts"
 	out, err := cmd.CombinedOutput()

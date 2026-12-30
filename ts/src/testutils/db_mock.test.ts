@@ -1,3 +1,5 @@
+jest.mock("pg");
+
 import { QueryRecorder } from "./db_mock";
 import { Pool } from "pg";
 import { createRowForTest, deleteRowsForTest, editRowForTest } from "./write";
@@ -8,7 +10,6 @@ import * as clause from "../core/clause";
 import { Where, EqOp } from "./parse_sql";
 import { setLogLevels } from "../core/logger";
 
-jest.mock("pg");
 QueryRecorder.mockPool(Pool);
 
 beforeAll(() => {
