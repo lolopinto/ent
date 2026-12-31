@@ -12,8 +12,8 @@
     "upgrade": "npm run db:up && LOCAL_SCRIPT_PATH=true LOCAL_AUTO_SCHEMA=true go run ../../tsent/main.go upgrade"
   },
   "dependencies": {
-    "@snowtop/ent": "0.2.17",
-    "@snowtop/ent-pgvector": "file:../../ts/packages/ent-pgvector",
+    "@snowtop/ent": "0.3.0-alpha.1",
+    "@snowtop/ent-pgvector": "0.2.0-alpha.1",
     "express": "4.22.3",
     "graphql": "16.12.0",
     "graphql-helix": "1.13.0",
