@@ -1198,7 +1198,7 @@ export class PostgresClient implements Client {
     client.on("error", this.onError);
   }
 
-  async query(
+  private async runQuery(
     query: string,
     values?: any[],
   ): Promise<QueryResult<QueryResultRow>> {
@@ -1214,12 +1214,16 @@ export class PostgresClient implements Client {
     return r as QueryResult<QueryResultRow>;
   }
 
+  query(query: string, values?: any[]) {
+    return this.runQuery(query, values);
+  }
+
   queryAll(query: string, values?: any[]) {
-    return this.query(query, values);
+    return this.runQuery(query, values);
   }
 
   async exec(query: string, values?: any[]): Promise<ExecResult> {
-    const r = await this.query(query, values);
+    const r = await this.runQuery(query, values);
     return {
       rowCount: r?.rowCount || 0,
       rows: r?.rows || [],
