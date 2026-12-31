@@ -76,6 +76,16 @@ func (cfg *Config) Clone() *Config {
 	}
 }
 
+// ForStaging redirects generator IO without resolving the database or dev
+// schema from the temporary directory's location or git branch.
+func (cfg *Config) ForStaging(root string) *Config {
+	staged := cfg.Clone()
+	staged.absPathToRoot = root
+	// NewConfig accepts an absolute config path as well as "src/schema".
+	staged.absPathToConfigs = filepath.Join(root, strings.TrimPrefix(cfg.absPathToConfigs, cfg.absPathToRoot))
+	return staged
+}
+
 func (cfg *Config) OverrideGraphQLMutationName(mutationName codegenapi.GraphQLMutationName) {
 	if codegen := cfg.getCodegenConfig(); codegen != nil {
 		codegen.DefaultGraphQLMutationName = mutationName

@@ -290,14 +290,15 @@ func (p *Processor) formatWithPrettier() error {
 			idx := strings.LastIndex(last, "**/*.ts")
 
 			if idx != -1 {
-				p := last[:idx-1]
-				_, err := os.Stat(p)
+				dir := last[:idx-1]
+				_, err := os.Stat(filepath.Join(p.Config.GetAbsPathToRoot(), dir))
 				// path doesn't exist. nothing to do here
 				if os.IsNotExist(err) {
 					return nil
 				}
 			}
 			cmd := exec.Command("prettier", v...)
+			cmd.Dir = p.Config.GetAbsPathToRoot()
 			var stderr bytes.Buffer
 			cmd.Stderr = &stderr
 			if err := cmd.Run(); err != nil {

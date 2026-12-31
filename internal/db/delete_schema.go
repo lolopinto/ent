@@ -58,9 +58,9 @@ func PlanDeletion(cfg *codegen.Config, before, after *schema.Schema, table strin
 			return nil, err
 		}
 		var buf bytes.Buffer
-		flag := "--preview_deletion=" + filepath.Join(dir, "schema.py")
+		flag := "--deletion_metadata=" + filepath.Join(dir, "schema.py")
 		if err := auto_schema.RunPythonCommandWriter(cfg, &buf, flag); err != nil {
-			if strings.Contains(err.Error(), "unrecognized arguments: --preview_deletion") {
+			if strings.Contains(err.Error(), "unrecognized arguments: --deletion_metadata") {
 				return nil, fmt.Errorf("update auto_schema to a version with delete_schema support before deleting a schema")
 			}
 			return nil, err
@@ -101,18 +101,19 @@ func PlanDeletion(cfg *codegen.Config, before, after *schema.Schema, table strin
 	return &DeletionPlan{Tables: tables, metadata: metadata, preview: *changes}, nil
 }
 
-// Apply only runs the approved migration. An SQL export error after commit
-// must never be mistaken for a failed migration and leave the source live.
-func (d *DeletionPlan) Apply(cfg *codegen.Config) error {
+func (d *DeletionPlan) StageMetadata(staged *codegen.Config) error {
+	return os.WriteFile(filepath.Join(staged.GetRootPathToConfigs(), "schema.py"), d.metadata, 0666)
+}
+
+// Apply uses the staged metadata but keeps Alembic on the live project's
+// history and connection. SQL export is a separate post-commit operation.
+func (d *DeletionPlan) Apply(cfg, staged *codegen.Config) error {
 	approved, err := json.Marshal(d.preview)
 	if err != nil {
 		return err
 	}
-	path := filepath.Join(cfg.GetRootPathToConfigs(), "schema.py")
-	if err := os.WriteFile(path, d.metadata, 0666); err != nil {
-		return err
-	}
-	return auto_schema.RunPythonCommand(cfg, "--apply_deletion="+string(approved))
+	path := filepath.Join(staged.GetRootPathToConfigs(), "schema.py")
+	return auto_schema.RunPythonCommand(cfg, "--deletion_metadata="+path, "--apply_deletion="+string(approved))
 }
 
 func ExportSchemaSQL(cfg *codegen.Config) error {

@@ -293,44 +293,49 @@ Ent shows the database, the PostgreSQL schema when applicable, and the tables
 it will drop, including association tables that lose their last owner. It asks
 for confirmation once and checks the plan again before applying it.
 
-Use an `@snowtop/ent` build with schema import checks and an `auto_schema`
-build with deletion previews. The command stops before deletion if either
-check is unavailable. The database must already be at the current migration
-heads. The command never upgrades pending migrations on your behalf.
+Before deletion, remove references from other schemas, including global and
+nested edges. Move any shared exports out of the file being deleted. For
+example, put reusable patterns in `src/schema/patterns/`. Review your changes
+and run `tsent codegen` to apply them first.
 
-Remove references from other schemas, including global and nested edges.
-If another schema imports a pattern from the file you want to delete, move
-the pattern into a shared module such as `src/schema/patterns/named.ts` and
-update its imports. The check follows statically resolvable imports and
-re-exports from the remaining schemas and `ent.config.ts`. Review paths
-computed at runtime separately.
+Deletion requires a current `.ent/schema.json`, a matching database at the
+project's migration heads, and an `auto_schema` build with deletion previews.
+The command stops if there are pending migrations. It never upgrades them
+on your behalf.
 
-Review those edits and run `tsent codegen` to apply them first. Deletion stops
-if the saved `.ent/schema.json` is missing or stale, the database differs from
-the current schema, or another schema still depends on the target. This can
-happen after pulling migrations, even after `tsent upgrade`. Review any pending
-changes before running codegen to refresh the snapshot. Preview uses an
-in-memory copy of the schema and leaves the source files in place. `--disable_prompts`
-skips only the confirmation.
+Ent rehearses the deletion in a temporary copy of the project. It regenerates
+Ent and GraphQL, removes stale outputs, loads the surviving schemas with the
+configured runtime, and runs the project's `node_modules/.bin/tsc` with
+`--noEmit`. Install dependencies and make sure `tsconfig.json` checks the
+application, generated files and schemas directly. A root config containing
+only project references cannot validate deletion.
+When using `generateRootResolvers`, keep at least one root
+query, such as a custom query, if deleting the last visible entity.
+
+The copy shares installed dependencies and skips build output in `dist`.
+Source symlinks and projects that cannot resolve their dependencies from the
+copy can prevent validation. Review any runtime-only paths that codegen and
+the compiler cannot exercise. Avoid editing project files until the command
+finishes. `--disable_prompts` skips only confirmation.
 
 After migration, Ent saves the schema source and obsolete editable files as
-unique `.bak` files beside their originals. This includes customized actions,
-inverse queries, and mixins and pattern queries that lost their last owner.
-Ent prints the backup paths, regenerates Ent and GraphQL, and removes obsolete
-generated files. **The backups contain code only.** They cannot restore rows.
+unique `.bak` files beside their originals. These include customized actions,
+inverse queries, mixins and pattern queries that lost their last owner. Ent
+prints the backup paths, installs the validated outputs and updates the
+schema snapshot last. **Backups preserve code only. They cannot restore rows.**
 
-If regeneration fails after the migration, the command reports that the
-database has changed and retains the previous schema snapshot. Check the
-migration and backups before continuing. With surviving schemas, fix the
-reported error, run `tsent codegen --write-all` and review `tsent detect_dangling`
-for stale outputs before compiling.
+If migration succeeded but updating files failed, **do not retry deletion**.
+Review the migration and backups. Use the temporary directory shown in the
+error to recover the validated source and generated files before running
+codegen again. Keep the new migration in the original project's versions
+directory. Remove the temporary copy after recovery.
 
-If the SQL snapshot export fails, the database migration and source updates
-have already succeeded. Do not retry deletion. Fix the reported export error
-(for example, point `databaseToCompareTo` at an empty comparison database).
-Run `tsent codegen --write-all` to refresh the SQL file. If you deleted the
-last schema, codegen skips empty projects. Use `auto_schema --all_sql` with
-the project's schema directory, engine, comparison database and output file.
+If the SQL snapshot export fails, the migration and source updates have
+already succeeded. Fix the export error and regenerate the SQL directly
+with `auto_schema --all_sql`. Supply the project's schema directory, SQLAlchemy
+engine URL, empty comparison database and output file. Include `--db_schema`
+for a PostgreSQL dev schema. A normal codegen run can skip this export even
+with `--write-all`.
 
 ```shell
 tsent delete_schema Holiday

@@ -41,8 +41,8 @@ parser.add_argument('-u', '--upgrade', help='upgrade')
 # Only the automatic upgrade at the start of codegen precedes schema.py generation.
 parser.add_argument('--codegen_shared_revisions', help=argparse.SUPPRESS)
 # Both operations use the project's real version history. Only the metadata
-# being compared is staged outside the project during preview.
-parser.add_argument('--preview_deletion', help=argparse.SUPPRESS)
+# being compared is read from the staged project.
+parser.add_argument('--deletion_metadata', help=argparse.SUPPRESS)
 parser.add_argument('--apply_deletion', type=json.loads, help=argparse.SUPPRESS)
 # this is getting bad and needs to be changed soon to something that's more extensible and makes more sense
 parser.add_argument('-d', '--downgrade', help='downgrade')
@@ -104,7 +104,7 @@ def _load_metadata(args):
 
     # Read the requested source even after a same-size rewrite in the
     # same second. Cached bytecode can still contain the old IDs.
-    source = args.preview_deletion or os.path.join(args.schema, "schema.py")
+    source = args.deletion_metadata or os.path.join(args.schema, "schema.py")
     metadata = run_path(source)["get_metadata"]()
     if args.codegen_shared_revisions is not None:
         if args.upgrade is None:
@@ -131,7 +131,7 @@ def main():
                 Runner.fix_edges(metadata, args)
             else:
                 r = Runner.from_command_line(metadata, args)
-                if args.preview_deletion:
+                if args.deletion_metadata and args.apply_deletion is None:
                     print(json.dumps(r.deletion_plan()))
                 elif args.upgrade is not None:
                     r.upgrade(revision=args.upgrade, sql=args.sql)

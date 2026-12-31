@@ -40,6 +40,9 @@ func TestDeleteSchema(t *testing.T) {
 	t.Run("imported schema module", func(t *testing.T) {
 		testDeletionImports(t, bin)
 	})
+	t.Run("generated re-exports", func(t *testing.T) {
+		testDeletionBarrel(t, bin)
+	})
 	t.Run("SQL export failure", func(t *testing.T) {
 		testDeletionSQLExport(t, bin)
 	})
@@ -64,9 +67,9 @@ func setupDeleteSchema(t *testing.T, bin string) (func(...string) string, func()
 	// Exercise the checked-out migration runner with the installed CLI entry point.
 	t.Setenv("PYTHONPATH", filepath.Join(src, "../../python/auto_schema"))
 	require.NoError(t, os.Symlink(filepath.Join(src, "../node_modules"), "node_modules"))
-	require.NoError(t, os.WriteFile("tsconfig.check.json", []byte(fmt.Sprintf(`{
+	require.NoError(t, os.WriteFile("tsconfig.json", []byte(fmt.Sprintf(`{
 		"compilerOptions": {
-			"module": "NodeNext", "target": "ES2020", "lib": ["esnext"],
+			"module": "NodeNext", "customConditions": ["development"], "target": "ES2020", "lib": ["esnext"],
 			"strict": false, "strictNullChecks": true, "skipLibCheck": true,
 			"types": ["node"], "rootDir": "/",
 			"paths": {"@snowtop/ent": [%q], "@snowtop/ent/*": [%q]}
@@ -75,7 +78,7 @@ func setupDeleteSchema(t *testing.T, bin string) (func(...string) string, func()
 	}`, filepath.Join(src, "index.ts"), filepath.Join(src, "*"))), 0644))
 	typecheck := func() {
 		t.Helper()
-		out, err := exec.Command("node_modules/.bin/tsc", "--noEmit", "-p", "tsconfig.check.json").CombinedOutput()
+		out, err := exec.Command("node_modules/.bin/tsc", "--noEmit", "-p", "tsconfig.json").CombinedOutput()
 		require.NoError(t, err, "%s", out)
 	}
 
@@ -178,16 +181,46 @@ func testDeleteSchema(t *testing.T, bin string, rootResolvers bool) {
 	}
 	checkDeleted()
 
+	if !rootResolvers {
+		// A solution config can report success without checking any sources.
+		// When deleting the last node there are no surviving schemas to count.
+		require.NoError(t, os.WriteFile("src/app.ts", []byte(`export type Owner = import("./ent").User;`), 0644))
+		typecheck()
+		require.NoError(t, os.Rename("tsconfig.json", "tsconfig.app.json"))
+		require.NoError(t, os.WriteFile("tsconfig.json", []byte(`{"files":[],"references":[{"path":"./tsconfig.app.json"}]}`), 0644))
+		out, err := exec.Command(bin, "delete_schema", "User", "--disable_prompts").CombinedOutput()
+		require.Error(t, err, "%s", out)
+		require.Contains(t, string(out), "tsconfig.json did not check")
+		require.FileExists(t, "src/schema/user.ts")
+		checkTables("users")
+		require.NoError(t, os.Rename("tsconfig.app.json", "tsconfig.json"))
+		require.NoError(t, os.Remove("src/app.ts"))
+	}
+
 	// The legacy unsuffixed schema filename must also work.
 	cmd := exec.Command(bin, "delete_schema", "User")
 	cmd.Stdin = strings.NewReader("y\n")
 	out, err = cmd.CombinedOutput()
+	if rootResolvers {
+		// No per-entity resolvers or custom queries would survive.
+		require.Error(t, err, "%s", out)
+		require.Contains(t, string(out), "root query")
+		require.FileExists(t, "src/schema/user.ts")
+		checkTables("users")
+		typecheck()
+		return
+	}
 	require.NoError(t, err, "%s", out)
 	require.Equal(t, 1, strings.Count(string(out), "Y/N"))
 	require.NoFileExists(t, "src/schema/user.ts")
 	require.NoFileExists(t, "src/ent/user.ts")
 	checkTables()
 	typecheck()
+	out, err = exec.Command("node", "-e", `
+		const {buildSchema, assertValidSchema} = require("graphql");
+		assertValidSchema(buildSchema(require("fs").readFileSync("src/graphql/generated/schema.gql", "utf8")));
+	`).CombinedOutput()
+	require.NoError(t, err, "%s", out)
 }
 
 func checkBackup(t *testing.T, path string, want []byte, log string) {
@@ -295,11 +328,7 @@ func testDeletionPreflight(t *testing.T, bin string) {
 	require.NoError(t, waiting.Start())
 	defer stdin.Close()
 	reader := bufio.NewReader(stdout)
-	_, err = reader.ReadString('\n')
-	require.NoError(t, err)
-	question, err := reader.ReadString(':')
-	require.NoError(t, err)
-	require.Contains(t, question, "Y/N")
+	waitForDeletionPrompt(t, reader)
 	_, err = db.Exec("CREATE TABLE unrelated (id INTEGER PRIMARY KEY)")
 	require.NoError(t, err)
 	_, err = stdin.Write([]byte("y\n"))
@@ -317,29 +346,79 @@ func testDeletionPreflight(t *testing.T, bin string) {
 	_, err = db.Exec("DROP TABLE unrelated")
 	require.NoError(t, err)
 
-	// Force a GraphQL output failure after the migration. A failed command
-	// must say what committed and leave the prior schema snapshot available.
+	// Regeneration errors must now occur before migration, including with
+	// prompts disabled. Keep the previous schema, revision and data intact.
 	const output = "src/graphql/generated/schema.gql"
 	require.NoError(t, os.Remove(output))
 	require.NoError(t, os.Mkdir(output, 0755))
 	out, err := exec.Command(bin, "delete_schema", "Contact", "--disable_prompts").CombinedOutput()
 	require.Error(t, err, "%s", out)
-	require.Contains(t, string(out), "database migration succeeded")
+	require.Contains(t, string(out), "schema.gql")
 	require.Equal(t, clean, read(snapshot))
-	checkBackup(t, contact, []byte(source), string(out))
-	require.NoError(t, db.Get(&count, "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='contacts'"))
-	require.Zero(t, count)
-
+	require.Equal(t, source, string(read(contact)))
+	require.NoError(t, db.Get(&count, "SELECT count(*) FROM contacts"))
 	require.NoError(t, os.Remove(output))
 	run("codegen", "--write-all")
-	run("detect_dangling", "--delete")
-	require.NotContains(t, string(read(snapshot)), "Contact")
+	require.Equal(t, clean, read(snapshot))
 	typecheck()
+}
+
+func waitForDeletionPrompt(t *testing.T, reader *bufio.Reader) {
+	t.Helper()
+	for {
+		msg, err := reader.ReadString(':')
+		require.NoError(t, err, msg)
+		if strings.Contains(msg, "Y/N") {
+			return
+		}
+	}
+}
+
+func testDeletionBarrel(t *testing.T, bin string) {
+	run, typecheck := setupDeleteSchema(t, bin)
+	source := testhelper.GetCodeWithSchema(`
+		import { EntSchema, StringType } from "{schema}";
+		export default new EntSchema({ fields: { name: StringType() } });
+	`)
+	require.NoError(t, os.WriteFile("src/schema/contact_schema.ts", []byte(source), 0644))
+	// Like immutable_defaults, a surviving schema imports its own type from
+	// the generated barrel. Its old re-exports disappear during regeneration.
+	const document = "src/schema/document_schema.ts"
+	survivor := source + `
+		import type { Document } from "../ent";
+		export type Self = Document;
+	`
+	require.NoError(t, os.WriteFile(document, []byte(survivor), 0644))
+	run("codegen")
+	typecheck()
+	db, err := sqlx.Connect("sqlite3", "delete.db")
+	require.NoError(t, err)
+	defer db.Close()
+	_, err = db.Exec("INSERT INTO contacts VALUES ('c', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 'keep')")
+	require.NoError(t, err)
+	// A real type-only use through that same barrel must still block deletion.
+	require.NoError(t, os.WriteFile(document, []byte(survivor+`export type Owner = import("../ent").Contact;`), 0644))
+	typecheck()
+	out, err := exec.Command(bin, "delete_schema", "Contact", "--disable_prompts").CombinedOutput()
+	require.Error(t, err, "%s", out)
+	require.Contains(t, string(out), "document_schema.ts")
+	var name string
+	require.NoError(t, db.Get(&name, "SELECT name FROM contacts"))
+	require.Equal(t, "keep", name)
+	require.NoError(t, os.WriteFile(document, []byte(survivor), 0644))
+	run("delete_schema", "Contact", "--disable_prompts")
+	typecheck()
+	run("codegen")
+	typecheck()
+	require.NoFileExists(t, "src/ent/contact.ts")
 }
 
 func testDeletionImports(t *testing.T, bin string) {
 	run, typecheck := setupDeleteSchema(t, bin)
 	const user = "src/schema/user_schema.ts"
+	require.NoError(t, os.WriteFile("package.json", []byte(`{
+		"type":"commonjs", "imports":{"#src/*":{"node":{"development":"./src/*.ts","default":"./dist/*.js"}}}
+	}`), 0644))
 	source := testhelper.GetCodeWithSchema(`
 		import { EntSchema, StringType } from "{schema}";
 		export const named = { name: "named", fields: { name: StringType() } };
@@ -348,7 +427,7 @@ func testDeletionImports(t *testing.T, bin string) {
 	require.NoError(t, os.WriteFile(user, []byte(source), 0644))
 	contact := testhelper.GetCodeWithSchema(`
 		import { EntSchema, StringType } from "{schema}";
-		import { named } from "./user_schema.js";
+		import { named } from "#src/schema/user_schema";
 		export default new EntSchema({ patterns: [named], fields: { phone: StringType() } });
 	`)
 	require.NoError(t, os.WriteFile("src/schema/contact_schema.ts", []byte(contact), 0644))
@@ -361,8 +440,7 @@ func testDeletionImports(t *testing.T, bin string) {
 	require.NoError(t, err)
 	out, err := exec.Command(bin, "delete_schema", "User", "--disable_prompts").CombinedOutput()
 	require.Error(t, err, "%s", out)
-	require.Contains(t, string(out), "contact_schema.ts")
-	require.Contains(t, string(out), "user_schema.ts")
+	require.Contains(t, string(out), "user_schema")
 	got, err := os.ReadFile(user)
 	require.NoError(t, err)
 	require.Equal(t, source, string(got))
@@ -397,9 +475,11 @@ func testDeletionSQLExport(t *testing.T, bin string) {
 	checkBackup(t, "src/schema/contact_schema.ts", []byte(source), string(out))
 	require.NoFileExists(t, "src/schema/contact_schema.ts")
 	typecheck()
-	_, err = comparison.Exec("DROP TABLE unrelated")
-	require.NoError(t, err)
-	run("codegen", "--write-all")
+	require.Contains(t, string(out), "auto_schema --all_sql")
+	require.NoError(t, os.WriteFile("ent.yml", []byte("codegen:\n  schemaSQLFilePath: src/schema/schema.sql\n  databaseToCompareTo: new.db\n"), 0644))
+	export := exec.Command("auto_schema", "--all_sql", "-s", "src/schema", "-e", os.Getenv("DB_CONNECTION_STRING"), "--empty_database", "new.db", "--file", "src/schema/schema.sql")
+	out, err = export.CombinedOutput()
+	require.NoError(t, err, "%s", out)
 	snapshot, err := os.ReadFile("src/schema/schema.sql")
 	require.NoError(t, err)
 	require.Contains(t, string(snapshot), "users")
@@ -501,11 +581,13 @@ func testDeletionHistory(t *testing.T, bin string) {
 		export default new EntSchema({ fields: {name: StringType()} });
 	`)
 	require.NoError(t, os.WriteFile(contact, []byte(source), 0644))
-	// A second read with the live source hidden would fail this check.
-	userSource := source + `
+	// Check the original file even when the loader runs in a different directory.
+	path, err := filepath.Abs(contact)
+	require.NoError(t, err)
+	userSource := source + fmt.Sprintf(`
 		import { existsSync } from "node:fs";
-		if (!existsSync("src/schema/contact_schema.ts")) throw new Error("source hidden during preview");
-	`
+		if (!existsSync(%q)) throw new Error("source hidden during preview");
+	`, path)
 	require.NoError(t, os.WriteFile(user, []byte(userSource), 0644))
 	run("codegen")
 	db, err := sqlx.Connect("sqlite3", "delete.db")
@@ -520,11 +602,12 @@ func testDeletionHistory(t *testing.T, bin string) {
 	stdout, err := cmd.StdoutPipe()
 	require.NoError(t, err)
 	require.NoError(t, cmd.Start())
-	header, err := bufio.NewReader(stdout).ReadString('\n')
-	require.NoError(t, err)
-	require.Contains(t, header, "SQLite database")
+	waitForDeletionPrompt(t, bufio.NewReader(stdout))
 	require.NoError(t, cmd.Process.Signal(os.Interrupt))
 	require.Error(t, cmd.Wait())
+	leftovers, err := filepath.Glob("../.ent-delete-*")
+	require.NoError(t, err)
+	require.Empty(t, leftovers)
 	require.FileExists(t, contact)
 	run("codegen")
 	var got string

@@ -50,6 +50,16 @@ func (p *TSStep) Name() string {
 	return "graphql"
 }
 
+// HasRootQuery includes custom queries discovered during preprocessing.
+func (p *TSStep) HasRootQuery() bool {
+	for _, root := range p.s.rootDatas {
+		if root.Node == "Query" && len(root.RootFields) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // note Date here is intentionally commented out
 // adding it to knownTypes kills the scalar Time and changes all
 // GraphQL Time to Date
@@ -4421,8 +4431,9 @@ func generateAlternateSchemaFile(processor *codegen.Processor, s *gqlSchema) err
 		sb.WriteString("\n")
 	}
 
-	// add node interface
-	if len(s.nodes) > 0 {
+	// The default node(id:) query still returns Node after the last visible
+	// entity is removed.
+	if len(s.nodes) > 0 || processor.Config.GenerateNodeQuery() {
 		writeRenderer(getNodeInterfaceRenderer())
 	}
 	// add connection info

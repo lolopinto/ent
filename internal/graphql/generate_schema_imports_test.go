@@ -55,3 +55,23 @@ func TestWriteGraphQLExplicitImports(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, string(index), `export * from "./internal.js";`)
 }
+
+func TestNodeQueryWithoutVisibleEntities(t *testing.T) {
+	dir := t.TempDir()
+	processor, err := codegen.NewTestCodegenProcessor(filepath.Join(dir, "src/schema"), &schema.Schema{}, &codegen.CodegenConfig{})
+	require.NoError(t, err)
+	s := &gqlSchema{customData: &CustomData{}, rootQueries: []*rootQuery{buildNodeRootQuery(processor)}}
+	s.rootDatas = []*gqlRootData{getQueryData(processor, s)}
+	step := &TSStep{s: s}
+	require.True(t, step.HasRootQuery())
+	path := getSchemaFilePath(processor.Config)
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0755))
+	require.NoError(t, generateAlternateSchemaFile(processor, s))
+	b, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.Contains(t, string(b), "node(id: ID!): Node")
+	require.Contains(t, string(b), "interface Node")
+	s.rootQueries = nil
+	s.rootDatas = []*gqlRootData{getQueryData(processor, s)}
+	require.False(t, step.HasRootQuery())
+}

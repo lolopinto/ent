@@ -106,15 +106,15 @@ func danglingFiles(cfg *codegen.Config) ([]string, error) {
 	}
 	var dangling []string
 	for _, dir := range getGeneratedPaths() {
-		if err := detectDangling(dir, changed, &dangling); err != nil {
+		if err := detectDangling(cfg.GetAbsPathToRoot(), dir, changed, &dangling); err != nil {
 			return nil, err
 		}
 	}
 	return dangling, nil
 }
 
-func detectDangling(root string, changed map[string]bool, dangling *[]string) error {
-	return filepath.WalkDir(root, func(path string, info fs.DirEntry, err error) error {
+func detectDangling(root, dir string, changed map[string]bool, dangling *[]string) error {
+	return fs.WalkDir(os.DirFS(root), filepath.ToSlash(dir), func(path string, info fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -124,6 +124,7 @@ func detectDangling(root string, changed map[string]bool, dangling *[]string) er
 		if filepath.Ext(path) != ".ts" {
 			return nil
 		}
+		path = filepath.FromSlash(path)
 		if !changed[path] {
 			*dangling = append(*dangling, path)
 		}
