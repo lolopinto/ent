@@ -166,12 +166,26 @@ func TestGetCommandArgsPushesOnce(t *testing.T) {
 	}
 }
 
+func TestPrereleaseDoesNotMoveLatest(t *testing.T) {
+	for _, tag := range []string{"v0.4.0-alpha.1", "v0.4.0-beta.1", "v0.4.0-rc.1", "invalid"} {
+		t.Run(tag, func(t *testing.T) {
+			images := plannedImages(t, releaseVersions{DockerTag: tag, TsentVersion: "v0.4.0-alpha.1"})
+			for _, image := range images {
+				tags := getTags(image)
+				if len(tags) != 1 || !strings.HasPrefix(tags[0], REPO+":"+tag+"-") {
+					t.Errorf("expected only a versioned tag, got %v", tags)
+				}
+			}
+		})
+	}
+}
+
 func TestPrepareBuildContext(t *testing.T) {
 	for _, version := range NODE_VERSIONS {
 		for _, suffix := range SUFFIXES {
 			t.Run(fmt.Sprintf("node%d/%s", version, suffix), func(t *testing.T) {
 				dir := t.TempDir()
-				d := dockerfileData{NodeVersion: version, Suffix: suffix, DockerTag: "v1.2.3", TsentVersion: "v0.3.10", AutoSchemaVersion: "0.0.41"}
+				d := dockerfileData{NodeVersion: version, Suffix: suffix, DockerTag: "v0.4.0-alpha.1", TsentVersion: "v0.4.0-alpha.1", AutoSchemaVersion: "0.0.45"}
 				if err := prepareBuildContext(dir, d); err != nil {
 					t.Fatal(err)
 				}
@@ -192,9 +206,12 @@ func TestPrepareBuildContext(t *testing.T) {
 				if strings.Contains(dockerfile, "swc-tools") || strings.Contains(dockerfile, "/opt/ent-swc") {
 					t.Fatal("the pinned CLI never invokes the standalone SWC compiler")
 				}
-				// The pinned CLI invokes ts-node-script and registers these
-				// loaders inside the development image.
-				for _, tool := range []string{"ts-node@", "tsconfig-paths@", "@swc-node/register@", "npm install --save-dev typescript@5."} {
+				for _, oldTool := range []string{"ts-node@", "tsconfig-paths@", "@swc-node/register@", "typescript@5."} {
+					if strings.Contains(dockerfile, oldTool) {
+						t.Errorf("unexpected legacy dependency %s", oldTool)
+					}
+				}
+				for _, tool := range []string{"typescript@7.1.2", "@biomejs/biome@", "prettier@"} {
 					if strings.Contains(dockerfile, tool) != (suffix == "dev") {
 						t.Errorf("expected %s only in development images", tool)
 					}

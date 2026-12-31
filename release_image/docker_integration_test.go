@@ -32,8 +32,8 @@ func TestStandaloneDockerNodeOverride(t *testing.T) {
 		t.Fatalf("want Node22, got %q", got)
 	}
 	out, err = exec.Command("docker", "run", "--rm", "--network", "none", tag, "sh", "-ec",
-		`ts-node-script --version && node -r tsconfig-paths/register -r @swc-node/register -e "process.exit(0)"`).CombinedOutput()
+		`test "$(tsc --version)" = "Version 7.1.2" && tsent migrate imports --help && python -c "import auto_schema.shared_revisions"`).CombinedOutput()
 	if err != nil {
-		t.Fatalf("load pinned CLI dependencies: %v\n%s", err, out)
+		t.Fatalf("check TypeScript, CLI and migration support: %v\n%s", err, out)
 	}
 }
