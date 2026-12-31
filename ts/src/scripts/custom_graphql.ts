@@ -1,7 +1,8 @@
 import * as glob from "glob";
 import * as path from "path";
 import * as fs from "fs";
-import ts from "typescript";
+import * as ts from "typescript/ast";
+import { API } from "typescript/async";
 import { pathToFileURL } from "url";
 import {
   // can use the local interfaces since it's just the API we're getting from here
@@ -22,7 +23,8 @@ import type {
   GQLCapture,
 } from "../graphql/graphql";
 import * as readline from "readline";
-import { parseCustomImports, file } from "../imports";
+import type { file } from "../imports";
+import { parseWithCompiler } from "../imports/parse";
 import { exit } from "process";
 import { Data } from "../core/base";
 import { spawn } from "child_process";
@@ -40,12 +42,16 @@ function isBunRuntime() {
   return process.env.ENT_RUNTIME === "bun" || (process.versions as any).bun;
 }
 
-function parseJSONC(fileName: string, text: string): CustomGraphQLInput {
-  const { config, error } = ts.parseConfigFileTextToJson(fileName, text);
+async function parseJSONC(
+  api: API,
+  fileName: string,
+  text: string,
+): Promise<CustomGraphQLInput> {
+  const { config, error } = await api.parseConfigFileTextToJson(fileName, text);
   if (error) {
-    throw new Error(ts.flattenDiagnosticMessageText(error.messageText, "\n"));
+    throw new Error(error.text);
   }
-  return config;
+  return config as CustomGraphQLInput;
 }
 
 async function readInputs(): Promise<{
@@ -185,11 +191,15 @@ function processCustomFields(
   m.set(nodeName, results);
 }
 
-async function captureDynamic(filePath: string, gqlCapture: typeof GQLCapture) {
+async function captureDynamic(
+  api: API,
+  filePath: string,
+  gqlCapture: typeof GQLCapture,
+) {
   if (!filePath) {
     return;
   }
-  return new Promise((resolve, reject) => {
+  const text = await new Promise<string>((resolve, reject) => {
     const args = ["--conditions=development"];
     if (!isBunRuntime()) {
       args.push("--import", require.resolve("./register_tsx.mjs"));
@@ -212,13 +222,10 @@ async function captureDynamic(filePath: string, gqlCapture: typeof GQLCapture) {
         return;
       }
 
-      const json = parseJSONC(filePath, datas.join(""));
-
-      processJSON(gqlCapture, json);
-
-      resolve(undefined);
+      resolve(datas.join(""));
     });
   });
+  await processJSON(gqlCapture, await parseJSONC(api, filePath, text));
 }
 
 async function processJSON(
@@ -262,7 +269,7 @@ async function processJSON(
   }
 }
 
-async function loadGraphQLDecoratorFiles(filePath: string) {
+async function loadGraphQLDecoratorFiles(api: API, filePath: string) {
   // TODO delete all of this eventually
 
   // TODO configurable paths eventually
@@ -292,21 +299,30 @@ async function loadGraphQLDecoratorFiles(filePath: string) {
       ignore: ignore,
     },
   );
-  const files = customGraphQLEntFiles
-    .concat(customGQLResolvers, customGQLMutations)
-    .filter(fileImportsGraphQLDecorators);
+  const files: string[] = [];
+  for (const file of customGraphQLEntFiles.concat(
+    customGQLResolvers,
+    customGQLMutations,
+  )) {
+    await using parsed = await api.createSourceFileFromFile(file);
+    if (fileImportsGraphQLDecorators(parsed.sourceFile)) {
+      files.push(file);
+    }
+  }
 
   await requireFiles(files);
 }
 
 async function captureCustom(
+  api: API,
   filePath: string,
   filesCsv: string | undefined,
   jsonPath: string | undefined,
   gqlCapture: typeof GQLCapture,
 ) {
   if (jsonPath !== undefined) {
-    const json = parseJSONC(
+    const json = await parseJSONC(
+      api,
       jsonPath,
       fs.readFileSync(jsonPath, {
         encoding: "utf8",
@@ -314,7 +330,7 @@ async function captureCustom(
     );
 
     await processJSON(gqlCapture, json);
-    await loadGraphQLDecoratorFiles(filePath);
+    await loadGraphQLDecoratorFiles(api, filePath);
 
     return;
   }
@@ -329,7 +345,7 @@ async function captureCustom(
     return;
   }
 
-  await loadGraphQLDecoratorFiles(filePath);
+  await loadGraphQLDecoratorFiles(api, filePath);
 }
 
 const customGraphQLDecoratorImports = new Set([
@@ -351,17 +367,7 @@ const decoratorModules = new Set([
   GRAPHQL_PATH + "/graphql.js",
 ]);
 
-function fileImportsGraphQLDecorators(file: string) {
-  const contents = fs.readFileSync(file, {
-    encoding: "utf8",
-  });
-  const sourceFile = ts.createSourceFile(
-    file,
-    contents,
-    ts.ScriptTarget.ES2015,
-    true,
-  );
-
+function fileImportsGraphQLDecorators(sourceFile: ts.SourceFile) {
   for (const statement of sourceFile.statements) {
     if (!ts.isImportDeclaration(statement)) {
       continue;
@@ -375,7 +381,7 @@ function fileImportsGraphQLDecorators(file: string) {
       continue;
     }
 
-    if (statement.importClause?.isTypeOnly) {
+    if (statement.importClause?.phaseModifier === ts.SyntaxKind.TypeKeyword) {
       continue;
     }
 
@@ -417,26 +423,30 @@ async function requireFiles(files: string[]) {
 }
 
 // filePath is path-to-src
-async function parseImports(filePath: string) {
-  return parseCustomImports(filePath, [
-    {
-      // graphql files
-      root: path.join(filePath, "graphql"),
-      opts: {
-        ignore: ["**/generated/**", "**/tests/**"],
+async function parseImports(api: API, filePath: string) {
+  return parseWithCompiler(
+    filePath,
+    [
+      {
+        // graphql files
+        root: path.join(filePath, "graphql"),
+        opts: {
+          ignore: ["**/generated/**", "**/tests/**"],
+        },
       },
-    },
-    {
-      // can't just use top level ent files but have to check for all (non-generated) files
-      // in src/ent/* because custom edges (or other things) could have @gqlField etc
-      // and then have to look for these imports etc
-      root: path.join(filePath, "ent"),
-      opts: {
-        // not in action files since we can't customize payloads (yet?)
-        ignore: ["**/generated/**", "**/tests/**", "**/actions/**"],
+      {
+        // can't just use top level ent files but have to check for all (non-generated) files
+        // in src/ent/* because custom edges (or other things) could have @gqlField etc
+        // and then have to look for these imports etc
+        root: path.join(filePath, "ent"),
+        opts: {
+          // not in action files since we can't customize payloads (yet?)
+          ignore: ["**/generated/**", "**/tests/**", "**/actions/**"],
+        },
       },
-    },
-  ]);
+    ],
+    api,
+  );
 }
 
 // Match tsimport.runtimePath before handing the path to a loader. In
@@ -534,11 +544,18 @@ async function main() {
     gqlCapture,
   );
 
+  await using api = new API({ cwd: process.cwd() });
   const [inputsRead, _, __, imports] = await Promise.all([
     readInputs(),
-    captureCustom(options.path, options.files, options.json_path, gqlCapture),
-    captureDynamic(options.dynamic_path, gqlCapture),
-    parseImports(options.path),
+    captureCustom(
+      api,
+      options.path,
+      options.files,
+      options.json_path,
+      gqlCapture,
+    ),
+    captureDynamic(api, options.dynamic_path, gqlCapture),
+    parseImports(api, options.path),
   ]);
   // Load local scalars after both decorators and dynamic inputs register
   // their project-relative paths. The printed schema needs their metadata.

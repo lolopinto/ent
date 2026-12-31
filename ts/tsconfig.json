@@ -2,14 +2,14 @@
   // TODO
   "compilerOptions": {
     "lib": ["es2018", "esnext.asynciterable", "ES2020.String"],
-    "module": "commonjs",
+    "module": "NodeNext",
     "rootDir": "src",
     "outDir": "./dist",
     "target": "es2020",
+    "types": ["node", "jest"],
+    "strict": false,
     "strictNullChecks": true,
-    "downlevelIteration": true,
-    "moduleResolution": "node",
-    "baseUrl": ".",
+    "moduleResolution": "NodeNext",
     "esModuleInterop": true,
     "allowJs": true,
     "declaration": true,

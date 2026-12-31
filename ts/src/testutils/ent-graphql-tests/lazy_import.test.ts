@@ -4,7 +4,7 @@ test("the first import inside a test can run a stateless query", async () => {
   const { GraphQLObjectType, GraphQLSchema, GraphQLString } = await import(
     "graphql"
   );
-  const { expectQueryFromRoot } = await import("./index");
+  const { expectQueryFromRoot } = await import("./index.js");
   const schema = new GraphQLSchema({
     query: new GraphQLObjectType({
       name: "Query",

@@ -424,7 +424,7 @@ if (!process.versions.bun) {
   let resetServer: Server | undefined;
   test("suite teardown finds sessions created after Jest resets modules", async () => {
     jest.resetModules();
-    const reloaded = await import("./index");
+    const reloaded = await import("./index.js");
     expect(reloaded.expectQueryFromRoot).not.toBe(expectQueryFromRoot);
     const server = createServer((_req, res) => {
       res.setHeader("Content-Type", "application/json");

@@ -7,9 +7,8 @@
     "module": "NodeNext",
     "isolatedModules": true,
     "rootDir": "src",
+    "types": ["node", "jest"],
     "strictNullChecks": true,
-    "downlevelIteration": true,
-    "baseUrl": ".",
     "esModuleInterop": true,
     "strict": true,
     "skipLibCheck": true

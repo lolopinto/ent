@@ -1,0 +1,12 @@
+{
+  // Compile the checkout's upload helper against this example's dependencies.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "../../../ts/src/graphql",
+    "outDir": "./node_modules/@snowtop/ent/graphql",
+    "paths": { "*": ["./node_modules/*"] },
+    "declaration": true
+  },
+  "include": ["../../../ts/src/graphql/upload.ts"],
+  "files": []
+}

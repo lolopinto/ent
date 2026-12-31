@@ -1,6 +1,6 @@
 import { getClassInfo } from "../tsc/ast";
 import { TransformFile, transform } from "../tsc/transform";
-import ts, { SourceFile, Node, isClassDeclaration } from "typescript";
+import * as ts from "typescript/ast";
 
 class FixActionExports implements TransformFile {
   glob = "src/ent/**/actions/*_action.ts";
@@ -8,12 +8,12 @@ class FixActionExports implements TransformFile {
   formatGlob = "src/ent/**/actions/*_action.ts";
 
   traverseChild(
-    sourceFile: SourceFile,
+    sourceFile: ts.SourceFile,
     contents: string,
     file: string,
-    node: Node,
+    node: ts.Node,
   ) {
-    if (!isClassDeclaration(node)) {
+    if (!ts.isClassDeclaration(node)) {
       return { node };
     }
     // only Action classes
@@ -21,9 +21,7 @@ class FixActionExports implements TransformFile {
       return { node };
     }
 
-    const modifiers = ts.canHaveModifiers(node)
-      ? ts.getModifiers(node)
-      : undefined;
+    const modifiers = node.getModifiers();
 
     const exported = modifiers?.filter(
       (mod) => mod.getText(sourceFile) === "export",
@@ -60,9 +58,7 @@ class FixActionExports implements TransformFile {
   }
 }
 
-function main() {
-  const f = new FixActionExports();
-  transform(f);
-}
-
-main();
+transform(new FixActionExports()).catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

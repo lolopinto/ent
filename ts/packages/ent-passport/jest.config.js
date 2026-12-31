@@ -1,8 +1,7 @@
 module.exports = {
-  preset: "ts-jest",
   testEnvironment: "node",
   transform: {
-    "^.+\\.tsx?$": "ts-jest",
+    "^.+\\.tsx?$": "<rootDir>/../../jest-transform.cjs",
   },
   testRegex: "(/tests/.*|(\\.|/)(test|spec))\\.(tsx?)$",
   setupFilesAfterEnv: ["jest-expect-message"],

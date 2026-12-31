@@ -1,6 +1,11 @@
+const path = require("path");
+
 module.exports = {
   transform: {
-    "^.+\\.tsx?$": ["ts-jest", { tsconfig: { isolatedModules: true } }],
+    "^.+\\.tsx?$": path.resolve(
+      process.env.ENT_CODEGEN_MATRIX_ENT_SRC,
+      "../jest-transform.cjs",
+    ),
   },
   testEnvironment: "node",
   testMatch: ["<rootDir>/src/**/*.test.ts"],

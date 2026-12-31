@@ -10,7 +10,7 @@ TypeScript loader.
 
 ## Install the tools
 
-Install [Go](https://go.dev/doc/install) 1.26 or later, Node 22 or 24,
+Install [Go](https://go.dev/doc/install) 1.26 or later, Node 22.12+ or 24,
 [Python](https://www.python.org/downloads/) 3.11 or later and
 [ripgrep](https://github.com/BurntSushi/ripgrep#installation). On macOS,
 `brew install ripgrep` provides the `rg` command.
@@ -28,7 +28,7 @@ In the application, install the matching `@snowtop/ent` package and add
 TypeScript for typechecking and compilation.
 
 ```shell
-npm install --save-dev typescript@5.9.3
+npm install --save-dev typescript@7.1.2
 ```
 
 Add `biome.json` or `biome.jsonc` at the project root to customize generated

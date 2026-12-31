@@ -770,7 +770,7 @@ test("repeated custom edge counts do not accumulate source identifiers", async (
   const account = await make().saveX();
   await withTransactionScope(() =>
     checked(make(), async () => {
-      const { CustomEdgeQueryBase } = await import("./query/custom_query");
+      const { CustomEdgeQueryBase } = await import("./query/custom_query.js");
       class AccountQuery extends CustomEdgeQueryBase<
         FinalAccount,
         FinalAccount
