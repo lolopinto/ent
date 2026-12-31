@@ -193,8 +193,9 @@ func getTags(d dockerfileData) []string {
 	ret := []string{
 		fmt.Sprintf("%s:%s-nodejs-%d-%s", REPO, d.DockerTag, d.NodeVersion, d.Suffix),
 	}
-	// current node development gets latest since it should have full ish
-	if d.NodeVersion == CURRENT_NODE_VERSION && UPDATE_LATEST && d.Development() {
+	// Keep latest on the stable Node development image.
+	if d.NodeVersion == CURRENT_NODE_VERSION && UPDATE_LATEST && d.Development() &&
+		semver.IsValid(d.DockerTag) && semver.Prerelease(d.DockerTag) == "" {
 		ret = append(ret, fmt.Sprintf("%s:latest", REPO))
 	}
 	return ret

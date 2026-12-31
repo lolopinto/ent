@@ -1,11 +1,13 @@
 {
   "name": "@snowtop/ent-phonenumber",
-  "version": "0.1.0",
+  "version": "0.2.0-alpha.1",
   "description": "snowtop ent phone number datatype",
   "main": "dist/phonenumber.js",
   "types": "dist/phonenumber.d.ts",
   "files": [
-    "dist/"
+    "dist/",
+    "!dist/**/*.test.js",
+    "!dist/**/*.test.d.ts"
   ],
   "scripts": {
     "test": "tsc --noEmit && jest",
@@ -29,16 +31,16 @@
   },
   "homepage": "https://github.com/lolopinto/ent#readme",
   "devDependencies": {
-    "@snowtop/ent": "0.2.17",
+    "@snowtop/ent": "0.3.0-alpha.1",
     "@types/jest": "30.0.0",
     "jest": "30.5.2",
     "typescript": "7.1.2"
   },
   "dependencies": {
-    "libphonenumber-js": "1.10.15"
+    "libphonenumber-js": "1.10.37"
   },
   "peerDependencies": {
-    "@snowtop/ent": ">= 0.2.8"
+    "@snowtop/ent": ">=0.3.0-alpha.1 <0.4.0"
   },
   "overrides": {
     "anymatch": {

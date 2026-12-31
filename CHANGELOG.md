@@ -25,6 +25,8 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 
 ### Changed
 
+- Install `@snowtop/ent@0.3.0-alpha.1` with the `@snowtop/ent-*` packages at `0.2.0-alpha.1` and `tsent` v0.4.0-alpha.1. The npm packages are available on the `alpha` tag. Projects using `testutils/fake_data` should also install `pluralize` and `jest-date-mock` (#2132).
+- Release `auto_schema` 0.0.45. PostgreSQL dev schemas verify shared revisions and extensions before replay and keep migration history isolated. Provision extensions at database scope before upgrading a branch (#2129).
 - Ent and the backend examples use TypeScript 7.1.2. Ent requires Node 20.19+ on the 20.x line or Node 22.12 and later. The `@snowtop/ent/imports` entry point now provides `parseCustomImportsAsync` for Node and Bun. The synchronous `parseCustomImports` requires Node (#2115, #2116).
 - Upgrade `tsent` and `@snowtop/ent` together. Codegen always emits relative `.js` imports and uses `tsx` on Node. Replace `ent-custom-compiler` with `tsc`, migrate handwritten `src/...` imports and remove trailing slashes from Ent package imports such as `@snowtop/ent/schema/` (#2113).
 - Single-edge and unique-edge lookups now batch compatible requests in a shared context, and ID2 queries honor `withoutTransformations()` (#2092).
