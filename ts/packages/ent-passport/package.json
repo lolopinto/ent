@@ -61,9 +61,7 @@
     "passport-strategy": "1.0.0"
   },
   "overrides": {
-    "@snowtop/ent@0.3.0-alpha.1": {
-      "js-yaml": "4.3.3"
-    },
+    "js-yaml@4.3.2": "4.3.3",
     "anymatch": {
       "picomatch": "2.3.2"
     },
