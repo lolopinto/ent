@@ -37,6 +37,12 @@ func TestDeleteSchema(t *testing.T) {
 	t.Run("shared outputs and pattern queries", func(t *testing.T) {
 		testDeleteSharedOutputs(t, bin)
 	})
+	t.Run("imported schema module", func(t *testing.T) {
+		testDeletionImports(t, bin)
+	})
+	t.Run("SQL export failure", func(t *testing.T) {
+		testDeletionSQLExport(t, bin)
+	})
 }
 
 func setupDeleteSchema(t *testing.T, bin string) (func(...string) string, func()) {
@@ -329,6 +335,81 @@ func testDeletionPreflight(t *testing.T, bin string) {
 	run("detect_dangling", "--delete")
 	require.NotContains(t, string(read(snapshot)), "Contact")
 	typecheck()
+}
+
+func testDeletionImports(t *testing.T, bin string) {
+	run, typecheck := setupDeleteSchema(t, bin)
+	const user = "src/schema/user_schema.ts"
+	source := testhelper.GetCodeWithSchema(`
+		import { EntSchema, StringType } from "{schema}";
+		export const named = { name: "named", fields: { name: StringType() } };
+		export default new EntSchema({ patterns: [named], fields: { email: StringType() } });
+	`)
+	require.NoError(t, os.WriteFile(user, []byte(source), 0644))
+	contact := testhelper.GetCodeWithSchema(`
+		import { EntSchema, StringType } from "{schema}";
+		import { named } from "./user_schema.js";
+		export default new EntSchema({ patterns: [named], fields: { phone: StringType() } });
+	`)
+	require.NoError(t, os.WriteFile("src/schema/contact_schema.ts", []byte(contact), 0644))
+	run("codegen")
+	typecheck()
+	db, err := sqlx.Connect("sqlite3", "delete.db")
+	require.NoError(t, err)
+	defer db.Close()
+	_, err = db.Exec("INSERT INTO users (id,created_at,updated_at,name,email) VALUES ('u', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 'retained', 'a@example.com')")
+	require.NoError(t, err)
+	out, err := exec.Command(bin, "delete_schema", "User", "--disable_prompts").CombinedOutput()
+	require.Error(t, err, "%s", out)
+	require.Contains(t, string(out), "contact_schema.ts")
+	require.Contains(t, string(out), "user_schema.ts")
+	got, err := os.ReadFile(user)
+	require.NoError(t, err)
+	require.Equal(t, source, string(got))
+	run("codegen")
+	typecheck()
+	var name string
+	require.NoError(t, db.Get(&name, "SELECT name FROM users"))
+	require.Equal(t, "retained", name)
+}
+
+func testDeletionSQLExport(t *testing.T, bin string) {
+	run, typecheck := setupDeleteSchema(t, bin)
+	require.NoError(t, os.WriteFile("ent.yml", []byte("codegen:\n  schemaSQLFilePath: src/schema/schema.sql\n  databaseToCompareTo: comparison.db\n"), 0644))
+	source := testhelper.GetCodeWithSchema(`
+		import { EntSchema, StringType } from "{schema}";
+		export default new EntSchema({ fields: { name: StringType() } });
+	`)
+	for _, name := range []string{"user", "contact"} {
+		require.NoError(t, os.WriteFile("src/schema/"+name+"_schema.ts", []byte(source), 0644))
+	}
+	run("codegen")
+	comparison, err := sqlx.Connect("sqlite3", "comparison.db")
+	require.NoError(t, err)
+	defer comparison.Close()
+	_, err = comparison.Exec("CREATE TABLE unrelated (id INTEGER)")
+	require.NoError(t, err)
+	out, err := exec.Command(bin, "delete_schema", "Contact", "--disable_prompts").CombinedOutput()
+	require.Error(t, err, "%s", out)
+	require.Contains(t, string(out), "database migration succeeded")
+	require.Contains(t, string(out), "SQL snapshot")
+	require.NotContains(t, string(out), "migration failed")
+	checkBackup(t, "src/schema/contact_schema.ts", []byte(source), string(out))
+	require.NoFileExists(t, "src/schema/contact_schema.ts")
+	typecheck()
+	_, err = comparison.Exec("DROP TABLE unrelated")
+	require.NoError(t, err)
+	run("codegen", "--write-all")
+	snapshot, err := os.ReadFile("src/schema/schema.sql")
+	require.NoError(t, err)
+	require.Contains(t, string(snapshot), "users")
+	require.NotContains(t, string(snapshot), "contacts")
+	db, err := sqlx.Connect("sqlite3", "delete.db")
+	require.NoError(t, err)
+	defer db.Close()
+	var count int
+	require.NoError(t, db.Get(&count, "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='contacts'"))
+	require.Zero(t, count)
 }
 
 func testDeleteSharedOutputs(t *testing.T, bin string) {

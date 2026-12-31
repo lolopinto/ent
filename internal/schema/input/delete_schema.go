@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+
+	"github.com/lolopinto/ent/internal/names"
 )
 
 // WithoutNode builds an isolated input for a fresh parse. Never hide the live
@@ -45,7 +47,8 @@ func (s *Schema) WithoutNode(name string) (*Schema, error) {
 func (s *Schema) checkRemovedReferences(name string) error {
 	check := func(owner string, edges []*AssocEdge, fields []*Field) error {
 		for _, e := range edges {
-			if e.SchemaName == name {
+			// Match edge.GetEntConfigFromName, including NodeType values.
+			if names.ToClassType(e.SchemaName) == name {
 				return fmt.Errorf("cannot delete %s: %s edge %s still references it", name, owner, e.Name)
 			}
 		}
@@ -82,9 +85,10 @@ func (s *Schema) checkRemovedReferences(name string) error {
 
 func (f *Field) checkRemovedReference(owner, name string) error {
 	path := owner + "." + f.Name
-	if (f.FieldEdge != nil && f.FieldEdge.Schema == name) ||
-		(f.ForeignKey != nil && f.ForeignKey.Schema == name) ||
-		(f.Polymorphic != nil && slices.Contains(f.Polymorphic.Types, name)) {
+	matches := func(ref string) bool { return names.ToClassType(ref) == name }
+	if (f.FieldEdge != nil && matches(f.FieldEdge.Schema)) ||
+		(f.ForeignKey != nil && matches(f.ForeignKey.Schema)) ||
+		(f.Polymorphic != nil && slices.ContainsFunc(f.Polymorphic.Types, matches)) {
 		return fmt.Errorf("cannot delete %s: %s still references it", name, path)
 	}
 	children := slices.Clone(f.DerivedFields)

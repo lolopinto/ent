@@ -293,12 +293,19 @@ Ent shows the database, the PostgreSQL schema when applicable, and the tables
 it will drop, including association tables that lose their last owner. It asks
 for confirmation once and checks the plan again before applying it.
 
-Use an `auto_schema` build that supports deletion previews. Older versions
-stop before deletion. The database must already be at the current migration
+Use an `@snowtop/ent` build with schema import checks and an `auto_schema`
+build with deletion previews. The command stops before deletion if either
+check is unavailable. The database must already be at the current migration
 heads. The command never upgrades pending migrations on your behalf.
 
-Remove references from other schemas, including global and nested edges,
-review those edits and run `tsent codegen` to apply them first. Deletion stops
+Remove references from other schemas, including global and nested edges.
+If another schema imports a pattern from the file you want to delete, move
+the pattern into a shared module such as `src/schema/patterns/named.ts` and
+update its imports. The check follows statically resolvable imports and
+re-exports from the remaining schemas and `ent.config.ts`. Review paths
+computed at runtime separately.
+
+Review those edits and run `tsent codegen` to apply them first. Deletion stops
 if the saved `.ent/schema.json` is missing or stale, the database differs from
 the current schema, or another schema still depends on the target. This can
 happen after pulling migrations, even after `tsent upgrade`. Review any pending
@@ -317,6 +324,13 @@ database has changed and retains the previous schema snapshot. Check the
 migration and backups before continuing. With surviving schemas, fix the
 reported error, run `tsent codegen --write-all` and review `tsent detect_dangling`
 for stale outputs before compiling.
+
+If the SQL snapshot export fails, the database migration and source updates
+have already succeeded. Do not retry deletion. Fix the reported export error
+(for example, point `databaseToCompareTo` at an empty comparison database).
+Run `tsent codegen --write-all` to refresh the SQL file. If you deleted the
+last schema, codegen skips empty projects. Use `auto_schema --all_sql` with
+the project's schema directory, engine, comparison database and output file.
 
 ```shell
 tsent delete_schema Holiday

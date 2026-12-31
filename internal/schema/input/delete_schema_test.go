@@ -17,16 +17,22 @@ func TestWithoutNode(t *testing.T) {
 		return s
 	}
 	for name, s := range map[string]*Schema{
-		"one way":      test(&Node{AssocEdges: []*AssocEdge{assoc}}, nil, nil),
-		"group":        test(&Node{AssocEdgeGroups: []*AssocEdgeGroup{{AssocEdges: []*AssocEdge{assoc}}}}, nil, nil),
-		"nested":       test(&Node{Fields: []*Field{{Name: "info", Type: &FieldType{ListElemType: &FieldType{UnionFields: []*Field{{Name: "record", Type: &FieldType{SubFields: []*Field{owner}}}}}}}}}, nil, nil),
-		"derived":      test(&Node{Fields: []*Field{{Name: "info", DerivedFields: []*Field{owner}}}}, nil, nil),
-		"polymorphic":  test(&Node{Fields: []*Field{{Name: "ownerID", Polymorphic: &PolymorphicOptions{Types: []string{"User"}}}}}, nil, nil),
-		"foreign key":  test(&Node{Fields: []*Field{{Name: "ownerID", ForeignKey: &ForeignKey{Schema: "User"}}}}, nil, nil),
-		"global":       test(&Node{}, &GlobalSchema{GlobalEdges: []*AssocEdge{assoc}}, nil),
-		"global field": test(&Node{}, &GlobalSchema{GlobalFields: []*Field{owner}}, nil),
-		"extra edge":   test(&Node{}, &GlobalSchema{ExtraEdgeFields: []*Field{owner}}, nil),
-		"shared":       test(&Node{Patterns: []string{"feedback"}}, nil, &Pattern{AssocEdges: []*AssocEdge{assoc}}),
+		"one way":   test(&Node{AssocEdges: []*AssocEdge{assoc}}, nil, nil),
+		"node type": test(&Node{AssocEdges: []*AssocEdge{{Name: "owners", SchemaName: "user"}}}, nil, nil),
+		"lowercase nested field": test(&Node{Fields: []*Field{{Name: "info", Type: &FieldType{
+			SubFields: []*Field{{Name: "ownerID", FieldEdge: &FieldEdge{Schema: "user"}}},
+		}}}}, nil, nil),
+		"lowercase foreign key": test(&Node{Fields: []*Field{{Name: "ownerID", ForeignKey: &ForeignKey{Schema: "user"}}}}, nil, nil),
+		"lowercase polymorphic": test(&Node{Fields: []*Field{{Name: "ownerID", Polymorphic: &PolymorphicOptions{Types: []string{"Other", "user"}}}}}, nil, nil),
+		"group":                 test(&Node{AssocEdgeGroups: []*AssocEdgeGroup{{AssocEdges: []*AssocEdge{assoc}}}}, nil, nil),
+		"nested":                test(&Node{Fields: []*Field{{Name: "info", Type: &FieldType{ListElemType: &FieldType{UnionFields: []*Field{{Name: "record", Type: &FieldType{SubFields: []*Field{owner}}}}}}}}}, nil, nil),
+		"derived":               test(&Node{Fields: []*Field{{Name: "info", DerivedFields: []*Field{owner}}}}, nil, nil),
+		"polymorphic":           test(&Node{Fields: []*Field{{Name: "ownerID", Polymorphic: &PolymorphicOptions{Types: []string{"User"}}}}}, nil, nil),
+		"foreign key":           test(&Node{Fields: []*Field{{Name: "ownerID", ForeignKey: &ForeignKey{Schema: "User"}}}}, nil, nil),
+		"global":                test(&Node{}, &GlobalSchema{GlobalEdges: []*AssocEdge{assoc}}, nil),
+		"global field":          test(&Node{}, &GlobalSchema{GlobalFields: []*Field{owner}}, nil),
+		"extra edge":            test(&Node{}, &GlobalSchema{ExtraEdgeFields: []*Field{owner}}, nil),
+		"shared":                test(&Node{Patterns: []string{"feedback"}}, nil, &Pattern{AssocEdges: []*AssocEdge{assoc}}),
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := s.WithoutNode("User")

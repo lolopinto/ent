@@ -101,20 +101,26 @@ func PlanDeletion(cfg *codegen.Config, before, after *schema.Schema, table strin
 	return &DeletionPlan{Tables: tables, metadata: metadata, preview: *changes}, nil
 }
 
-// Apply uses the normal migration and SQL snapshot path, without re-running
-// the incremental change detector or the schema writer.
-func (d *DeletionPlan) Apply(p *codegen.Processor) error {
+// Apply only runs the approved migration. An SQL export error after commit
+// must never be mistaken for a failed migration and leave the source live.
+func (d *DeletionPlan) Apply(cfg *codegen.Config) error {
 	approved, err := json.Marshal(d.preview)
 	if err != nil {
 		return err
 	}
-	s := newDBSchema(p.Schema, p.Config)
-	s.before = checkDBFilesInfo(p.Config)
-	path := filepath.Join(p.Config.GetRootPathToConfigs(), "schema.py")
+	path := filepath.Join(cfg.GetRootPathToConfigs(), "schema.py")
 	if err := os.WriteFile(path, d.metadata, 0666); err != nil {
 		return err
 	}
-	return s.makeDBChanges(p, "--apply_deletion="+string(approved))
+	return auto_schema.RunPythonCommand(cfg, "--apply_deletion="+string(approved))
+}
+
+func ExportSchemaSQL(cfg *codegen.Config) error {
+	args := schemaSQLArgs(cfg, "--all_sql")
+	if len(args) == 0 {
+		return nil
+	}
+	return auto_schema.RunPythonCommand(cfg, args...)
 }
 
 // Dropping the last owner of an association can also remove an edge table

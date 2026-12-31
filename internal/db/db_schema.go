@@ -810,21 +810,21 @@ func compareDbFilesInfo(processor *codegen.Processor, before, after *dbFileInfo)
 	return nil
 }
 
-func (s *dbSchema) makeDBChanges(processor *codegen.Processor, options ...string) error {
-	cfg := processor.Config
-	var extraArgs []string
-	if file := cfg.SchemaSQLFilePath(); file != "" {
-		extraArgs = []string{
-			"--run_and_all_sql",
-			"--file",
-			filepath.Join(cfg.GetAbsPathToRoot(), file),
-		}
-		if db := cfg.DatabaseToCompareTo(); db != "" {
-			extraArgs = append(extraArgs, "--empty_database", db)
-		}
+func schemaSQLArgs(cfg *codegen.Config, mode string) []string {
+	file := cfg.SchemaSQLFilePath()
+	if file == "" {
+		return nil
 	}
-	err := auto_schema.RunPythonCommand(s.cfg, append(extraArgs, options...)...)
+	args := []string{mode, "--file", filepath.Join(cfg.GetAbsPathToRoot(), file)}
+	if db := cfg.DatabaseToCompareTo(); db != "" {
+		args = append(args, "--empty_database", db)
+	}
+	return args
+}
 
+func (s *dbSchema) makeDBChanges(processor *codegen.Processor) error {
+	cfg := processor.Config
+	err := auto_schema.RunPythonCommand(s.cfg, schemaSQLArgs(cfg, "--run_and_all_sql")...)
 	if err != nil {
 		return err
 	}

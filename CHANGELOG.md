@@ -78,7 +78,7 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 
 ### Fixed
 
-- `tsent delete_schema` now removes the actual schema source (including `*_schema.ts`), drops the listed tables and cleans up obsolete Ent and GraphQL files. It backs up removed editable files and requires a current snapshot, applied migrations and an `auto_schema` build with deletion preview support (#2118).
+- `tsent delete_schema` now removes the actual schema source (including `*_schema.ts`), drops the listed tables and cleans up obsolete Ent and GraphQL files. It backs up removed editable files and checks for surviving references and imports. Deletion requires a current snapshot, applied migrations and updated builds of `@snowtop/ent` and `auto_schema` (#2118).
 - Generated edit actions now preserve relative inputs like `{ balance: { subtract: 30 } }` so a retry applies the debit to the latest balance. Generated `fetchOnDemand` getters reject stale Ents inside transaction scopes so a rolled-back value cannot leak through a retained Ent. Run `tsent codegen --write-all` with the updated generator to refresh existing actions and Ents (#2109).
 - `ObjectLoader.loadMany()` without a context now returns the matching row at every position where an ID repeats, even across batches (#2100).
 - Filtered queries and counts now stay separate in a shared context, and late reads can no longer restore stale rows or edges after a write (#2090).
