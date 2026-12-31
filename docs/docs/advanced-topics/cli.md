@@ -288,7 +288,10 @@ tsent prune_schemas --prefix ent_dev --force
 
 ## delete_schema
 
-Deletes the given schema.
+Deletes the schema source and associated Ent files, regenerates GraphQL, and
+drops the database table **including its data**. Remove references from other
+schemas first. If Ent cannot parse the remaining schemas, it restores the
+source file and stops before changing the database.
 
 ```shell
 tsent delete_schema Holiday

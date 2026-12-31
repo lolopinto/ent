@@ -1,8 +1,10 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"github.com/lolopinto/ent/internal/codegen"
 	"github.com/lolopinto/ent/internal/db"
@@ -37,7 +39,7 @@ var deleteSchemaCmd = &cobra.Command{
 
 		if !deleteSchemaInfo.disablePrompts {
 			p := &prompt.YesNoQuestion{
-				Question:  fmt.Sprintf("Are you sure you want to delete the '%s' schema. Note that this deletes all known files. If still referenced in the schema by another schema, there'll be an error later on. Y/N:", schemaName),
+				Question:  fmt.Sprintf("Delete the '%s' schema, its files and its database table? Y/N:", schemaName),
 				NoHandler: prompt.ExitHandler,
 			}
 
@@ -46,6 +48,10 @@ var deleteSchemaCmd = &cobra.Command{
 			}
 		}
 
+		remaining, err := removeSchemaSource(schemaName, nodeData.GetSchemaPath()+".ts")
+		if err != nil {
+			return err
+		}
 		if err := deleteFiles(nodeData); err != nil {
 			return err
 		}
@@ -53,18 +59,13 @@ var deleteSchemaCmd = &cobra.Command{
 			return err
 		}
 
-		delete(s.Nodes, schemaName+"Config")
-		// s2, err := parseSchemaNoConfig()
-		// if err != nil {
-		// 	return err
-		// }
 		opts := []codegen.ConstructOption{
 			codegen.WriteAll(),
 		}
 		if rootInfo.debugFiles {
 			opts = append(opts, codegen.DebugFileMode())
 		}
-		processor, err := codegen.NewCodegenProcessor(s, "src/schema", opts...)
+		processor, err := codegen.NewCodegenProcessor(remaining, "src/schema", opts...)
 		if err != nil {
 			return err
 		}
@@ -89,6 +90,30 @@ var deleteSchemaCmd = &cobra.Command{
 		}
 		return processor.Run(steps2, "")
 	},
+}
+
+func removeSchemaSource(name, source string) (*schema.Schema, error) {
+	// Move the exact source out of the reader's *.ts glob until we know the
+	// remaining schemas are valid. Another schema may still reference it.
+	dir, err := os.MkdirTemp(filepath.Dir(source), ".delete-schema-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.Remove(dir) // Keep the backup if restoring it fails.
+	backup := filepath.Join(dir, filepath.Base(source))
+	if err := os.Rename(source, backup); err != nil {
+		return nil, err
+	}
+
+	// Rebuild both the resolved graph and the input saved in .ent/schema.json.
+	remaining, err := parseSchemaNoConfig()
+	if err == nil && remaining.NodeNameExists(name) {
+		err = fmt.Errorf("schema %s is still defined without %s", name, source)
+	}
+	if err != nil {
+		return nil, errors.Join(err, os.Rename(backup, source))
+	}
+	return remaining, os.Remove(backup)
 }
 
 func deleteFiles(nodeData *schema.NodeData) error {
@@ -134,7 +159,6 @@ func deleteFolders(nodeData *schema.NodeData) error {
 func getFiles(nodeData *schema.NodeData) []string {
 	packageName := nodeData.PackageName
 	ret := []string{
-		fmt.Sprintf("src/schema/%s.ts", packageName),
 		fmt.Sprintf("src/ent/generated/%s_base.ts", packageName),
 		fmt.Sprintf("src/ent/generated/%s_query_base.ts", packageName),
 		fmt.Sprintf("src/ent/%s.ts", packageName),
@@ -148,6 +172,7 @@ func getFolders(nodeData *schema.NodeData) []string {
 	packageName := nodeData.PackageName
 	ret := []string{
 		fmt.Sprintf("src/ent/%s", packageName),
+		fmt.Sprintf("src/ent/generated/%s", packageName),
 		fmt.Sprintf("src/graphql/generated/resolvers/%s", packageName),
 		fmt.Sprintf("src/graphql/generated/mutations/%s", packageName),
 	}
