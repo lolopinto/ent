@@ -1,19 +1,7 @@
-const path = require("path");
-
-const tsJest = require.resolve("ts-jest", {
-  paths: [path.resolve(__dirname, "../../ts/node_modules")],
-});
-
 module.exports = {
   testEnvironment: "node",
   transform: {
-    "^.+\\.tsx?$": [
-      tsJest,
-      {
-        tsconfig: "<rootDir>/tsconfig.json",
-        diagnostics: false,
-      },
-    ],
+    "^.+\\.tsx?$": "<rootDir>/../../ts/jest-transform.cjs",
   },
   testRegex: "(/tests/.*|(\\.|/)(test|spec))\\.(tsx?)$",
   rootDir: ".",

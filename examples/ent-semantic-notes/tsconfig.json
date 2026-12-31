@@ -2,17 +2,16 @@
   "compilerOptions": {
     "lib": ["es2018", "esnext.asynciterable", "ES2020.String"],
     "outDir": "./dist",
+    "rootDir": "../..",
     "target": "es2020",
     "strictNullChecks": true,
-    "module": "commonjs",
-    "downlevelIteration": true,
-    "baseUrl": ".",
+    "module": "NodeNext",
     "paths": {
       "@snowtop/ent": ["./node_modules/@snowtop/ent"],
-      "src/*": ["src/*"],
+      "src/*": ["./src/*"],
       "@snowtop/ent-pgvector": ["../../ts/packages/ent-pgvector/src/pgvector"]
     },
-    "moduleResolution": "node",
+    "moduleResolution": "NodeNext",
     "esModuleInterop": true,
     "isolatedModules": true,
     "strict": true,

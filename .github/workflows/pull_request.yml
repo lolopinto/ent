@@ -43,10 +43,10 @@ jobs:
             fi
           }
           check_paths go ent internal tsent go.mod go.sum testdata/codegen_matrix \
-            ts/src ts/swc-tools ts/biome.go ts/biome.json ts/package.json ts/package-lock.json \
+            ts/src ts/tsconfig.json ts/jest-transform.cjs ts/swc-tools ts/biome.go ts/biome.json ts/package.json ts/package-lock.json \
             .github/workflows/go_ci.yml
           check_paths postgres .github/workflows/postgres_integration.yml \
-            ts/src ts/tsconfig.json ts/package.json ts/package-lock.json \
+            ts/src ts/tsconfig.json ts/jest-transform.cjs ts/package.json ts/package-lock.json \
             ts/packages/ent-pgvector ts/packages/ent-postgis ts/packages/tsconfig.bun-test.json \
             python/auto_schema/auto_schema python/auto_schema/pyproject.toml python/auto_schema/MANIFEST.in \
             python/auto_schema/tests/conftest.py python/auto_schema/tests/dev_schema_test.py
