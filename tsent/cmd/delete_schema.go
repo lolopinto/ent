@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/signal"
@@ -154,12 +155,27 @@ func planSchemaDeletion(name string) (*schemaDeletion, error) {
 }
 
 func (d *schemaDeletion) apply(stage *deletionStage) error {
-	if err := d.migration.Apply(d.cfg, stage.cfg); err != nil {
-		return fmt.Errorf("deletion stopped, sources retained: %w. Check alembic_version and src/schema/.ent/delete-* before retrying. Never install an unapplied deletion revision", err)
+	committed, revisionErr := d.migration.Apply(d.cfg, stage.cfg)
+	if !committed {
+		return fmt.Errorf("deletion stopped, sources retained: %w. Check alembic_version and src/schema/.ent/delete-* before retrying. Never install an unapplied deletion revision", revisionErr)
 	}
-	if err := stage.publish(d); err != nil {
+	// Once the drop commits, protect customized files and install the validated
+	// tree even if the revision still needs to be moved into versions/.
+	publishErr := stage.publish(d)
+	if revisionErr != nil || publishErr != nil {
 		stage.keep = true
-		return fmt.Errorf("database migration succeeded but updating files failed: %w. Do not retry deletion. Recover the validated files from %s and check the .bak files before running codegen", err, stage.cfg.GetAbsPathToRoot())
+		recovery := "Source files and backups are updated."
+		if publishErr != nil {
+			publishErr = fmt.Errorf("database migration succeeded but updating files failed: %w", publishErr)
+			recovery = "Protect customized files and .bak files before recovering the validated outputs."
+		}
+		if revisionErr != nil {
+			recovery += " Restore the applied revision before running codegen."
+		}
+		if d.cfg.SchemaSQLFilePath() != "" {
+			recovery += " SQL snapshot export was skipped. Run auto_schema --all_sql after recovery."
+		}
+		return fmt.Errorf("%w. Do not retry deletion. %s Validated project retained at %s", errors.Join(revisionErr, publishErr), recovery, stage.cfg.GetAbsPathToRoot())
 	}
 	if err := db.ExportSchemaSQL(d.cfg); err != nil {
 		return fmt.Errorf("database migration succeeded and source files were updated, but SQL snapshot export failed: %w. Do not retry deletion. Fix the export error and run auto_schema --all_sql with the project's schema directory, engine, empty comparison database and output file", err)

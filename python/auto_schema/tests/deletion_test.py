@@ -5,6 +5,7 @@ import pytest
 import sqlalchemy as sa
 from alembic.util.exc import CommandError
 
+from auto_schema.command import RevisionPublicationError
 from auto_schema.runner import Runner
 
 
@@ -47,6 +48,23 @@ def contacts():
 
 
 class TestSQLiteDeletion:
+    def test_unusable_revision_directory_prevents_drop(self, new_test_runner):
+        # An adopted database can have tables but no version history.
+        deletion = new_test_runner(sa.MetaData())
+        conn = deletion.connection
+        contacts().create_all(conn)
+        conn.exec_driver_sql("INSERT INTO contacts VALUES (1)")
+        conn.commit()
+        plan = deletion.deletion_plan()
+        assert not plan["heads"]
+        versions = Path(deletion.schema_path) / "versions"
+        versions.write_text("occupied")
+        with pytest.raises(OSError, match="versions"):
+            deletion.apply_deletion(plan)
+        assert conn.scalar(sa.text("SELECT id FROM contacts")) == 1
+        assert not deletion.mc.get_current_heads()
+        assert versions.read_text() == "occupied"
+
     def test_committed_revision_can_be_recovered(self, new_test_runner, monkeypatch):
         initial = new_test_runner(contacts())
         initial.run()
@@ -54,7 +72,7 @@ class TestSQLiteDeletion:
         plan = deletion.deletion_plan()
         with monkeypatch.context() as patch:
             patch.setattr(Path, "rename", Mock(side_effect=PermissionError("read only")))
-            with pytest.raises(RuntimeError, match="database migration succeeded"):
+            with pytest.raises(RevisionPublicationError, match="database migration succeeded"):
                 deletion.apply_deletion(plan)
         head, = deletion.mc.get_current_heads()
         assert head not in plan["heads"]

@@ -28,6 +28,12 @@ func TestDeleteSchema(t *testing.T) {
 	t.Run("failed migration is not replayed", func(t *testing.T) {
 		testFailedDeletion(t, bin)
 	})
+	t.Run("first revision after restoring SQL snapshot", func(t *testing.T) {
+		testDeletionFromSnapshot(t, bin, false)
+	})
+	t.Run("recover revision after publication failure", func(t *testing.T) {
+		testDeletionFromSnapshot(t, bin, true)
+	})
 	t.Run("foreign key", func(t *testing.T) {
 		testDeleteSchema(t, bin, false)
 	})
@@ -452,6 +458,102 @@ func testDeletionImports(t *testing.T, bin string) {
 	var name string
 	require.NoError(t, db.Get(&name, "SELECT name FROM users"))
 	require.Equal(t, "retained", name)
+}
+
+func testDeletionFromSnapshot(t *testing.T, bin string, failPublication bool) {
+	writeSchemas := func() {
+		t.Helper()
+		user := testhelper.GetCodeWithSchema(`
+			import { EntSchema, StringType } from "{schema}";
+			export default new EntSchema({ fields: { name: StringType() } });
+		`)
+		contact := testhelper.GetCodeWithSchema(`
+			import { EntSchema, UUIDType } from "{schema}";
+			export default new EntSchema({
+				fields: { userID: UUIDType({ foreignKey: { schema: "User", column: "id" } }) },
+			});
+		`)
+		require.NoError(t, os.WriteFile("src/schema/user_schema.ts", []byte(user), 0644))
+		require.NoError(t, os.WriteFile("src/schema/contact_schema.ts", []byte(contact), 0644))
+	}
+	export, _ := setupDeleteSchema(t, bin)
+	writeSchemas()
+	require.NoError(t, os.WriteFile("ent.yml", []byte("codegen:\n  schemaSQLFilePath: src/schema/schema.sql\n  databaseToCompareTo: comparison.db\n"), 0644))
+	export("codegen")
+	snapshot, err := os.ReadFile("src/schema/schema.sql")
+	require.NoError(t, err)
+
+	// A standalone snapshot has an empty alembic_version and no revision files.
+	run, typecheck := setupDeleteSchema(t, bin)
+	writeSchemas()
+	db, err := sqlx.Connect("sqlite3", "delete.db")
+	require.NoError(t, err)
+	defer db.Close()
+	_, err = db.Exec(string(snapshot))
+	require.NoError(t, err)
+	_, err = db.Exec(`INSERT INTO users VALUES ('u', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 'kept');
+		INSERT INTO contacts VALUES ('c', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 'u')`)
+	require.NoError(t, err)
+	run("codegen")
+	require.NoDirExists(t, "src/schema/versions")
+	const query = "src/ent/user/query/user_to_contacts_query.ts"
+	original, err := os.ReadFile(query)
+	require.NoError(t, err)
+	custom := append(original, []byte("\nexport const custom = true;\n")...)
+	require.NoError(t, os.WriteFile(query, custom, 0644))
+	typecheck()
+	if failPublication {
+		// Use Alembic's post-write hook to occupy the destination after the
+		// directory check, once we know the generated revision's filename.
+		hooks := t.TempDir()
+		versions, err := filepath.Abs("src/schema/versions")
+		require.NoError(t, err)
+		t.Setenv("TEST_VERSIONS", versions)
+		t.Setenv("PATH", hooks+string(os.PathListSeparator)+os.Getenv("PATH"))
+		require.NoError(t, os.WriteFile(filepath.Join(hooks, "ruff"), []byte(`#!/bin/sh
+mkdir "$TEST_VERSIONS/$(basename "$2")"
+`), 0755))
+	}
+	out, err := exec.Command(bin, "delete_schema", "Contact", "--disable_prompts").CombinedOutput()
+	log := string(out)
+	if failPublication {
+		require.Error(t, err, log)
+		require.Contains(t, log, "Do not retry deletion")
+		require.Contains(t, log, "Source files and backups are updated")
+		stages, err := filepath.Glob("../.ent-delete-*")
+		require.NoError(t, err)
+		require.Len(t, stages, 1)
+		require.Contains(t, log, filepath.Base(stages[0]))
+		require.FileExists(t, filepath.Join(stages[0], ".ent/schema.json"))
+	} else {
+		require.NoError(t, err, log)
+	}
+	checkBackup(t, query, custom, log)
+	require.NoFileExists(t, "src/schema/contact_schema.ts")
+	require.NoFileExists(t, "src/ent/contact.ts")
+	var revision string
+	require.NoError(t, db.Get(&revision, "SELECT version_num FROM alembic_version"))
+	if failPublication {
+		pending, err := filepath.Glob("src/schema/.ent/delete-*/" + revision + "_*.py")
+		require.NoError(t, err)
+		require.Len(t, pending, 1)
+		require.Contains(t, log, filepath.Base(pending[0]))
+		// The only manual recovery step should be restoring the applied revision.
+		dest := filepath.Join("src/schema/versions", filepath.Base(pending[0]))
+		require.NoError(t, os.Remove(dest))
+		require.NoError(t, os.Rename(pending[0], dest))
+	}
+	files, err := filepath.Glob("src/schema/versions/" + revision + "_*.py")
+	require.NoError(t, err)
+	require.Len(t, files, 1)
+	run("codegen")
+	checkBackup(t, query, custom, log)
+	var count int
+	require.NoError(t, db.Get(&count, "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='contacts'"))
+	require.Zero(t, count)
+	require.NoError(t, db.Get(&count, "SELECT count(*) FROM users WHERE name='kept'"))
+	require.Equal(t, 1, count)
+	typecheck()
 }
 
 func testDeletionSQLExport(t *testing.T, bin string) {

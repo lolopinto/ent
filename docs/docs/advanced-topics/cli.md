@@ -320,9 +320,12 @@ copy can prevent validation. Review any runtime-only paths that codegen and
 the compiler cannot exercise. Avoid editing project files until the command
 finishes. `--disable_prompts` skips only confirmation.
 
-Ent generates the migration under `src/schema/.ent/delete-*`. It moves the
-revision into `src/schema/versions` only after the database commits. A failed
-or interrupted deletion cannot queue an unapplied drop for the next codegen.
+Before applying the migration, Ent creates `src/schema/versions` if needed
+and checks that it can write there. It generates the revision under
+`src/schema/.ent/delete-*` and moves it into `versions` only after the
+database commits. This keeps unapplied drops out of the next codegen run.
+If you started from standalone SQL without migration history, keep that
+original snapshot as the baseline for replaying subsequent migrations.
 
 After migration, Ent saves the schema source and obsolete editable files as
 unique `.bak` files beside their originals. These include customized actions,
@@ -332,19 +335,24 @@ schema snapshot last. **Backups preserve code only. They cannot restore rows.**
 
 If deletion stops during migration, check the target database's
 `alembic_version` before running codegen or retrying. **Never copy an
-unapplied revision into `versions`.** If the database already records a
-revision that is missing from `versions`, recover only the matching file
-from `src/schema/.ent/delete-*`. Finish removing the deleted schema source
-before running codegen again.
+unapplied revision into `versions`.**
 
-If migration succeeded but updating files failed, **do not retry deletion**.
-Review the migration and backups. Use the temporary directory shown in the
-error to recover the validated source and generated files before running
-codegen again. Keep the new migration in the original project's versions
-directory. Remove the temporary copy after recovery.
+If the database committed, **do not retry deletion**. Before running codegen,
+check both the migration history and the project files.
 
-If the SQL snapshot export fails, the migration and source updates have
-already succeeded. Fix the export error and regenerate the SQL directly
+1. If the recorded revision is missing from `versions`, fix the destination
+   and move only the matching `.py` file from `src/schema/.ent/delete-*` into
+   `src/schema/versions`. Ent still saves backups and installs the validated
+   files when the move fails. If the CLI confirms both succeeded, no manual
+   source changes are needed.
+2. If file updates also failed or the command was interrupted, first save a
+   copy of the live project, including customized queries, actions and any
+   `.bak` files. Codegen can delete obsolete files. Recover the source and
+   generated files from the validated copy shown in the error, if available.
+   Keep the original project's migration history. Run codegen and check
+   compilation before removing the temporary copy.
+
+If SQL snapshot export failed or was skipped, regenerate the SQL directly
 with `auto_schema --all_sql`. Supply the project's schema directory, SQLAlchemy
 engine URL, empty comparison database and output file. Include `--db_schema`
 for a PostgreSQL dev schema. A normal codegen run can skip this export even

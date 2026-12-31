@@ -10,6 +10,10 @@ from alembic.script import ScriptDirectory
 from . import config, runner
 
 
+class RevisionPublicationError(RuntimeError):
+    """The database committed but the new deletion revision is still staged."""
+
+
 class Command(object):
 
     def __init__(self, connection, schema_path, *, has_shared_revisions=False):
@@ -74,8 +78,15 @@ class Command(object):
         cfg = self.alembic_cfg
         versions = cfg.get_main_option("version_locations")
         assert versions is not None
-        recovery = Path(versions).parent / ".ent"
+        # A database restored from standalone SQL can have no versions/ yet.
+        # Check the actual destination before starting any destructive work.
+        destination = Path(versions)
+        destination.mkdir(parents=True, exist_ok=True)
+        recovery = destination.parent / ".ent"
         recovery.mkdir(exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=destination) as probe:
+            if os.fstat(probe.fileno()).st_dev != recovery.stat().st_dev:
+                raise ValueError(f"cannot move a revision from {recovery} to {destination} across filesystems")
         pending = tempfile.mkdtemp(prefix="delete-", dir=recovery)
         try:
             cfg.set_main_option("version_locations", os.pathsep.join([versions, pending]))
@@ -86,9 +97,12 @@ class Command(object):
             # publication failed, including an interruption between the two.
             path = Path(script.path)
             try:
-                path.rename(Path(versions) / path.name)
+                path.rename(destination / path.name)
             except OSError as exc:
-                raise RuntimeError(f"database migration succeeded. Recover revision from {path}: {exc}") from exc
+                raise RevisionPublicationError(
+                    f"database migration succeeded. Recover revision {script.revision} from {path} "
+                    f"into {destination}: {exc}"
+                ) from exc
         finally:
             cfg.attributes.pop("deletion_plan", None)
             cfg.set_main_option("version_locations", versions)

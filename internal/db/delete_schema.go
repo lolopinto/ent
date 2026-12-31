@@ -3,8 +3,10 @@ package db
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -106,14 +108,19 @@ func (d *DeletionPlan) StageMetadata(staged *codegen.Config) error {
 }
 
 // Apply uses the staged metadata but keeps Alembic on the live project's
-// history and connection. SQL export is a separate post-commit operation.
-func (d *DeletionPlan) Apply(cfg, staged *codegen.Config) error {
+// history and connection. A committed drop requires installing the validated
+// files even when auto_schema could not publish the revision.
+func (d *DeletionPlan) Apply(cfg, staged *codegen.Config) (committed bool, err error) {
 	approved, err := json.Marshal(d.preview)
 	if err != nil {
-		return err
+		return false, err
 	}
 	path := filepath.Join(staged.GetRootPathToConfigs(), "schema.py")
-	return auto_schema.RunPythonCommand(cfg, "--deletion_metadata="+path, "--apply_deletion="+string(approved))
+	err = auto_schema.RunPythonCommand(cfg, "--deletion_metadata="+path, "--apply_deletion="+string(approved))
+	// Reserved for RevisionPublicationError in auto_schema/cli/__init__.py.
+	const revisionUnpublished = 42
+	var exit *exec.ExitError
+	return err == nil || (errors.As(err, &exit) && exit.ExitCode() == revisionUnpublished), err
 }
 
 func ExportSchemaSQL(cfg *codegen.Config) error {

@@ -19,6 +19,7 @@ if os.getenv('LOCAL_AUTO_SCHEMA') == 'true':
 
 # run from auto_schema root. conflicts with pip-installed auto_schema when that exists so can't have
 # that installed when runnning this...
+from auto_schema.command import RevisionPublicationError
 from auto_schema.runner import Runner
 
 parser = argparse.ArgumentParser(
@@ -183,6 +184,9 @@ def main():
             sys.stderr.write("auto_schema error: "+str(err))
             if args.debug or os.getenv('LOCAL_AUTO_SCHEMA') == 'true':
                 traceback.print_exception(*sys.exc_info())
+            # Reserved for the checked deletion caller in internal/db/delete_schema.go.
+            if isinstance(err, RevisionPublicationError):
+                raise SystemExit(42) from err
             raise SystemExit(1) from err
 
 
