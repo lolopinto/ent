@@ -18,7 +18,6 @@ func TestRemoveLastQueryBase(t *testing.T) {
 	root := t.TempDir()
 	cfg, err := codegen.NewTestConfig(path.Join(root, "src/schema"), "", &codegen.CodegenConfig{})
 	require.NoError(t, err)
-	var previous *schema.Schema
 	generate := func(edges string) {
 		t.Helper()
 		current := testhelper.ParseSchemaForTest(t, map[string]string{
@@ -27,10 +26,10 @@ func TestRemoveLastQueryBase(t *testing.T) {
 				export default new EntSchema({ fields: { name: StringType() }, edges: [` + edges + `] });
 			`),
 		})
-		p, err := codegen.NewCodegenProcessor(current, "", codegen.ProcessorConfig(cfg), codegen.FallbackSchema(previous), codegen.ForceWriteAll())
+		p, err := codegen.NewCodegenProcessor(current, "", codegen.ProcessorConfig(cfg), codegen.ForceWriteAll())
 		require.NoError(t, err)
 		require.NoError(t, p.Run([]codegen.Step{new(Step)}, "", codegen.DisablePrompts(), codegen.DisableFormat(), codegen.FromTest()))
-		previous = current
+		require.NoError(t, p.WriteSchema())
 	}
 
 	const friends = `{ name: "friends", schemaName: "User" }`

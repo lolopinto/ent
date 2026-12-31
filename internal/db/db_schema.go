@@ -608,13 +608,17 @@ func (s *dbSchema) addTable(table *dbTable) {
 }
 
 func (s *dbSchema) processSchema(cfg *codegen.Config) error {
+	return s.renderSchema(cfg, cfg.GetRootPathToConfigs())
+}
+
+func (s *dbSchema) renderSchema(cfg *codegen.Config, dir string) error {
 	if err := s.generateShemaTables(); err != nil {
 		return err
 	}
 	if err := s.checkExtensionLocations(); err != nil {
 		return err
 	}
-	return s.writeSchemaFile(cfg)
+	return s.writeSchemaFile(cfg, dir)
 }
 
 func (s *dbSchema) generateShemaTables() error {
@@ -895,7 +899,7 @@ func RunAlembicCommand(cfg *codegen.Config, command string, args ...string) erro
 	}
 }
 
-func (s *dbSchema) writeSchemaFile(cfg *codegen.Config) error {
+func (s *dbSchema) writeSchemaFile(cfg *codegen.Config, dir string) error {
 	data, err := s.getSchemaForTemplate(cfg)
 	if err != nil {
 		return err
@@ -906,7 +910,7 @@ func (s *dbSchema) writeSchemaFile(cfg *codegen.Config) error {
 			Data:         data,
 			TemplateFS:   templates,
 			TemplatePath: "db_schema.tmpl",
-			PathToFile:   fmt.Sprintf("%s/schema.py", s.cfg.GetRootPathToConfigs()),
+			PathToFile:   filepath.Join(dir, "schema.py"),
 		},
 	); err != nil {
 		return err

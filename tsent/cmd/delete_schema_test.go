@@ -1,7 +1,10 @@
 package cmd
 
 import (
+	"bufio"
+	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -25,10 +28,10 @@ func TestDeleteSchema(t *testing.T) {
 	t.Run("inverse association with root resolvers", func(t *testing.T) {
 		testDeleteSchema(t, bin, true)
 	})
-	t.Run("pending table rename", func(t *testing.T) {
-		testRejectRename(t, bin)
+	t.Run("clean state and cancellation", func(t *testing.T) {
+		testDeletionPreflight(t, bin)
 	})
-	t.Run("shared outputs and removed references", func(t *testing.T) {
+	t.Run("shared outputs and pattern queries", func(t *testing.T) {
 		testDeleteSharedOutputs(t, bin)
 	})
 }
@@ -125,10 +128,9 @@ func testDeleteSchema(t *testing.T, bin string, rootResolvers bool) {
 	require.FileExists(t, "src/ent/user.ts")
 	checkTables("contacts", "users")
 
-	if rootResolvers {
-		// Cleanup must work even without a saved codegen snapshot.
-		require.NoError(t, os.Remove(".ent/schema.json"))
-	}
+	// The command must leave unrelated files alone, even within the deleted package.
+	const manual = "src/ent/contact/actions/helper.ts"
+	require.NoError(t, os.WriteFile(manual, []byte("export const value = true;"), 0644))
 	log := run("delete_schema", "Contact", "--disable_prompts")
 	checkBackup(t, query, custom, log)
 	checkDeleted := func() {
@@ -137,7 +139,8 @@ func testDeleteSchema(t *testing.T, bin string, rootResolvers bool) {
 		checkTables("users")
 		require.NoFileExists(t, "src/schema/contact_schema.ts")
 		require.NoFileExists(t, "src/ent/contact.ts")
-		require.NoDirExists(t, "src/ent/generated/contact")
+		require.NoFileExists(t, "src/ent/generated/contact/actions/contact_builder.ts")
+		require.FileExists(t, manual)
 		require.NoFileExists(t, "src/graphql/generated/resolvers/contact_type.ts")
 		require.NoFileExists(t, "src/graphql/generated/mutations/mutation_type.ts")
 		require.NoFileExists(t, "src/graphql/generated/resolvers/contact_query_type.ts")
@@ -165,7 +168,11 @@ func testDeleteSchema(t *testing.T, bin string, rootResolvers bool) {
 	checkDeleted()
 
 	// The legacy unsuffixed schema filename must also work.
-	run("delete_schema", "User", "--disable_prompts")
+	cmd := exec.Command(bin, "delete_schema", "User")
+	cmd.Stdin = strings.NewReader("y\n")
+	out, err = cmd.CombinedOutput()
+	require.NoError(t, err, "%s", out)
+	require.Equal(t, 1, strings.Count(string(out), "Y/N"))
 	require.NoFileExists(t, "src/schema/user.ts")
 	require.NoFileExists(t, "src/ent/user.ts")
 	checkTables()
@@ -184,8 +191,8 @@ func checkBackup(t *testing.T, path string, want []byte, log string) {
 	require.Equal(t, want, saved)
 }
 
-func testRejectRename(t *testing.T, bin string) {
-	run, _ := setupDeleteSchema(t, bin)
+func testDeletionPreflight(t *testing.T, bin string) {
+	run, typecheck := setupDeleteSchema(t, bin)
 	source := testhelper.GetCodeWithSchema(`
 		import { EntSchema, StringType } from "{schema}";
 		export default new EntSchema({ fields: { name: StringType() } });
@@ -200,28 +207,123 @@ func testRejectRename(t *testing.T, bin string) {
 	_, err = db.Exec(`INSERT INTO users (id, created_at, updated_at, name)
 		VALUES ('11111111-1111-4111-8111-111111111111', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 'preserved')`)
 	require.NoError(t, err)
-	snapshot, err := os.ReadFile(".ent/schema.json")
-	require.NoError(t, err)
+	read := func(path string) []byte {
+		t.Helper()
+		b, err := os.ReadFile(path)
+		require.NoError(t, err)
+		return b
+	}
+	const snapshot = ".ent/schema.json"
+	const contact = "src/schema/contact_schema.ts"
+	const user = "src/schema/user_schema.ts"
+	clean := read(snapshot)
+	reject := func(answer, reason string) {
+		t.Helper()
+		original := map[string][]byte{}
+		for _, f := range []string{contact, user, "src/ent/contact.ts", "src/schema/schema.py", "src/graphql/generated/schema.gql"} {
+			original[f] = read(f)
+		}
+		if _, err := os.Stat(snapshot); err == nil {
+			original[snapshot] = read(snapshot)
+		}
+		args := []string{"delete_schema", "Contact"}
+		if answer == "" {
+			args = append(args, "--disable_prompts")
+		}
+		cmd := exec.Command(bin, args...)
+		cmd.Stdin = strings.NewReader(answer)
+		out, err := cmd.CombinedOutput()
+		require.Error(t, err, "%s", out)
+		require.Contains(t, string(out), reason)
+		if answer == "" {
+			require.NotContains(t, string(out), "Y/N")
+		}
+		for path, want := range original {
+			require.Equal(t, want, read(path), path)
+		}
+		var name string
+		require.NoError(t, db.Get(&name, "SELECT name FROM users"))
+		require.Equal(t, "preserved", name)
+		var count int
+		require.NoError(t, db.Get(&count, "SELECT count(*) FROM contacts"))
+	}
+
+	reject("n\n", "Y/N")
+	require.NoError(t, os.WriteFile("ent.yml", []byte("codegen:\n  userOverridenFiles: [src/ent/contact.ts]\n"), 0644))
+	reject("", "overridden file src/ent/contact.ts")
+	require.NoError(t, os.Remove("ent.yml"))
 	renamed := strings.Replace(source, "fields:", `tableName: "members", fields:`, 1)
-	require.NoError(t, os.WriteFile("src/schema/user_schema.ts", []byte(renamed), 0644))
+	require.NoError(t, os.WriteFile(user, []byte(renamed), 0644))
+	reject("", "schema.json")
+	require.NoError(t, os.Remove(snapshot))
+	reject("", "schema.json")
+	require.NoFileExists(t, snapshot)
+	require.NoError(t, os.WriteFile(snapshot, clean, 0644))
+	pending := strings.Replace(source, "fields: {", "fields: { email: StringType(),", 1)
+	require.NoError(t, os.WriteFile(user, []byte(pending), 0644))
+	reject("", "schema.json")
+	require.NoError(t, os.WriteFile(user, []byte(source), 0644))
+
+	// Pulled migrations can leave the ignored local snapshot behind the DB.
+	var stale map[string]any
+	require.NoError(t, json.Unmarshal(clean, &stale))
+	delete(stale["schemas"].(map[string]any), "Contact")
+	data, err := json.Marshal(stale)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(snapshot, data, 0644))
+	run("upgrade")
+	reject("", "schema.json")
+	require.NoError(t, os.WriteFile(snapshot, clean, 0644))
+
+	// A current snapshot alone cannot rule out destructive changes in the DB.
+	waiting := exec.Command(bin, "delete_schema", "Contact")
+	stdin, err := waiting.StdinPipe()
+	require.NoError(t, err)
+	stdout, err := waiting.StdoutPipe()
+	require.NoError(t, err)
+	require.NoError(t, waiting.Start())
+	defer stdin.Close()
+	reader := bufio.NewReader(stdout)
+	_, err = reader.ReadString('\n')
+	require.NoError(t, err)
+	question, err := reader.ReadString(':')
+	require.NoError(t, err)
+	require.Contains(t, question, "Y/N")
+	_, err = db.Exec("CREATE TABLE unrelated (id INTEGER PRIMARY KEY)")
+	require.NoError(t, err)
+	_, err = stdin.Write([]byte("y\n"))
+	require.NoError(t, err)
+	message, err := io.ReadAll(reader)
+	require.NoError(t, err)
+	require.Error(t, waiting.Wait())
+	require.Contains(t, string(message), "unrelated")
+	require.Equal(t, clean, read(snapshot))
+	require.Equal(t, source, string(read(contact)))
+
+	reject("", "unrelated")
+	var count int
+	require.NoError(t, db.Get(&count, "SELECT count(*) FROM unrelated"))
+	_, err = db.Exec("DROP TABLE unrelated")
+	require.NoError(t, err)
+
+	// Force a GraphQL output failure after the migration. A failed command
+	// must say what committed and leave the prior schema snapshot available.
+	const output = "src/graphql/generated/schema.gql"
+	require.NoError(t, os.Remove(output))
+	require.NoError(t, os.Mkdir(output, 0755))
 	out, err := exec.Command(bin, "delete_schema", "Contact", "--disable_prompts").CombinedOutput()
 	require.Error(t, err, "%s", out)
-	require.Contains(t, string(out), "cannot change table name for node User")
-	var name string
-	require.NoError(t, db.Get(&name, "SELECT name FROM users"))
-	require.Equal(t, "preserved", name)
-	var count int
-	require.NoError(t, db.Get(&count, "SELECT count(*) FROM contacts"))
-	for path, want := range map[string][]byte{
-		".ent/schema.json":             snapshot,
-		"src/schema/contact_schema.ts": []byte(source),
-		"src/schema/user_schema.ts":    []byte(renamed),
-	} {
-		got, err := os.ReadFile(path)
-		require.NoError(t, err)
-		require.Equal(t, want, got, path)
-	}
-	require.FileExists(t, "src/ent/contact.ts")
+	require.Contains(t, string(out), "database migration succeeded")
+	require.Equal(t, clean, read(snapshot))
+	checkBackup(t, contact, []byte(source), string(out))
+	require.NoError(t, db.Get(&count, "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='contacts'"))
+	require.Zero(t, count)
+
+	require.NoError(t, os.Remove(output))
+	run("codegen", "--write-all")
+	run("detect_dangling", "--delete")
+	require.NotContains(t, string(read(snapshot)), "Contact")
+	typecheck()
 }
 
 func testDeleteSharedOutputs(t *testing.T, bin string) {
@@ -233,7 +335,11 @@ func testDeleteSharedOutputs(t *testing.T, bin string) {
 	}
 	write("patterns/feedback", `
 		import { StringType } from "{schema}";
-		export const feedback = { name: "feedback", fields: { score: StringType() } };
+		export const feedback = {
+			name: "feedback", fields: { score: StringType() },
+			edges: [{ name: "likers", schemaName: "User", edgeConstName: "ObjectToLikers",
+				inverseEdge: { name: "likes", edgeConstName: "UserToLikes" } }],
+		};
 	`)
 	write("contact_schema", `
 		import { EntSchema, StringType, StructType, ActionOperation } from "{schema}";
@@ -249,43 +355,35 @@ func testDeleteSharedOutputs(t *testing.T, bin string) {
 		import { feedback } from "./patterns/feedback.js";
 		export default new EntSchema({ patterns: [feedback], fields: { body: StringType() } });
 	`)
-	const user = `
-		import { ActionOperation, EntSchema, StringType } from "{schema}";
-		export default new EntSchema({ fields: { name: StringType() }, %s });
-	`
-	write("user_schema", fmt.Sprintf(user, `
-		edges: [{ name: "contacts", schemaName: "Contact" }],
-		actions: [{ operation: ActionOperation.Create }],
-	`))
+	write("user_schema", `
+		import { EntSchema, StringType } from "{schema}";
+		export default new EntSchema({ fields: { name: StringType() } });
+	`)
 	run("codegen")
 	obsolete := []string{
 		"src/graphql/generated/mutations/input/contact_details_input_type.ts",
 		"src/graphql/generated/resolvers/contact_details_type.ts",
 		"src/graphql/generated/resolvers/can_viewer_do_query_type.ts",
 		"src/graphql/generated/resolvers/feedback_type.ts",
-		"src/graphql/generated/resolvers/user/user_to_contacts_connection_type.ts",
-		"src/ent/generated/user_query_base.ts",
 	}
 	for _, f := range obsolete {
 		require.FileExists(t, f)
 	}
 	const mixin = "src/ent/mixins/feedback.ts"
-	const query = "src/ent/user/query/user_to_contacts_query.ts"
-	const action = "src/ent/user/actions/create_user_action.ts"
+	const query = "src/ent/patterns/query/object_to_likers_query.ts"
 	custom, err := os.ReadFile(mixin)
 	require.NoError(t, err)
 	custom = append(custom, []byte("\nexport const customLogic = true;\n")...)
 	require.NoError(t, os.WriteFile(mixin, custom, 0644))
 	original, err := os.ReadFile(query)
 	require.NoError(t, err)
-	originalAction, err := os.ReadFile(action)
-	require.NoError(t, err)
+	original = append(original, []byte("\n// retained pattern customization\n")...)
+	require.NoError(t, os.WriteFile(query, original, 0644))
 
-	// Pending changes on the surviving node have not been through codegen yet.
-	write("user_schema", fmt.Sprintf(user, ""))
-	log := run("delete_schema", "Contact", "--disable_prompts")
-	checkBackup(t, query, original, log)
-	checkBackup(t, action, originalAction, log)
+	run("delete_schema", "Contact", "--disable_prompts")
+	got, err := os.ReadFile(query)
+	require.NoError(t, err)
+	require.Equal(t, original, got)
 	for _, f := range obsolete {
 		require.NoFileExists(t, f)
 	}
@@ -296,9 +394,12 @@ func testDeleteSharedOutputs(t *testing.T, bin string) {
 	require.NoError(t, err)
 	require.Equal(t, custom, b)
 
-	log = run("delete_schema", "Message", "--disable_prompts")
+	log := run("delete_schema", "Message", "--disable_prompts")
+	checkBackup(t, query, original, log)
 	checkBackup(t, mixin, custom, log)
 	require.FileExists(t, "src/schema/patterns/feedback.ts")
 	require.NoFileExists(t, "src/ent/generated/mixins/feedback_base.ts")
+	typecheck()
+	run("codegen", "--write-all")
 	typecheck()
 }

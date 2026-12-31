@@ -31,3 +31,22 @@ func TestRemoveIfGenerated(t *testing.T) {
 	require.FileExists(t, filepath.Join(root, "override.ts"))
 	require.FileExists(t, filepath.Join(root, "manual.ts"))
 }
+
+func TestBackupRemovedFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "query.ts")
+	require.NoError(t, file.BackupRemovedFile(path))
+	for _, content := range []string{"original", "recreated"} {
+		require.NoError(t, os.WriteFile(path, []byte(content), 0644))
+		require.NoError(t, file.BackupRemovedFile(path))
+		require.NoFileExists(t, path)
+	}
+	backups, err := filepath.Glob(path + ".*.bak")
+	require.NoError(t, err)
+	var got []string
+	for _, backup := range backups {
+		b, err := os.ReadFile(backup)
+		require.NoError(t, err)
+		got = append(got, string(b))
+	}
+	require.ElementsMatch(t, []string{"original", "recreated"}, got)
+}

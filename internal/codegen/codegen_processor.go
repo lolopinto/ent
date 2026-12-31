@@ -2,6 +2,7 @@ package codegen
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -375,7 +376,6 @@ type StepWithPostProcess interface {
 }
 
 type constructOption struct {
-	fallbackSchema *schema.Schema
 	debugMode      bool
 	debugFilesMode bool
 	writeAll       bool
@@ -408,14 +408,6 @@ func BuildInfo(bi *build_info.BuildInfo) ConstructOption {
 func ProcessorConfig(cfg *Config) ConstructOption {
 	return func(opt *constructOption) {
 		opt.cfg = cfg
-	}
-}
-
-// FallbackSchema supplies the pre-edit graph only when there is no saved snapshot.
-// A destructive command must not ignore an unreadable snapshot or pending edits.
-func FallbackSchema(s *schema.Schema) ConstructOption {
-	return func(opt *constructOption) {
-		opt.fallbackSchema = s
 	}
 }
 
@@ -459,13 +451,7 @@ func NewCodegenProcessor(currentSchema *schema.Schema, configPath string, option
 	cfg.SetDebugMode(opt.debugMode)
 	cfg.SetDebugFilesMode(opt.debugFilesMode)
 
-	existingSchema, err := parseExistingSchema(cfg, opt.buildInfo)
-	if err != nil && opt.fallbackSchema != nil {
-		return nil, fmt.Errorf("cannot validate against %s: %w", cfg.GetPathToSchemaFile(), err)
-	}
-	if existingSchema == nil {
-		existingSchema = opt.fallbackSchema
-	}
+	existingSchema := parseExistingSchema(cfg, opt.buildInfo)
 	changes, err := schema.CompareSchemas(existingSchema, currentSchema)
 
 	if err != nil {
@@ -519,6 +505,39 @@ func NewCodegenProcessor(currentSchema *schema.Schema, configPath string, option
 	}, nil
 }
 
+// CheckSchemaSnapshot requires the exact input recorded by WriteSchema.
+// CompareSchemas is an optimization for incremental writes and deliberately
+// ignores some inputs. It cannot establish a clean state for destructive work.
+func CheckSchemaSnapshot(cfg *Config, current *schema.Schema) error {
+	name := cfg.GetPathToSchemaFile()
+	saved, err := os.ReadFile(name)
+	if err != nil {
+		return fmt.Errorf("cannot verify schema snapshot: %w", err)
+	}
+	b, err := json.Marshal(current.GetInputSchema())
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(saved, b) {
+		return fmt.Errorf("schema inputs differ from %s", name)
+	}
+	return nil
+}
+
+// NewFullProcessor runs a prevalidated plan. The caller owns removal of obsolete
+// files, so incremental deletes must not run alongside the full regeneration.
+func NewFullProcessor(cfg *Config, s *schema.Schema) *Processor {
+	cfg.SetUseChanges(false)
+	cfg.SetWriteAll(true)
+	return &Processor{
+		Config:    cfg,
+		Schema:    s,
+		ChangeMap: make(change.ChangeMap),
+		opt:       &option{},
+		debugMode: cfg.DebugMode(),
+	}
+}
+
 func NewTestCodegenProcessor(configPath string, s *schema.Schema, codegenCfg *CodegenConfig) (*Processor, error) {
 	cfg, err := NewTestConfig(configPath, "", codegenCfg)
 	if err != nil {
@@ -540,18 +559,20 @@ func FormatTS(cfg *Config) error {
 	return p.FormatTS()
 }
 
-func parseExistingSchema(cfg *Config, buildInfo *build_info.BuildInfo) (*schema.Schema, error) {
-	b, err := os.ReadFile(cfg.GetPathToSchemaFile())
-	if os.IsNotExist(err) {
-		return nil, nil
+func parseExistingSchema(cfg *Config, buildInfo *build_info.BuildInfo) *schema.Schema {
+	filepath := cfg.GetPathToSchemaFile()
+	fi, _ := os.Stat(filepath)
+	if fi == nil {
+		return nil
 	}
+	b, err := os.ReadFile(filepath)
 	if err != nil {
-		return nil, err
+		return nil
 	}
 
 	existingSchema, err := input.ParseSchema(b)
 	if err != nil {
-		return nil, err
+		return nil
 	}
 
 	mutationName := codegenapi.DefaultGraphQLMutationName
@@ -563,5 +584,6 @@ func parseExistingSchema(cfg *Config, buildInfo *build_info.BuildInfo) (*schema.
 		schemaCfg = cfg.Clone()
 		schemaCfg.OverrideGraphQLMutationName(mutationName)
 	}
-	return schema.ParseFromInputSchema(schemaCfg, existingSchema, base.TypeScript)
+	s, _ := schema.ParseFromInputSchema(schemaCfg, existingSchema, base.TypeScript)
+	return s
 }

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
+	"strings"
 
 	"github.com/lolopinto/ent/internal/codegen"
 	"github.com/lolopinto/ent/internal/db"
@@ -25,177 +27,168 @@ var deleteSchemaInfo deleteSchemaArgs
 var deleteSchemaCmd = &cobra.Command{
 	Use:   "delete_schema",
 	Short: "deletes the given schema",
-	Args:  cobra.MinimumNArgs(1),
+	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		schemaName := args[0]
-		s, err := parseSchemaNoConfig()
+		plan, err := planSchemaDeletion(args[0])
 		if err != nil {
 			return err
 		}
-
-		nodeData, err := s.GetNodeDataForNode(schemaName)
-		if err != nil {
-			return fmt.Errorf("could not find schema %s", schemaName)
-		}
-
+		fmt.Printf("Deleting %s will drop these tables and all their data: %s\n", args[0], strings.Join(plan.migration.Tables, ", "))
 		if !deleteSchemaInfo.disablePrompts {
 			p := &prompt.YesNoQuestion{
-				Question:  fmt.Sprintf("Delete the '%s' schema, its files and its database table? Y/N:", schemaName),
+				Question:  "Delete the schema, its files and these tables? Y/N: ",
 				NoHandler: prompt.ExitHandler,
 			}
-
 			if err := prompt.HandlePrompts([]prompt.Prompt{p}); err != nil {
 				return err
 			}
-		}
-
-		processor, err := prepareSchemaDeletion(s, schemaName, nodeData.GetSchemaPath()+".ts")
-		if err != nil {
-			return err
-		}
-		if err := deleteFiles(nodeData); err != nil {
-			return err
-		}
-		if err := deleteFolders(nodeData); err != nil {
-			return err
-		}
-
-		steps := []codegen.Step{
-			new(db.Step),
-			&tscode.Step{BackupRemovedFiles: true},
-		}
-
-		// db change and then run codegen again for just ent
-		// do graphql later separately so that custom graphql isn't run yet
-		// since it's done in the pre-process step and we want that only
-		// to be run after the ent code is good
-		if err := processor.Run(steps, ""); err != nil {
-			return err
-		}
-
-		// run codegen for graphql now that ent code has been changed
-		// can do custom graphql now
-		steps2 := []codegen.Step{
-			new(graphql.TSStep),
-		}
-		if err := processor.Run(steps2, ""); err != nil {
-			return err
-		}
-
-		// A full generation records every output. Some outputs (shared pattern
-		// unions, struct inputs, canViewerDo) don't belong to a single node.
-		obsolete, err := danglingFiles(processor.Config)
-		if err != nil {
-			return err
-		}
-		for _, rel := range obsolete {
-			name := filepath.Join(processor.Config.GetAbsPathToRoot(), rel)
-			if err := file.RemoveIfGenerated(processor.Config, name); err != nil {
+			// The user may have left the prompt open while another process
+			// edited a schema or migrated the database. Revalidate before
+			// auto_schema computes the actual migration from the live DB.
+			current, err := planSchemaDeletion(args[0])
+			if err != nil {
 				return err
 			}
+			if !reflect.DeepEqual(current.migration, plan.migration) ||
+				!reflect.DeepEqual(current.editable, plan.editable) ||
+				!reflect.DeepEqual(current.processor.Schema.GetInputSchema(), plan.processor.Schema.GetInputSchema()) {
+				return fmt.Errorf("deletion plan changed during confirmation, please retry")
+			}
+			plan = current
 		}
-		return nil
+		return plan.apply()
 	},
 }
 
-func prepareSchemaDeletion(before *schema.Schema, name, source string) (*codegen.Processor, error) {
-	// Move the exact source out of the reader's *.ts glob until we know the
-	// remaining schemas are valid. Another schema may still reference it.
+type schemaDeletion struct {
+	processor *codegen.Processor
+	migration *db.DeletionPlan
+	editable  []string
+}
+
+func planSchemaDeletion(name string) (*schemaDeletion, error) {
+	cfg, err := codegen.NewConfig("src/schema", "")
+	if err != nil {
+		return nil, err
+	}
+	cfg.SetDebugFilesMode(rootInfo.debugFiles)
+	before, err := parseSchemaFromConfig(cfg)
+	if err != nil {
+		return nil, err
+	}
+	node, err := before.GetNodeDataForNode(name)
+	if err != nil {
+		return nil, fmt.Errorf("could not find schema %s", name)
+	}
+	if err := codegen.CheckSchemaSnapshot(cfg, before); err != nil {
+		return nil, fmt.Errorf("%w. Review pending changes and run tsent codegen before deleting a schema", err)
+	}
+	source := filepath.Join(cfg.GetAbsPathToRoot(), node.GetSchemaPath()+".ts")
+	after, err := parseWithoutSource(cfg, source)
+	if err != nil {
+		return nil, err
+	}
+	// Imports and computed inputs must not change surviving declarations.
+	old, next := before.GetInputSchema(), after.GetInputSchema()
+	if next.Nodes[name] != nil || len(old.Nodes) != len(next.Nodes)+1 ||
+		!reflect.DeepEqual(old.GlobalSchema, next.GlobalSchema) || !reflect.DeepEqual(old.SharedRevisions, next.SharedRevisions) {
+		return nil, fmt.Errorf("removing %s must delete only the %s schema", source, name)
+	}
+	for key, n := range next.Nodes {
+		if !reflect.DeepEqual(old.Nodes[key], n) {
+			return nil, fmt.Errorf("removing %s would also change %s", source, key)
+		}
+	}
+	for key, pattern := range next.Patterns {
+		if !reflect.DeepEqual(old.Patterns[key], pattern) {
+			return nil, fmt.Errorf("removing %s would also change pattern %s", source, key)
+		}
+	}
+	editable := append([]string{source}, tscode.ObsoleteEditableFiles(cfg, before, after)...)
+	for _, path := range editable {
+		info, err := os.Lstat(path)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		rel, err := filepath.Rel(cfg.GetAbsPathToRoot(), path)
+		if err != nil {
+			return nil, err
+		}
+		if cfg.GetUserOverridenFiles()[rel] {
+			return nil, fmt.Errorf("cannot remove overridden file %s, review the override before deleting the schema", rel)
+		}
+		if !info.Mode().IsRegular() {
+			return nil, fmt.Errorf("expected a regular file at %s", path)
+		}
+	}
+	migration, err := db.PlanDeletion(cfg, before, after, node.TableName)
+	if err != nil {
+		return nil, fmt.Errorf("cannot plan deletion: %w. Resolve pending database changes first", err)
+	}
+	return &schemaDeletion{
+		processor: codegen.NewFullProcessor(cfg, after),
+		migration: migration,
+		editable:  editable,
+	}, nil
+}
+
+// Run the real schema reader so references, inherited edges and last-use
+// patterns resolve exactly as they will on the next codegen. Always restore
+// the source before prompting, including on parse failure.
+func parseWithoutSource(cfg *codegen.Config, source string) (remaining *schema.Schema, err error) {
 	dir, err := os.MkdirTemp(filepath.Dir(source), ".delete-schema-")
 	if err != nil {
 		return nil, err
 	}
-	defer os.Remove(dir) // Keep the backup if restoring it fails.
+	defer os.Remove(dir) // keep the original if restoring it fails
 	backup := filepath.Join(dir, filepath.Base(source))
 	if err := os.Rename(source, backup); err != nil {
 		return nil, err
 	}
+	defer func() { err = errors.Join(err, os.Rename(backup, source)) }()
+	return parseSchemaFromConfig(cfg)
+}
 
-	// Rebuild both the resolved graph and the input saved in .ent/schema.json.
-	remaining, err := parseSchemaNoConfig()
-	if err == nil && remaining.NodeNameExists(name) {
-		err = fmt.Errorf("schema %s is still defined without %s", name, source)
+func (d *schemaDeletion) apply() error {
+	p := d.processor
+	// Keep sources intact until the migration succeeds.
+	if err := d.migration.Apply(p); err != nil {
+		return fmt.Errorf("migration failed, sources retained: %w. Inspect migration status before retrying", err)
 	}
-	// Constructing the processor validates pending edits against .ent/schema.json
-	// (including table renames). Keep the source recoverable until that succeeds.
-	var processor *codegen.Processor
-	if err == nil {
-		opts := []codegen.ConstructOption{codegen.FallbackSchema(before), codegen.ForceWriteAll()}
-		if rootInfo.debugFiles {
-			opts = append(opts, codegen.DebugFileMode())
+	if err := d.regenerate(); err != nil {
+		return fmt.Errorf("database migration succeeded but regeneration failed: %w. Check the .bak files, fix the error and regenerate before making further schema changes", err)
+	}
+	return nil
+}
+
+func (d *schemaDeletion) regenerate() error {
+	p := d.processor
+	for _, path := range d.editable {
+		if err := file.BackupRemovedFile(path); err != nil {
+			return err
 		}
-		processor, err = codegen.NewCodegenProcessor(remaining, "src/schema", opts...)
 	}
-	if err == nil {
-		err = os.Remove(backup)
+	// Custom GraphQL preprocessing loads the newly generated Ent classes.
+	if err := new(tscode.Step).ProcessData(p); err != nil {
+		return err
 	}
+	if err := p.Run([]codegen.Step{new(graphql.TSStep)}, "", codegen.DisablePrompts(), codegen.DisableFormat()); err != nil {
+		return err
+	}
+	obsolete, err := danglingFiles(p.Config)
 	if err != nil {
-		return nil, errors.Join(err, os.Rename(backup, source))
+		return err
 	}
-	return processor, nil
-}
-
-func deleteFiles(nodeData *schema.NodeData) error {
-	files := getFiles(nodeData)
-	for _, file := range files {
-		fi, err := os.Stat(file)
-		if os.IsNotExist(err) {
-			continue
-		}
-		if err != nil {
-			return err
-		}
-		if fi.IsDir() {
-			return fmt.Errorf("%s is a directory, expected it to be a file. cannot delete", file)
-		}
-		if err := os.Remove(file); err != nil {
+	for _, rel := range obsolete {
+		if err := file.RemoveIfGenerated(p.Config, filepath.Join(p.Config.GetAbsPathToRoot(), rel)); err != nil {
 			return err
 		}
 	}
-	return nil
-}
-
-func deleteFolders(nodeData *schema.NodeData) error {
-	folders := getFolders(nodeData)
-	for _, folder := range folders {
-		fi, err := os.Stat(folder)
-		if os.IsNotExist(err) {
-			continue
-		}
-		if err != nil {
-			return err
-		}
-		if !fi.IsDir() {
-			return fmt.Errorf("%s is not a directory, expected it to be one. cannot delete", folder)
-		}
-		if err := os.RemoveAll(folder); err != nil {
-			return err
-		}
+	if err := p.FormatTS(); err != nil {
+		return err
 	}
-	return nil
-}
-
-func getFiles(nodeData *schema.NodeData) []string {
-	packageName := nodeData.PackageName
-	ret := []string{
-		fmt.Sprintf("src/ent/generated/%s_base.ts", packageName),
-		fmt.Sprintf("src/ent/generated/%s_query_base.ts", packageName),
-		fmt.Sprintf("src/ent/%s.ts", packageName),
-		fmt.Sprintf("src/graphql/generated/resolvers/%s_type.ts", packageName),
-		fmt.Sprintf("src/graphql/generated/resolvers/%s_query_type.ts", packageName),
-	}
-
-	return ret
-}
-
-func getFolders(nodeData *schema.NodeData) []string {
-	packageName := nodeData.PackageName
-	ret := []string{
-		fmt.Sprintf("src/ent/%s", packageName),
-		fmt.Sprintf("src/ent/generated/%s", packageName),
-		fmt.Sprintf("src/graphql/generated/resolvers/%s", packageName),
-		fmt.Sprintf("src/graphql/generated/mutations/%s", packageName),
-	}
-
-	return ret
+	return p.WriteSchema()
 }

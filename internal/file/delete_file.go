@@ -75,3 +75,28 @@ func GetDeleteFileFunction(cfg Config, fileName string) func() error {
 		return nil
 	}
 }
+
+// BackupRemovedFile preserves custom code outside the TypeScript compilation.
+func BackupRemovedFile(name string) error {
+	if _, err := os.Lstat(name); os.IsNotExist(err) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	// Write-once files may contain user code. Keep the file next
+	// to its original path but outside the TypeScript compilation.
+	backup, err := os.CreateTemp(filepath.Dir(name), filepath.Base(name)+".*.bak")
+	if err != nil {
+		return err
+	}
+	if err := backup.Close(); err != nil {
+		os.Remove(backup.Name())
+		return err
+	}
+	if err := os.Rename(name, backup.Name()); err != nil {
+		os.Remove(backup.Name())
+		return err
+	}
+	fmt.Printf("Saved obsolete file %s as %s\n", name, backup.Name())
+	return nil
+}

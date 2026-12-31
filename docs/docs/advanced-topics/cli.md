@@ -288,16 +288,29 @@ tsent prune_schemas --prefix ent_dev --force
 
 ## delete_schema
 
-Deletes the schema source and associated Ent files, regenerates GraphQL, and
-drops the database table **including its data**. Remove references from other
-schemas first. Ent checks the remaining schemas against `.ent/schema.json`
-when present. If parsing or validation fails, including a pending table rename,
-Ent restores the source file and stops before changing the database.
+Deletes one schema and **drops its database table and all its data**.
+Ent lists the tables it will drop, including any association tables that lose
+their last owner, and asks for confirmation once.
 
-Ent removes obsolete generated files after regeneration. If a surviving
-entity loses a query or action, or the last entity using a mixin is deleted,
-Ent moves the obsolete editable file to a unique `.bak` path beside the original
-and prints that path. Review the backup for custom logic before discarding it.
+Start with a clean schema and database. Remove references from other schemas,
+review those edits and run `tsent codegen` to apply them first. Deletion stops
+if the saved `.ent/schema.json` is missing or stale, the database differs from
+the current schema, or another schema still depends on the target. This can
+happen after pulling migrations, even after `tsent upgrade`. Review any pending
+changes before running codegen to refresh the snapshot. `--disable_prompts`
+skips only the confirmation.
+
+After migration, Ent saves the schema source and obsolete editable files as
+unique `.bak` files beside their originals. This includes customized actions,
+inverse queries, and mixins and pattern queries that lost their last owner.
+Ent prints the backup paths, regenerates Ent and GraphQL, and removes obsolete
+generated files. **The backups contain code only.** They cannot restore rows.
+
+If regeneration fails after the migration, the command reports that the
+database has changed and retains the previous schema snapshot. Check the
+migration and backups before continuing. With surviving schemas, fix the
+reported error, run `tsent codegen --write-all` and review `tsent detect_dangling`
+for stale outputs before compiling.
 
 ```shell
 tsent delete_schema Holiday

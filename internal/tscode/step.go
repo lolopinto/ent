@@ -3,7 +3,6 @@ package tscode
 import (
 	"embed"
 	"fmt"
-	"os"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -35,11 +34,9 @@ import (
 var templates embed.FS
 
 type Step struct {
-	// Preserve write-once files outside the entity selected for deletion.
-	BackupRemovedFiles bool
-	m                  sync.Mutex
-	nodeTypes          []*enum.Data
-	edgeTypes          []*enum.Data
+	m         sync.Mutex
+	nodeTypes []*enum.Data
+	edgeTypes []*enum.Data
 }
 
 func (s *Step) Name() string {
@@ -327,7 +324,7 @@ func (s *Step) processDeletedPatterns(processor *codegen.Processor) fns.Function
 			base := getFilePathForMixinBase(processor.Config, pattern.GetMixinBaseFile())
 			builder := getFilePathForMixinBuilderFile(processor.Config, k)
 			ret = append(ret,
-				s.removeEditableFile(processor.Config, getFilePathForMixin(processor.Config, k)),
+				file.GetDeleteFileFunction(processor.Config, getFilePathForMixin(processor.Config, k)),
 				func() error { return file.RemoveGeneratedFile(processor.Config, base) },
 				func() error { return file.RemoveGeneratedFile(processor.Config, builder) },
 			)
@@ -342,7 +339,7 @@ func (s *Step) processActions(processor *codegen.Processor, nodeData *schema.Nod
 
 	for k := range opts.deletedActionFiles {
 		ret = append(ret, file.GetDeleteFileFunction(processor.Config, getFilePathForActionBaseFile(processor.Config, nodeData, k)))
-		ret = append(ret, s.removeEditableFile(processor.Config, getFilePathForActionFile(processor.Config, nodeData, k)))
+		ret = append(ret, file.GetDeleteFileFunction(processor.Config, getFilePathForActionFile(processor.Config, nodeData, k)))
 	}
 
 	if len(nodeData.ActionInfo.Actions) == 0 {
@@ -403,7 +400,7 @@ func (s *Step) processEdges(processor *codegen.Processor, nodeData *schema.NodeD
 
 	for k := range opts.deletedEdgeFiles {
 		name := getFilePathForEdgeQueryFile(processor.Config, nodeData, k)
-		ret = append(ret, s.removeEditableFile(processor.Config, name))
+		ret = append(ret, file.GetDeleteFileFunction(processor.Config, name))
 	}
 
 	// edges with QueryLoaderFactory
@@ -418,37 +415,6 @@ func (s *Step) processEdges(processor *codegen.Processor, nodeData *schema.NodeD
 		}
 	}
 	return ret
-}
-
-func (s *Step) removeEditableFile(cfg *codegen.Config, name string) func() error {
-	if !s.BackupRemovedFiles {
-		return file.GetDeleteFileFunction(cfg, name)
-	}
-	return func() error { return backupRemovedFile(name) }
-}
-
-func backupRemovedFile(name string) error {
-	if _, err := os.Lstat(name); os.IsNotExist(err) {
-		return nil
-	} else if err != nil {
-		return err
-	}
-	// Write-once files may contain user code. Keep the file next
-	// to its original path but outside the TypeScript compilation.
-	backup, err := os.CreateTemp(filepath.Dir(name), filepath.Base(name)+".*.bak")
-	if err != nil {
-		return err
-	}
-	if err := backup.Close(); err != nil {
-		os.Remove(backup.Name())
-		return err
-	}
-	if err := os.Rename(name, backup.Name()); err != nil {
-		os.Remove(backup.Name())
-		return err
-	}
-	fmt.Printf("Saved obsolete file %s as %s\n", name, backup.Name())
-	return nil
 }
 
 func (s *Step) ProcessData(processor *codegen.Processor) error {

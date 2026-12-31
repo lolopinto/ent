@@ -516,7 +516,7 @@ func (p *TSStep) writeBaseFiles(processor *codegen.Processor, s *gqlSchema) erro
 	// a plain codegen run can recover from stale on-disk generated files even when the
 	// change detector thinks nothing changed.
 	if !s.hasMutations {
-		if err := file.RemoveGeneratedFile(processor.Config, getMutationFilePath(processor.Config)); err != nil {
+		if err := file.RemoveIfGenerated(processor.Config, getMutationFilePath(processor.Config)); err != nil {
 			return err
 		}
 	}
