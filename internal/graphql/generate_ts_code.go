@@ -1997,9 +1997,8 @@ func otherObjectIsInput(node *gqlNode) bool {
 }
 
 type resolverExportLine struct {
-	Path      string
-	Export    string
-	ExportAll bool
+	Path   string
+	Export string // Bun also needs an explicit re-export of the primary resolver.
 }
 
 func getSortedLines(s *gqlSchema, cfg *codegen.Config) ([]resolverExportLine, error) {
@@ -2008,18 +2007,18 @@ func getSortedLines(s *gqlSchema, cfg *codegen.Config) ([]resolverExportLine, er
 	return lines, nil
 }
 
-func getResolverExportLine(path string, namedExport bool) resolverExportLine {
-	base := strings.TrimSuffix(filepath.Base(path), ".ts")
-	if base == "enums_type" || !namedExport {
-		return resolverExportLine{
-			Path:      path,
-			ExportAll: true,
+// Use the same identifiers as the templates. Snake-case paths lose the
+// capitalization of names such as EmployeePTOSettingsType.
+func (obj *gqlobjectData) resolverExport() string {
+	if field := obj.FieldConfig; field != nil && field.Exported {
+		return field.Name
+	}
+	for _, typ := range obj.GQLNodes {
+		if typ.Exported && typ.Node == obj.Node {
+			return typ.Type
 		}
 	}
-	return resolverExportLine{
-		Path:   path,
-		Export: names.ToClassType(strings.Split(base, "_")...),
-	}
+	return ""
 }
 
 func getLocalResolverLinesFromDisk(cfg *codegen.Config) []resolverExportLine {
@@ -2057,7 +2056,7 @@ func getLocalResolverLinesFromDisk(cfg *codegen.Config) []resolverExportLine {
 		if err != nil {
 			return err
 		}
-		lines = append(lines, getResolverExportLine(strings.TrimSuffix(filepath.ToSlash(rel), ".ts"), false))
+		lines = append(lines, resolverExportLine{Path: strings.TrimSuffix(filepath.ToSlash(rel), ".ts")})
 		return nil
 	})
 	if err != nil {
@@ -2071,60 +2070,52 @@ func getLocalResolverLinesFromDisk(cfg *codegen.Config) []resolverExportLine {
 }
 
 func getSchemaResolverLines(s *gqlSchema, cfg *codegen.Config) []resolverExportLine {
-	var nodes []string
-	var conns []string
-	var otherObjs []string
-	for _, node := range s.otherObjects {
-		if otherObjectIsInput(node) {
-			continue
+	line := func(filePath, name string) resolverExportLine {
+		if cfg.Runtime() != codegenapi.RuntimeBun {
+			name = ""
 		}
-		otherObjs = append(otherObjs, trimPath(cfg, node.FilePath))
+		return resolverExportLine{Path: trimPath(cfg, filePath), Export: name}
 	}
-	for _, node := range s.nodes {
-		nodes = append(nodes, trimPath(cfg, node.FilePath))
-		for _, conn := range node.connections {
-			conns = append(conns, trimPath(cfg, conn.FilePath))
+	nodeLine := func(node *gqlNode) resolverExportLine {
+		return line(node.FilePath, node.ObjData.resolverExport())
+	}
+
+	var lines, nodes, conns, otherObjs, customQueries, rootQueryImports []resolverExportLine
+	if len(s.enums) > 0 {
+		lines = append(lines, line(getFilePathForEnums(cfg), ""))
+	}
+	for _, node := range s.otherObjects {
+		if !otherObjectIsInput(node) {
+			otherObjs = append(otherObjs, nodeLine(node))
 		}
 	}
 	for _, node := range s.unions {
-		otherObjs = append(otherObjs, trimPath(cfg, node.FilePath))
+		otherObjs = append(otherObjs, nodeLine(node))
 	}
 	for _, node := range s.interfaces {
-		otherObjs = append(otherObjs, trimPath(cfg, node.FilePath))
+		otherObjs = append(otherObjs, nodeLine(node))
 	}
-	var enums []string
-	if len(s.enums) > 0 {
-		enums = append(enums, trimPath(cfg, getFilePathForEnums(cfg)))
-	}
-
-	var customQueries []string
-	for _, node := range s.customQueries {
-		customQueries = append(customQueries, trimPath(cfg, node.FilePath))
+	for _, node := range s.nodes {
+		nodes = append(nodes, nodeLine(node))
 		for _, conn := range node.connections {
-			conns = append(conns, trimPath(cfg, conn.FilePath))
+			conns = append(conns, line(conn.FilePath, conn.ConnType))
 		}
 	}
-
-	var rootQueryImports []string
-	for _, rootQuery := range s.rootQueries {
-		rootQueryImports = append(rootQueryImports, trimPath(cfg, rootQuery.FilePath))
-	}
-
-	var lines []resolverExportLine
-	list := [][]string{
-		enums,
-		otherObjs,
-		nodes,
-		conns,
-		customQueries,
-		rootQueryImports,
-	}
-	namedExport := cfg.Runtime() == codegenapi.RuntimeBun
-	for _, l := range list {
-		sort.Strings(l)
-		for _, path := range l {
-			lines = append(lines, getResolverExportLine(path, namedExport))
+	for _, node := range s.customQueries {
+		customQueries = append(customQueries, nodeLine(node))
+		for _, conn := range node.connections {
+			conns = append(conns, line(conn.FilePath, conn.ConnType))
 		}
+	}
+	for _, query := range s.rootQueries {
+		rootQueryImports = append(rootQueryImports, line(query.FilePath, query.FieldConfig.Name))
+	}
+
+	for _, group := range [][]resolverExportLine{otherObjs, nodes, conns, customQueries, rootQueryImports} {
+		sort.Slice(group, func(i, j int) bool {
+			return group[i].Path < group[j].Path
+		})
+		lines = append(lines, group...)
 	}
 	return lines
 }

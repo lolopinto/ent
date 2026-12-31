@@ -26,8 +26,8 @@ export const BadgeRecipient: Pattern = {
   name: "BadgeRecipient",
   fields: {
     badgeProgress: StructType({
-      tsType: "BadgeProgress",
-      graphQLType: "BadgeProgress",
+      tsType: "BadgeXPProgress",
+      graphQLType: "BadgeXPProgress",
       nullable: true,
       privacyPolicy: AlwaysAllowPrivacyPolicy,
       fields: {

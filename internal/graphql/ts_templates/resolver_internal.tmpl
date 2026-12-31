@@ -1,8 +1,6 @@
 {{range . -}}
-  {{if .ExportAll -}}
-    {{exportAll .Path}}
-  {{else -}}
-    {{exportAll .Path}}
+  {{exportAll .Path}}
+  {{if .Export -}}
     {{export .Path .Export}}
   {{end -}}
 {{end -}}
