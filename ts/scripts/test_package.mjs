@@ -46,6 +46,11 @@ try {
     }
   }
   assert.equal(pkg.bin["ent-custom-compiler"], undefined);
+  // The parent node_modules also contains devDependencies, which can hide
+  // missing types when checking the public declarations with strict enabled.
+  for (const name of ["@types/pg", "@types/luxon"]) {
+    assert(pkg.dependencies[name], "Missing declaration dependency " + name);
+  }
   assert(!existsSync(join(dest, "scripts/custom_compiler.js")));
   assert(existsSync(join(dest, "scripts/register_tsx.mjs")));
   writeFileSync(join(app, "package.json"), '{"private":true}');
@@ -56,11 +61,11 @@ try {
     writeFileSync(join(app, "package.json"), '{"type":"module"}');
     writeFileSync(
       join(app, "tsconfig.json"),
-      '{"compilerOptions":{"outDir":"dist","module":"NodeNext","target":"ES2022","skipLibCheck":true,"types":[]},"include":["src/**/*"]}',
+      '{"compilerOptions":{"outDir":"dist","module":"NodeNext","target":"ES2022","types":["node"]},"include":["src/**/*"]}',
     );
     writeFileSync(
       join(src, "ready.ts"),
-      'export const ready = await Promise.resolve("isReady");',
+      'import "@snowtop/ent/core/date"; export const ready = await Promise.resolve("isReady");',
     );
     writeFileSync(
       join(src, "graphql/resolvers/resolver.ts"),
@@ -70,6 +75,21 @@ try {
          @gqlQuery({ class: "Resolver", name: ready, type: Boolean })
          isReady(): boolean { return true; }
        }`,
+    );
+    // The existing synchronous Node API remains usable without a compiler client.
+    execFileSync(
+      process.execPath,
+      [
+        "-e",
+        `
+      const assert = require("node:assert/strict");
+      const { parseCustomImports } = require("@snowtop/ent/imports");
+      const info = parseCustomImports(require("node:path").resolve("src"), []).getInfoForClass("Resolver");
+      assert.equal(info.class.exported, true);
+      assert.equal(info.file.imports.get("gqlQuery").importPath, "@snowtop/ent/graphql");
+    `,
+      ],
+      { cwd: app },
     );
     // Run the shipped migration, then load its output via the npm binary.
     execFileSync(

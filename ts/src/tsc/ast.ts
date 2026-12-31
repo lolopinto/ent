@@ -1,10 +1,8 @@
 import { Data } from "../core/base";
-import ts from "typescript";
+import * as ts from "typescript/ast";
 import * as path from "path";
-import { load } from "js-yaml";
-import { ConfigWithCodegen } from "../core/config";
-import * as fs from "fs";
-import { PACKAGE } from "../core/const";
+
+export { getCustomInfo, type customInfo } from "./custom_info";
 
 export function getPreText(
   fileContents: string,
@@ -43,15 +41,14 @@ export function getClassInfo(
       switch (hc.token) {
         case ts.SyntaxKind.ImplementsKeyword:
           for (const type of hc.types) {
-            impl.push(type.expression.getText(sourceFile));
+            impl.push(type.getText(sourceFile));
           }
           break;
 
         case ts.SyntaxKind.ExtendsKeyword:
           // can only extend one class
           for (const type of hc.types) {
-            const text = type.expression.getText(sourceFile);
-            classExtends = text;
+            classExtends = type.getText(sourceFile);
           }
           break;
       }
@@ -310,39 +307,4 @@ function normalizePath(p: string) {
     return "./" + p;
   }
   return p;
-}
-
-export interface customInfo {
-  viewerInfo: {
-    path: string;
-    name: string;
-  };
-  globalSchemaPath?: string;
-}
-
-// also used in parse schema logic
-export function getCustomInfo(): customInfo {
-  let yaml: ConfigWithCodegen | undefined = {};
-
-  try {
-    yaml = load(
-      fs.readFileSync(path.join(process.cwd(), "ent.yml"), {
-        encoding: "utf8",
-      }),
-    ) as ConfigWithCodegen;
-
-    if (yaml?.codegen?.templatizedViewer) {
-      return {
-        viewerInfo: yaml.codegen.templatizedViewer,
-        globalSchemaPath: yaml.globalSchemaPath,
-      };
-    }
-  } catch (e) {}
-  return {
-    viewerInfo: {
-      path: PACKAGE,
-      name: "Viewer",
-    },
-    globalSchemaPath: yaml.globalSchemaPath,
-  };
 }

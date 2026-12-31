@@ -133,7 +133,7 @@ describe("transaction-scoped actions (disposable Postgres database)", () => {
                 .getPool()
                 .query("SELECT pg_backend_pid() AS pid");
               expect(rows[0].pid).toBe(scopedPid);
-              return (await import("./base")).Allow();
+              return (await import("./base.js")).Allow();
             },
           },
         ],

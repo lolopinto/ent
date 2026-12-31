@@ -1,13 +1,26 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { applyEdits, type Edit, modify } from "jsonc-parser";
-import ts from "typescript";
+import type { Node, StringLiteralLikeNode } from "typescript/ast";
+import type {
+  API,
+  CompilerOptions,
+  ModuleResolver,
+  ParsedCommandLine,
+} from "typescript/async";
+import { readSource } from "../tsc/source";
+
+// Includes declarations for arbitrary extensions, such as icon.d.svg.ts.
+const declarationFile = /\.d\.(?:[cm]?ts|([^/\\]+)\.ts)$/;
 
 function slash(file: string) {
   return file.split(path.sep).join("/");
 }
 
-function isModuleSpecifier(node: ts.StringLiteralLike) {
+function isModuleSpecifier(
+  node: StringLiteralLikeNode,
+  ts: typeof import("typescript/ast"),
+) {
   const parent = node.parent;
   if (ts.isImportDeclaration(parent) || ts.isExportDeclaration(parent)) {
     return parent.moduleSpecifier === node;
@@ -34,16 +47,21 @@ function isModuleSpecifier(node: ts.StringLiteralLike) {
 
 // Only references that TypeScript erases can point at a declaration with no
 // corresponding runtime file. An ordinary import can survive transpilation.
-function isErasedReference(node: ts.StringLiteralLike) {
+function isErasedReference(
+  node: StringLiteralLikeNode,
+  ts: typeof import("typescript/ast"),
+) {
   const parent = node.parent;
   if (ts.isImportDeclaration(parent)) {
-    return parent.importClause?.isTypeOnly;
+    return parent.importClause?.phaseModifier === ts.SyntaxKind.TypeKeyword;
   }
   if (ts.isExportDeclaration(parent)) {
     return parent.isTypeOnly;
   }
   if (ts.isExternalModuleReference(parent)) {
-    return parent.parent.isTypeOnly;
+    return (
+      ts.isImportEqualsDeclaration(parent.parent) && parent.parent.isTypeOnly
+    );
   }
   return ts.isLiteralTypeNode(parent) && ts.isImportTypeNode(parent.parent);
 }
@@ -57,129 +75,151 @@ function matchesPattern(key: string, spec: string) {
         spec.length >= prefix.length + suffix.length;
 }
 
-function supportsPackageImports(options: ts.CompilerOptions) {
+function supportsPackageImports(
+  options: CompilerOptions,
+  { ModuleKind, ModuleResolutionKind }: typeof import("typescript/async"),
+) {
   if (options.resolvePackageJsonImports === false) {
     return false;
   }
   if (options.moduleResolution !== undefined) {
     return [
-      ts.ModuleResolutionKind.Node16,
-      ts.ModuleResolutionKind.NodeNext,
-      ts.ModuleResolutionKind.Bundler,
+      ModuleResolutionKind.Node16,
+      ModuleResolutionKind.NodeNext,
+      ModuleResolutionKind.Bundler,
     ].includes(options.moduleResolution);
   }
   return (
     options.module !== undefined &&
     [
-      ts.ModuleKind.Node16,
-      ts.ModuleKind.Node18,
-      ts.ModuleKind.Node20,
-      ts.ModuleKind.NodeNext,
-      ts.ModuleKind.Preserve,
+      ModuleKind.Node16,
+      ModuleKind.Node18,
+      ModuleKind.Node20,
+      ModuleKind.NodeNext,
+      ModuleKind.Preserve,
     ].includes(options.module)
   );
 }
 
 interface Migration {
+  ts: typeof import("typescript/ast");
+  api: API;
+  resolver: ModuleResolver;
+  fallback: ModuleResolver;
   root: string;
-  options: ts.CompilerOptions;
+  options: CompilerOptions;
   aliases: Set<string>;
   otherPaths: Set<string>;
   packageImports: string[];
 }
 
-function rewriteFile(
-  { root, options, aliases, otherPaths, packageImports }: Migration,
+async function rewriteFile(
+  {
+    ts,
+    api,
+    resolver,
+    fallback,
+    root,
+    options,
+    aliases,
+    otherPaths,
+    packageImports,
+  }: Migration,
   file: string,
   source: string,
   relative: boolean,
 ) {
-  const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+  await using parsed = await api.createSourceFile(file, source);
+  const tree = parsed.sourceFile;
+  const specifiers: StringLiteralLikeNode[] = [];
   const edits: Edit[] = [];
-  function visit(node: ts.Node) {
-    if (ts.isStringLiteralLike(node) && isModuleSpecifier(node)) {
-      const spec = node.text;
-      let next = spec;
-      if (spec.startsWith("@snowtop/ent/")) {
-        next = spec.replace(/\/+$/, "");
-      } else if (/^(?:src\/|\.\.?(?:\/|$))/.test(spec)) {
-        const bare = spec.startsWith("src/");
-        // Resolve the original import first. A baseUrl or paths entry may
-        // intentionally redirect src/config even when src/config.ts exists.
-        const mapped =
-          bare &&
-          Object.keys(options.paths ?? {}).some(
-            (key) => key !== "*" && matchesPattern(key, spec),
-          );
-        let target = ts.resolveModuleName(spec, file, options, ts.sys)
-          .resolvedModule?.resolvedFileName;
-        if (!target && !mapped) {
-          // Older Ent apps also use src/... without declaring a TS alias.
-          target = ts.resolveModuleName(
-            bare ? path.join(root, spec) : spec,
-            file,
-            { moduleResolution: ts.ModuleResolutionKind.Node10 },
-            ts.sys,
-          ).resolvedModule?.resolvedFileName;
-        }
-        const declaration = target && /\.d\.[cm]?ts$/.test(target);
-        if (
-          !target ||
-          (bare &&
-            (!isWithin(root, target) ||
-              slash(target).includes("/node_modules/"))) ||
-          (declaration && !isErasedReference(node)) ||
-          !/\.[cm]?tsx?$/.test(target)
-        ) {
-          if (bare) {
-            throw new Error(
-              slash(path.relative(root, file)) +
-                ": cannot resolve " +
-                spec +
-                ". Check the target before migrating.",
-            );
-          }
-          return;
-        }
-        const local = slash(path.relative(root, target));
-        if (
-          bare &&
-          !relative &&
-          !declaration &&
-          local.startsWith("src/") &&
-          local.endsWith(".ts")
-        ) {
-          next = "#" + local.slice(0, -3);
-          aliases.add(next);
-        } else {
-          next = slash(path.relative(path.dirname(file), target)).replace(
-            /(?:\.d)?\.([cm]?)tsx?$/,
-            ".$1js",
-          );
-          if (!next.startsWith("../")) {
-            next = "./" + next;
-          }
-        }
-      } else if (
-        !isErasedReference(node) &&
-        !packageImports.some((key) => matchesPattern(key, spec))
-      ) {
-        for (const key of Object.keys(options.paths ?? {})) {
-          if (key !== "*" && matchesPattern(key, spec)) {
-            otherPaths.add(key);
-          }
-        }
-      }
-      if (next !== spec) {
-        // Edit only the contents, preserving quotes, comments and formatting.
-        const offset = node.getStart(tree) + 1;
-        edits.push({ offset, length: node.end - 1 - offset, content: next });
-      }
+  function visit(node: Node) {
+    if (ts.isStringLiteralLikeNode(node) && isModuleSpecifier(node, ts)) {
+      specifiers.push(node);
       return;
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   }
   visit(tree);
+  for (const node of specifiers) {
+    const spec = node.text;
+    let next = spec;
+    if (spec.startsWith("@snowtop/ent/")) {
+      next = spec.replace(/\/+$/, "");
+    } else if (/^(?:src\/|\.\.?(?:\/|$))/.test(spec)) {
+      const bare = spec.startsWith("src/");
+      // Resolve the original import first. A baseUrl or paths entry may
+      // intentionally redirect src/config even when src/config.ts exists.
+      const mapped =
+        bare &&
+        Object.keys(options.paths ?? {}).some(
+          (key) => key !== "*" && matchesPattern(key, spec),
+        );
+      let target = (await resolver.resolveModuleName(spec, path.dirname(file)))
+        .resolvedModule?.resolvedFileName;
+      if (!target && !mapped) {
+        // Older Ent apps also use src/... without declaring a TS alias.
+        target = (
+          await fallback.resolveModuleName(
+            bare ? path.join(root, spec) : spec,
+            path.dirname(file),
+          )
+        ).resolvedModule?.resolvedFileName;
+      }
+      const declaration = target?.match(declarationFile);
+      if (
+        !target ||
+        (bare &&
+          (!isWithin(root, target) ||
+            slash(target).includes("/node_modules/"))) ||
+        (declaration && !isErasedReference(node, ts)) ||
+        !/\.[cm]?tsx?$/.test(target)
+      ) {
+        if (bare) {
+          throw new Error(
+            slash(path.relative(root, file)) +
+              ": cannot resolve " +
+              spec +
+              ". Check the target before migrating.",
+          );
+        }
+        continue;
+      }
+      const local = slash(path.relative(root, target));
+      if (
+        bare &&
+        !relative &&
+        !declaration &&
+        local.startsWith("src/") &&
+        local.endsWith(".ts")
+      ) {
+        next = "#" + local.slice(0, -3);
+        aliases.add(next);
+      } else {
+        const rel = slash(path.relative(path.dirname(file), target));
+        next = declaration?.[1]
+          ? rel.replace(declarationFile, ".$1")
+          : rel.replace(/(?:\.d)?\.([cm]?)tsx?$/, ".$1js");
+        if (!next.startsWith("../")) {
+          next = "./" + next;
+        }
+      }
+    } else if (
+      !isErasedReference(node, ts) &&
+      !packageImports.some((key) => matchesPattern(key, spec))
+    ) {
+      for (const key of Object.keys(options.paths ?? {})) {
+        if (key !== "*" && matchesPattern(key, spec)) {
+          otherPaths.add(key);
+        }
+      }
+    }
+    if (next !== spec) {
+      // Edit only the contents, preserving quotes, comments and formatting.
+      const offset = node.getStart(tree) + 1;
+      edits.push({ offset, length: node.end - 1 - offset, content: next });
+    }
+  }
   return applyEdits(source, edits);
 }
 
@@ -209,7 +249,7 @@ function* sourceFiles(dir: string): Generator<string> {
     } else if (
       entry.isFile() &&
       /\.[cm]?tsx?$/.test(file) &&
-      !/\.d\.[cm]?ts$/.test(file)
+      !declarationFile.test(file)
     ) {
       yield file;
     }
@@ -218,8 +258,9 @@ function* sourceFiles(dir: string): Generator<string> {
 
 // TypeScript follows imports beyond the files matched by "include". Read the
 // proposed sources in memory so even newly fixed NodeNext imports participate.
-function inferRootDir(
-  config: ts.ParsedCommandLine,
+async function inferRootDir(
+  api: API,
+  config: ParsedCommandLine,
   src: string,
   changes: Map<string, string>,
 ) {
@@ -228,25 +269,28 @@ function inferRootDir(
     // The package imports map cannot be written until we know the emit path.
     paths: { ...config.options.paths, "#src/*": [path.join(src, "*.ts")] },
   };
-  const host = ts.createCompilerHost(options);
-  host.readFile = (name) =>
-    changes.get(path.resolve(name)) ?? ts.sys.readFile(name);
-  const program = ts.createProgram({
-    rootNames: config.fileNames,
-    projectReferences: config.projectReferences,
-    options,
-    host,
+  const { createFileSystemLayer } = await import("typescript/fs");
+  await using snapshot = await api.createSnapshot({
+    fileSystem: createFileSystemLayer([...changes]),
+    createPrograms: [
+      {
+        rootFiles: config.fileNames,
+        compilerOptions: options,
+        options: { projectReferences: config.projectReferences },
+      },
+    ],
   });
+  const [program] = snapshot.operation.createdPrograms;
   let common: string | undefined;
-  for (const file of program.getSourceFiles()) {
+  for (const file of await program.getSourceFileNames()) {
     if (
-      file.isDeclarationFile ||
-      program.isSourceFileFromExternalLibrary(file)
+      declarationFile.test(file) ||
+      (await program.getSourceFileMetadata(file))?.isFromExternalLibrary
     ) {
       continue;
     }
-    common ??= path.dirname(file.fileName);
-    while (!isWithin(common, file.fileName)) {
+    common ??= path.dirname(file);
+    while (!isWithin(common, file)) {
       const parent = path.dirname(common);
       if (parent === common) {
         throw new Error(
@@ -269,12 +313,14 @@ function isWithin(dir: string, file: string) {
   );
 }
 
-function checkAliasConflicts(
+async function checkAliasConflicts(
+  api: API,
   aliases: Set<string>,
   imports: Record<string, unknown> | undefined,
-  options: ts.CompilerOptions,
+  options: CompilerOptions,
   tsconfig: string,
 ) {
+  const { ModuleKind, ModuleResolutionKind } = await import("typescript/async");
   // Only narrower package entries can override the new #src/* entry.
   const packageKeys = Object.keys(imports ?? {}).filter(
     (key) => key.startsWith("#src/") && key !== "#src/*",
@@ -295,18 +341,19 @@ function checkAliasConflicts(
       // package imports. Probe just that path, without package resolution,
       // so harmless fallbacks like "*" -> "./*" remain usable.
       if (!key.startsWith("#src/")) {
-        const target = ts.resolveModuleName(
+        await using probe = await api.createModuleResolver({
+          ...options,
+          paths: { [key]: targets },
+          // NodeNext forces package lookup even with resolvePackageJsonImports disabled.
+          module: ModuleKind.CommonJS,
+          moduleResolution: ModuleResolutionKind.Node10,
+          resolvePackageJsonImports: false,
+        });
+        const { resolvedModule: target } = await probe.resolveModuleName(
           alias,
-          tsconfig,
-          {
-            ...options,
-            paths: { [key]: targets },
-            moduleResolution: ts.ModuleResolutionKind.Node10,
-            resolvePackageJsonImports: false,
-          },
-          ts.sys,
-        ).resolvedModule;
-        if (!target || /\.d\.[cm]?ts$/.test(target.resolvedFileName)) {
+          path.dirname(tsconfig),
+        );
+        if (!target || declarationFile.test(target.resolvedFileName)) {
           continue;
         }
       }
@@ -317,40 +364,45 @@ function checkAliasConflicts(
   }
 }
 
-function readConfig(root: string) {
+async function readConfig(api: API, root: string) {
   const tsconfig = path.join(root, "tsconfig.json");
   if (!fs.existsSync(tsconfig)) {
     return undefined;
   }
-  const options = ts.getParsedCommandLineOfConfigFile(
-    tsconfig,
-    {},
-    {
-      ...ts.sys,
-      onUnRecoverableConfigFileDiagnostic(d) {
-        throw new Error(ts.flattenDiagnosticMessageText(d.messageText, "\n"));
-      },
-    },
-  );
-  if (!options) {
-    throw new Error(
-      "Cannot read tsconfig.json. Check the configuration before migrating.",
-    );
-  }
+  const options = await api.parseConfigFile(tsconfig);
   const [error] = options.errors;
   if (error) {
-    throw new Error(ts.flattenDiagnosticMessageText(error.messageText, "\n"));
+    throw new Error(error.text);
+  }
+  // TS 7 reads legacy baseUrl but no longer uses it in the resolver. Expand
+  // paths against the original base before adding the implicit fallback.
+  const { baseUrl, paths } = options.options as CompilerOptions & {
+    baseUrl?: string;
+  };
+  if (baseUrl) {
+    const resolved: Record<string, string[]> = {};
+    for (const [key, targets] of Object.entries(paths ?? {})) {
+      // A trailing slash selects a directory even when a sibling .ts file exists.
+      resolved[key] = targets.map((target) =>
+        path.isAbsolute(target) ? target : path.join(baseUrl, target),
+      );
+    }
+    // A matching paths entry suppresses baseUrl lookup, even if none of its
+    // targets exist. Only supply the implicit wildcard when one is absent.
+    resolved["*"] ??= [path.join(baseUrl, "*")];
+    return { ...options, options: { ...options.options, paths: resolved } };
   }
   return options;
 }
 
-function configureAlias(
+async function configureAlias(
+  api: API,
   root: string,
   pkgText: string,
   imports: Record<string, unknown> | undefined,
   changes: Map<string, string>,
   aliases: Set<string>,
-  options: ts.ParsedCommandLine,
+  options: ParsedCommandLine,
 ) {
   const src = path.join(root, "src");
   const tsconfig = path.join(root, "tsconfig.json");
@@ -360,9 +412,10 @@ function configureAlias(
       "Set compilerOptions.outDir in tsconfig.json or run with --relative.",
     );
   }
-  checkAliasConflicts(aliases, imports, options.options, tsconfig);
+  await checkAliasConflicts(api, aliases, imports, options.options, tsconfig);
   const sourceRoot =
-    rootDir ?? (composite ? root : inferRootDir(options, src, changes));
+    rootDir ??
+    (composite ? root : await inferRootDir(api, options, src, changes));
   if (!isWithin(sourceRoot, src)) {
     throw new Error(
       "src is outside compilerOptions.rootDir. Check rootDir or run with --relative.",
@@ -402,7 +455,7 @@ function configureAlias(
   return pkgText;
 }
 
-export function planImportMigration(
+export async function planImportMigration(
   root: string,
   relative = false,
   warn: (message: string) => void = console.warn,
@@ -421,8 +474,18 @@ export function planImportMigration(
   const original = fs.readFileSync(manifest, "utf8");
   let pkgText = original;
   const pkg = JSON.parse(pkgText);
-  const project = readConfig(root);
+  const sdk = await import("typescript/async");
+  await using api = new sdk.API({ cwd: root });
+  const project = await readConfig(api, root);
+  await using resolver = await api.createModuleResolver(project?.options ?? {});
+  await using fallback = await api.createModuleResolver({
+    moduleResolution: sdk.ModuleResolutionKind.Node16,
+  });
   const migration: Migration = {
+    ts: await import("typescript/ast"),
+    api,
+    resolver,
+    fallback,
     root,
     options: project?.options ?? {},
     aliases: new Set(),
@@ -433,32 +496,34 @@ export function planImportMigration(
   };
   // Bun follows tsconfig paths even when executing dist/*.js. A source
   // mapping would load a second copy of entities imported by generated JS.
-  const allowAliases = !relative && supportsPackageImports(migration.options);
+  const allowAliases =
+    !relative && supportsPackageImports(migration.options, sdk);
   const files = [...sourceFiles(src)];
   const config = path.join(root, "ent.config.ts");
   if (fs.lstatSync(config, { throwIfNoEntry: false })?.isFile()) {
     files.push(config);
   }
   for (const file of files.sort()) {
-    const source = fs.readFileSync(file, "utf8");
+    const { bom, contents: source } = readSource(file);
     // Bring the existing generated tree along for the first codegen pass.
     // Decorators can import those files before Ent has a chance to replace them.
     const generated =
       slash(path.relative(root, file)).includes("/generated/") ||
       source.slice(0, 512).includes("Generated by github.com/lolopinto/ent");
-    const text = rewriteFile(
+    const text = await rewriteFile(
       migration,
       file,
       source,
       !allowAliases || generated,
     );
     if (text !== source) {
-      changes.set(file, text);
+      changes.set(file, bom + text);
     }
   }
 
   if (project && migration.aliases.size) {
-    pkgText = configureAlias(
+    pkgText = await configureAlias(
+      api,
       root,
       pkgText,
       pkg.imports,
@@ -491,9 +556,9 @@ export function planImportMigration(
   return changes;
 }
 
-function main() {
+async function main() {
   const dryRun = process.argv.includes("--dry-run");
-  const changes = planImportMigration(
+  const changes = await planImportMigration(
     process.cwd(),
     process.argv.includes("--relative"),
   );
@@ -514,10 +579,8 @@ function main() {
 }
 
 if (require.main === module) {
-  try {
-    main();
-  } catch (error) {
+  main().catch((error) => {
     console.error(error instanceof Error ? error.message : error);
     process.exitCode = 1;
-  }
+  });
 }

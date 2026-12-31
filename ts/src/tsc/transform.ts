@@ -1,9 +1,10 @@
 import * as glob from "glob";
-import ts from "typescript";
+import * as ts from "typescript/ast";
 import { spawnSync } from "child_process";
 import * as fs from "fs";
 import { getImportInfo, transformImport } from "./ast";
-import { createSourceFile, getTargetFromCurrentDir } from "./compilerOptions";
+import { API } from "typescript/async";
+import { readSource } from "./source";
 
 interface TraverseChildResponse {
   // keep this node, nothing to do here
@@ -62,16 +63,25 @@ function normalizePath(p: string) {
   return p;
 }
 
-export function transform(transform: TransformFile) {
-  let files = glob.sync(transform.glob, transform.globOptions ?? {});
-  const target = getTargetFromCurrentDir();
+export async function transform(...steps: TransformFile[]) {
+  await using api = new API({ cwd: process.cwd() });
+  for (const step of steps) {
+    await transformFiles(step, api);
+  }
+}
+
+async function transformFiles(transform: TransformFile, api: API) {
+  let files = glob
+    .sync(transform.glob, transform.globOptions ?? {})
+    .map((f) => (typeof f === "string" ? f : f.path));
   if (transform.filter) {
-    const f2 = files.map((f) => (typeof f === "string" ? f : f.path));
-    files = transform.filter(f2);
+    files = transform.filter(files);
   }
 
-  files.forEach((file) => {
-    let { contents, sourceFile } = createSourceFile(target, file);
+  for (const file of files) {
+    const { bom, contents } = readSource(file);
+    await using parsed = await api.createSourceFile(file, contents);
+    const { sourceFile } = parsed;
 
     let nodes: NodeInfo[] = [];
 
@@ -81,7 +91,7 @@ export function transform(transform: TransformFile) {
     let allowSeenImportsAdded = false;
 
     let seenImports: Map<string, boolean> = new Map();
-    ts.forEachChild(sourceFile, function (node: ts.Node) {
+    sourceFile.forEachChild(function (node: ts.Node) {
       if (ts.isImportDeclaration(node)) {
         const imp = getImportInfo(node, sourceFile);
         if (imp) {
@@ -118,7 +128,7 @@ export function transform(transform: TransformFile) {
     });
 
     if (!traversed) {
-      return;
+      continue;
     }
 
     let newContents = "";
@@ -204,12 +214,12 @@ export function transform(transform: TransformFile) {
     if (transform.fileToWrite) {
       writeFile = transform.fileToWrite(file);
     }
-    fs.writeFileSync(writeFile, newContents);
+    fs.writeFileSync(writeFile, bom + newContents);
 
     if (transform.postProcess) {
       transform.postProcess(file);
     }
-  });
+  }
 
   if (transform.formatGlob) {
     const files = glob

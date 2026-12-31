@@ -1,5 +1,7 @@
 {
   "compilerOptions": {
+    "strict": false,
+    "types": ["node", "jest"],
     "module": "NodeNext",
     "customConditions": ["development"],
     "target": "ES2020",

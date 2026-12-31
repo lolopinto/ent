@@ -140,6 +140,13 @@ test("the project loader captures .js decorator imports and runs dynamic TS with
         customTypes: { Slug: { type: "Slug", importPath: "#src/slug" } },
       };`,
     );
+    // A type-only reference must never make discovery execute the module.
+    await writeFile(
+      path.join(resolvers, "types.ts"),
+      `import type { gqlQuery } from "@snowtop/ent/graphql";
+       import { type gqlField } from "@snowtop/ent/graphql";
+       throw new Error("type-only module executed");`,
+    );
     await writeFile(
       path.join(resolvers, "ready.ts"),
       `

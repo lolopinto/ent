@@ -1,3 +1,13 @@
+jest.mock("./ent", () => ({
+  AssocEdge: jest.requireActual("./ent").AssocEdge,
+  loadEdgeData: jest.fn(async () => ({ edgeTable: "edges" })),
+  loadCustomEdges: jest.fn(async () => []),
+  loadRow: jest.fn(),
+  loadRows: jest.fn(),
+  performReadQuery: jest.fn(),
+  getDefaultLimit: () => 1000,
+}));
+
 import { AssocEdgeLoaderFactory } from "./loaders/assoc_edge_loader";
 import { AssocEdge } from "./ent";
 import { ObjectLoader, ObjectLoaderFactory } from "./loaders/object_loader";
@@ -13,16 +23,6 @@ import { DataLoaderBatchMetrics, setMetricsHook } from "./metrics";
 import { loadRows, performReadQuery } from "./ent";
 import * as clause from "./clause";
 import type { QueryOptions } from "./base";
-
-jest.mock("./ent", () => ({
-  AssocEdge: jest.requireActual("./ent").AssocEdge,
-  loadEdgeData: jest.fn(async () => ({ edgeTable: "edges" })),
-  loadCustomEdges: jest.fn(async () => []),
-  loadRow: jest.fn(),
-  loadRows: jest.fn(),
-  performReadQuery: jest.fn(),
-  getDefaultLimit: () => 1000,
-}));
 
 describe("metrics hooks", () => {
   beforeEach(() => {
@@ -127,7 +127,7 @@ describe("metrics hooks", () => {
 });
 
 it("metrics preserve cached bigint and cyclic-object loader keys", async () => {
-  const { InstrumentedDataLoader } = await import("./loaders/loader");
+  const { InstrumentedDataLoader } = await import("./loaders/loader.js");
   const circular: { self?: unknown } = {};
   circular.self = circular;
   const keys = [BigInt(1), circular];

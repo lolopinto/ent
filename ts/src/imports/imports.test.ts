@@ -1,20 +1,16 @@
-import { parseCustomImports, PathResult } from "./index";
+import { parseCustomImportsAsync, PathResult } from "./index";
 import * as path from "path";
 
-let r: PathResult | undefined;
-function parse() {
-  if (r === undefined) {
-    r = parseCustomImports(path.join(__dirname, "./dataz/example1"), []);
-  }
-  return r;
-}
+let result: PathResult;
 
-beforeAll(() => {
-  parse();
+beforeAll(async () => {
+  result = await parseCustomImportsAsync(
+    path.join(__dirname, "dataz/example1"),
+    [],
+  );
 });
 
 test("AuthResolver", () => {
-  const result = parse();
   const info = result.getInfoForClass("AuthResolver");
   expect(info.class).toStrictEqual({
     name: "AuthResolver",
@@ -36,7 +32,6 @@ test("AuthResolver", () => {
 });
 
 test("ViewerResolver", () => {
-  const result = parse();
   const info = result.getInfoForClass("ViewerResolver");
   expect(info.class).toStrictEqual({
     name: "ViewerResolver",
@@ -45,9 +40,9 @@ test("ViewerResolver", () => {
   });
 });
 
-test("discovery respects absolute ignore patterns and keeps other files", () => {
+test("discovery respects absolute ignore patterns and keeps other files", async () => {
   const root = path.join(__dirname, "dataz/example1");
-  const result = parseCustomImports(root, [
+  const result = await parseCustomImportsAsync(root, [
     { root, opts: { ignore: path.join(root, "_auth.ts") } },
   ]);
 
@@ -58,7 +53,6 @@ test("discovery respects absolute ignore patterns and keeps other files", () => 
 });
 
 test("non-existent class", () => {
-  const result = parse();
   try {
     result.getInfoForClass("Foo");
     throw new Error("should not have gotten here");

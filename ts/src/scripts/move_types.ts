@@ -1,11 +1,11 @@
 import { TransformFile, transform } from "../tsc/transform";
 import { getImportInfo, transformRelative, transformImport } from "../tsc/ast";
-import ts, { isImportDeclaration } from "typescript";
+import * as ts from "typescript/ast";
 import path from "path";
 
 class GatherExportsInGeneratedTypes implements TransformFile {
   glob = "src/ent/generated/types.ts";
-  names: string[] = [];
+  readonly names = new Set<string>();
   traverseChild(
     sourceFile: ts.SourceFile,
     contents: string,
@@ -13,7 +13,7 @@ class GatherExportsInGeneratedTypes implements TransformFile {
     node: ts.Node,
   ) {
     const modifiers = ts.canHaveModifiers(node)
-      ? ts.getModifiers(node)
+      ? node.getModifiers()
       : undefined;
 
     const exported = modifiers?.filter(
@@ -26,11 +26,11 @@ class GatherExportsInGeneratedTypes implements TransformFile {
         ts.isInterfaceDeclaration(node) ||
         ts.isTypeAliasDeclaration(node)
       ) {
-        this.names.push(node.name.text);
+        this.names.add(node.name.text);
       }
 
       if (ts.isFunctionDeclaration(node) && node.name?.text) {
-        this.names.push(node.name.text);
+        this.names.add(node.name.text);
       }
     }
     return { node };
@@ -42,15 +42,9 @@ class TransformImports implements TransformFile {
 
   formatGlob = "src/**/*.ts";
 
-  impsToMove = new Map();
-  cwd = "";
+  private readonly cwd = process.cwd();
 
-  constructor() {
-    this.cwd = process.cwd();
-    const gt = new GatherExportsInGeneratedTypes();
-    transform(gt);
-    gt.names.forEach((v) => this.impsToMove.set(v, true));
-  }
+  constructor(private readonly impsToMove: ReadonlySet<string>) {}
 
   private getSrcPath(file: string, text: string) {
     if (/^#?src\//.test(text)) {
@@ -67,7 +61,7 @@ class TransformImports implements TransformFile {
     file: string,
     node: ts.Node,
   ) {
-    if (!isImportDeclaration(node)) {
+    if (!ts.isImportDeclaration(node)) {
       return { node };
     }
 
@@ -113,8 +107,10 @@ class TransformImports implements TransformFile {
   }
 }
 
-function main() {
-  transform(new TransformImports());
-}
-
-main();
+const exportsInTypes = new GatherExportsInGeneratedTypes();
+transform(exportsInTypes, new TransformImports(exportsInTypes.names)).catch(
+  (error) => {
+    console.error(error);
+    process.exitCode = 1;
+  },
+);

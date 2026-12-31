@@ -2,10 +2,9 @@ const path = require("path");
 const entSource = process.env.ENT_CODEGEN_MATRIX_ENT_SRC;
 
 module.exports = {
-  preset: "ts-jest",
   // The matrix typechecks the generated app separately against dist declarations.
   transform: {
-    "^.+\\.tsx?$": ["ts-jest", { tsconfig: { isolatedModules: true } }],
+    "^.+\\.tsx?$": path.resolve(entSource, "../jest-transform.cjs"),
   },
   testEnvironment: "node",
   testMatch: ["<rootDir>/src/**/*.test.ts"],

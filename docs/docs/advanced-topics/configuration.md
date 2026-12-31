@@ -70,6 +70,7 @@ handwritten files use `import { User } from "#src/ent/index"` in either format.
 {
   "compilerOptions": {
     "module": "NodeNext",
+    "types": ["node"],
     "target": "ES2020",
     "rootDir": "src",
     "outDir": "dist",
@@ -78,6 +79,15 @@ handwritten files use `import { User } from "#src/ent/index"` in either format.
   "include": ["src/**/*"]
 }
 ```
+
+TypeScript 7 uses the native compiler through the same `tsc` command. When
+upgrading an existing project, remove `baseUrl` and `downlevelIteration`,
+make `paths` targets relative to the config file (for example, `./src/*`),
+and replace legacy `moduleResolution: "node"` with NodeNext. Set `rootDir`
+explicitly to keep the layout of the compiled files. List the ambient types
+your project needs in `types`, including `"jest"` if the build includes Jest
+tests. TypeScript 7 enables strict checking by default. Set `strict` explicitly
+to preserve the previous checking policy.
 
 Use a file stem such as `#src/ent/user` or `#src/ent/index` with this mapping.
 Keep the `#src/*` mapping in `package.json`. Adding a matching TypeScript
