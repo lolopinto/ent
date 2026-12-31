@@ -81,6 +81,7 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 
 ### Fixed
 
+- PostgreSQL transactions using `pg` now reject connection failures on checked-out clients instead of crashing the process. Ent discards the failed client (#2137).
 - Generated edit actions now preserve relative inputs like `{ balance: { subtract: 30 } }` so a retry applies the debit to the latest balance. Generated `fetchOnDemand` getters reject stale Ents inside transaction scopes so a rolled-back value cannot leak through a retained Ent. Run `tsent codegen --write-all` with the updated generator to refresh existing actions and Ents (#2109).
 - `ObjectLoader.loadMany()` without a context now returns the matching row at every position where an ID repeats, even across batches (#2100).
 - Filtered queries and counts now stay separate in a shared context, and late reads can no longer restore stale rows or edges after a write (#2090).
