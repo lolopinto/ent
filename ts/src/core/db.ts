@@ -1137,11 +1137,17 @@ export class Postgres implements Connection {
   // returns new Pool client
   async newClient() {
     await this.ensureReady();
-    const client = await this.pool.connect();
-    if (!client) {
-      throw new Error(`couldn't get new client`);
-    }
-    return new PostgresClient(client, this.ready);
+    // pg-pool removes its idle error listener before calling back. Attach
+    // ours in the same turn, before yielding the checked-out client.
+    return new Promise<PostgresClient>((resolve, reject) => {
+      this.pool.connect((error, client) => {
+        if (error || !client) {
+          reject(error ?? new Error("couldn't get new client"));
+          return;
+        }
+        resolve(new PostgresClient(client, this.ready));
+      });
+    });
   }
 
   async query(
@@ -1180,38 +1186,40 @@ export class Postgres implements Connection {
 }
 
 export class PostgresClient implements Client {
+  private failure?: Error;
+  private readonly onError = (error: Error) => {
+    this.failure ??= error;
+  };
+
   constructor(
     private client: PoolClient,
     private ready?: Promise<void>,
-  ) {}
-
-  private async ensureReady() {
-    if (this.ready) {
-      await this.ready;
-    }
+  ) {
+    client.on("error", this.onError);
   }
 
   async query(
     query: string,
     values?: any[],
   ): Promise<QueryResult<QueryResultRow>> {
-    await this.ensureReady();
+    if (this.ready) {
+      await this.ready;
+    }
+    // pg rejects active queries itself. An error between statements must
+    // also fail the next operation, even if it is the transaction's COMMIT.
+    if (this.failure) {
+      throw this.failure;
+    }
     const r = await this.client.query(query, values);
     return r as QueryResult<QueryResultRow>;
   }
 
-  async queryAll(
-    query: string,
-    values?: any[],
-  ): Promise<QueryResult<QueryResultRow>> {
-    await this.ensureReady();
-    const r = await this.client.query(query, values);
-    return r as QueryResult<QueryResultRow>;
+  queryAll(query: string, values?: any[]) {
+    return this.query(query, values);
   }
 
   async exec(query: string, values?: any[]): Promise<ExecResult> {
-    await this.ensureReady();
-    const r = await this.client.query(query, values);
+    const r = await this.query(query, values);
     return {
       rowCount: r?.rowCount || 0,
       rows: r?.rows || [],
@@ -1219,7 +1227,11 @@ export class PostgresClient implements Client {
   }
 
   async release(err?: Error | boolean) {
-    return this.client.release(err);
+    try {
+      this.client.release(err || this.failure);
+    } finally {
+      this.client.removeListener("error", this.onError);
+    }
   }
 }
 
