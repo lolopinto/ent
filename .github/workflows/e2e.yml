@@ -2,19 +2,16 @@ name: End to end codegen
 
 on:
   pull_request:
-    # disable e2e tests on PRs to the main branch until fixed
-    branches: [main2]
+    branches: [main]
+    # Changing a PR's base to main emits edited.
+    types: [opened, synchronize, reopened, edited]
 
-    
 permissions:
   contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    env:
-      PIPENV_PYTHON: '3.14.9'
-
 
     # Service containers to run with `build`
     services:
@@ -55,6 +52,8 @@ jobs:
           cache: pipenv
           cache-dependency-path: python/Pipfile.lock
 
+      # Let setup-python choose the interpreter. PIPENV_PYTHON would give
+      # this environment a version suffix that tsent's pipenv run won't use.
       - name: setup auto_schema dependencies
         run: |
           pip3 install pipenv==2026.0.3 
@@ -86,10 +85,11 @@ jobs:
 
       - name: generate initial schema
         run: |
-          # clone ent-starter
-          git clone https://github.com/lolopinto/ent-starter.git 
+          git clone --depth 1 https://github.com/lolopinto/ent-starter.git
           cd ent-starter
-          npm install ../snowtop-ent-*.tgz '@snowtop/ent-email@0.1.0-alpha1'
+          # Exercise the candidate package and compiler with the starter's own build.
+          ts_version=$(node -p 'require("../ts/package.json").dependencies.typescript')
+          npm install --no-save ../snowtop-ent-*.tgz "typescript@$ts_version"
           mkdir -p src/schema
           cat ../.github/testdata/schema1.json | tsent generate schemas 
           tsent codegen
@@ -106,7 +106,6 @@ jobs:
       - name: add new field
         run: |
           cd ent-starter
-          npm install @snowtop/ent-phonenumber@0.1.0-alpha1
           cat ../.github/testdata/schema2.json | tsent generate schemas --force
           tsent codegen
         env:
@@ -118,23 +117,20 @@ jobs:
           cd ent-starter
           cp ../.github/testdata/user.ts.example src/ent/user.ts
           tsent codegen
-          cp ../.github/testdata/jest.config.js.example jest.config.js
           cp ../.github/testdata/verify_graphql_schema.test.ts.example src/verify_graphql_schema.test.ts
-          npm install --save-dev typescript@7.1.2 jest@30.5.2 @types/jest@30.0.0
-          # The starter still uses ent-custom-compiler and legacy tsconfig options.
-          tsent migrate imports --relative
-          cp ../.github/testdata/tsconfig.json.example tsconfig.json
           npm test -- --runInBand
         env:
           DB_CONNECTION_STRING: 'postgres://postgres:postgres@localhost:5432/postgres'
           LOCAL_AUTO_SCHEMA: 'true'
 
 
-      - name: compile && run
+      - name: Check the compiled GraphQL server
         run: |
           cd ent-starter
-          npm run compile
-          timeout --preserve-status 7 node dist/graphql/index.js
+          node dist/graphql/index.js &
+          server=$!
+          trap 'kill "$server"' EXIT
+          curl --fail --max-time 5 --retry 10 --retry-delay 1 --retry-all-errors http://localhost:4000/healthz
         env:
           DB_CONNECTION_STRING: 'postgres://postgres:postgres@localhost:5432/postgres'
 
