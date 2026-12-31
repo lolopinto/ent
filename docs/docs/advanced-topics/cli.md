@@ -288,7 +288,75 @@ tsent prune_schemas --prefix ent_dev --force
 
 ## delete_schema
 
-Deletes the given schema.
+Deletes one schema and **drops its database table and all its data**.
+Ent shows the database, the PostgreSQL schema when applicable, and the tables
+it will drop, including association tables that lose their last owner. It asks
+for confirmation once and checks the plan again before applying it.
+
+Before deletion, remove references from other schemas, including global and
+nested edges. Move any shared exports out of the file being deleted. For
+example, put reusable patterns in `src/schema/patterns/`. Review your changes
+and run `tsent codegen` to apply them first.
+
+Deletion requires a current `.ent/schema.json`, a matching database at the
+project's migration heads, and an `auto_schema` build with staged deletion.
+The command stops if there are pending migrations. It never upgrades them
+on your behalf. On PostgreSQL, the affected tables and migration history
+must resolve to the same schema. Ent checks again on the connection that
+runs the migration and limits its search path to that schema.
+
+Ent rehearses the deletion in a temporary copy of the project. It regenerates
+Ent and GraphQL, removes stale outputs, loads the surviving schemas with the
+configured runtime, and runs the project's `node_modules/.bin/tsc` with
+`--noEmit`. Install dependencies and make sure `tsconfig.json` checks the
+application, generated files and schemas directly. A root config containing
+only project references cannot validate deletion.
+When using `generateRootResolvers`, keep at least one root
+query, such as a custom query, if deleting the last visible entity.
+
+The copy shares installed dependencies and skips build output in `dist`.
+Source symlinks and projects that cannot resolve their dependencies from the
+copy can prevent validation. Review any runtime-only paths that codegen and
+the compiler cannot exercise. Avoid editing project files until the command
+finishes. `--disable_prompts` skips only confirmation.
+
+Before applying the migration, Ent creates `src/schema/versions` if needed
+and checks that it can write there. It generates the revision under
+`src/schema/.ent/delete-*` and moves it into `versions` only after the
+database commits. This keeps unapplied drops out of the next codegen run.
+If you started from standalone SQL without migration history, keep that
+original snapshot as the baseline for replaying subsequent migrations.
+
+After migration, Ent saves the schema source and obsolete editable files as
+unique `.bak` files beside their originals. These include customized actions,
+inverse queries, mixins and pattern queries that lost their last owner. Ent
+prints the backup paths, installs the validated outputs and updates the
+schema snapshot last. **Backups preserve code only. They cannot restore rows.**
+
+If deletion stops during migration, check the target database's
+`alembic_version` before running codegen or retrying. **Never copy an
+unapplied revision into `versions`.**
+
+If the database committed, **do not retry deletion**. Before running codegen,
+check both the migration history and the project files.
+
+1. If the recorded revision is missing from `versions`, fix the destination
+   and move only the matching `.py` file from `src/schema/.ent/delete-*` into
+   `src/schema/versions`. Ent still saves backups and installs the validated
+   files when the move fails. If the CLI confirms both succeeded, no manual
+   source changes are needed.
+2. If file updates also failed or the command was interrupted, first save a
+   copy of the live project, including customized queries, actions and any
+   `.bak` files. Codegen can delete obsolete files. Recover the source and
+   generated files from the validated copy shown in the error, if available.
+   Keep the original project's migration history. Run codegen and check
+   compilation before removing the temporary copy.
+
+If SQL snapshot export failed or was skipped, regenerate the SQL directly
+with `auto_schema --all_sql`. Supply the project's schema directory, SQLAlchemy
+engine URL, empty comparison database and output file. Include `--db_schema`
+for a PostgreSQL dev schema. A normal codegen run can skip this export even
+with `--write-all`.
 
 ```shell
 tsent delete_schema Holiday

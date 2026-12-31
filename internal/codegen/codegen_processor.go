@@ -2,6 +2,7 @@ package codegen
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -289,14 +290,15 @@ func (p *Processor) formatWithPrettier() error {
 			idx := strings.LastIndex(last, "**/*.ts")
 
 			if idx != -1 {
-				p := last[:idx-1]
-				_, err := os.Stat(p)
+				dir := last[:idx-1]
+				_, err := os.Stat(filepath.Join(p.Config.GetAbsPathToRoot(), dir))
 				// path doesn't exist. nothing to do here
 				if os.IsNotExist(err) {
 					return nil
 				}
 			}
 			cmd := exec.Command("prettier", v...)
+			cmd.Dir = p.Config.GetAbsPathToRoot()
 			var stderr bytes.Buffer
 			cmd.Stderr = &stderr
 			if err := cmd.Run(); err != nil {
@@ -502,6 +504,39 @@ func NewCodegenProcessor(currentSchema *schema.Schema, configPath string, option
 		opt:        &option{},
 		buildInfo:  opt.buildInfo,
 	}, nil
+}
+
+// CheckSchemaSnapshot requires the exact input recorded by WriteSchema.
+// CompareSchemas is an optimization for incremental writes and deliberately
+// ignores some inputs. It cannot establish a clean state for destructive work.
+func CheckSchemaSnapshot(cfg *Config, current *schema.Schema) error {
+	name := cfg.GetPathToSchemaFile()
+	saved, err := os.ReadFile(name)
+	if err != nil {
+		return fmt.Errorf("cannot verify schema snapshot: %w", err)
+	}
+	b, err := json.Marshal(current.GetInputSchema())
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(saved, b) {
+		return fmt.Errorf("schema inputs differ from %s", name)
+	}
+	return nil
+}
+
+// NewFullProcessor runs a prevalidated plan. The caller owns removal of obsolete
+// files, so incremental deletes must not run alongside the full regeneration.
+func NewFullProcessor(cfg *Config, s *schema.Schema) *Processor {
+	cfg.SetUseChanges(false)
+	cfg.SetWriteAll(true)
+	return &Processor{
+		Config:    cfg,
+		Schema:    s,
+		ChangeMap: make(change.ChangeMap),
+		opt:       &option{},
+		debugMode: cfg.DebugMode(),
+	}
 }
 
 func NewTestCodegenProcessor(configPath string, s *schema.Schema, codegenCfg *CodegenConfig) (*Processor, error) {

@@ -1,4 +1,10 @@
-{{template "enum.tmpl" .NodeType }}
+{{if .NodeType.Values -}}
+  {{template "enum.tmpl" .NodeType }}
+{{else -}}
+  {{/* An empty enum is numeric. Keep NodeType usable by existing string-based resolvers. */}}
+  export const NodeType = {} as const;
+  export type NodeType = keyof typeof NodeType;
+{{end -}}
 
 {{ if .EdgeType.Values -}}
   {{template "enum.tmpl" .EdgeType }}

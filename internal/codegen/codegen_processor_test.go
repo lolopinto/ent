@@ -73,6 +73,21 @@ func TestGlobalSchemaChangeForcesWriteAll(t *testing.T) {
 	require.True(t, processor.Config.WriteAllFiles())
 }
 
+func TestCheckSchemaSnapshot(t *testing.T) {
+	cfg := &Config{absPathToRoot: t.TempDir()}
+	s, err := schema.ParseFromInputSchema(cfg, &input.Schema{}, base.TypeScript)
+	require.NoError(t, err)
+	snapshot := cfg.GetPathToSchemaFile()
+	require.ErrorContains(t, CheckSchemaSnapshot(cfg, s), snapshot)
+	p := NewFullProcessor(cfg, s)
+	require.NoError(t, p.WriteSchema())
+	require.NoError(t, CheckSchemaSnapshot(cfg, s))
+	s.GetInputSchema().SharedRevisions = &input.SharedRevisions{IDs: []string{"new_revision"}}
+	require.ErrorContains(t, CheckSchemaSnapshot(cfg, s), snapshot)
+	require.NoError(t, os.WriteFile(snapshot, []byte("{"), 0644))
+	require.ErrorContains(t, CheckSchemaSnapshot(cfg, s), snapshot)
+}
+
 func TestBiomeConfigPathPrefersLocalConfig(t *testing.T) {
 	tmpDir := t.TempDir()
 	localConfigPath := filepath.Join(tmpDir, "biome.json")

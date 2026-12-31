@@ -50,6 +50,16 @@ func (p *TSStep) Name() string {
 	return "graphql"
 }
 
+// HasRootQuery includes custom queries discovered during preprocessing.
+func (p *TSStep) HasRootQuery() bool {
+	for _, root := range p.s.rootDatas {
+		if root.Node == "Query" && len(root.RootFields) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // note Date here is intentionally commented out
 // adding it to knownTypes kills the scalar Time and changes all
 // GraphQL Time to Date
@@ -237,7 +247,9 @@ func (p *TSStep) processNode(processor *codegen.Processor, s *gqlSchema, node *g
 				opts.connectionFiles[c.GraphQLName] = true
 
 			case change.RemoveEdge:
-				opts.deletedConnectionFiles[c.GraphQLName] = true
+				if c.GraphQLName != "" {
+					opts.deletedConnectionFiles[c.GraphQLName] = true
+				}
 
 			case change.AddAction, change.ModifyAction:
 				opts.mutationFiles[c.GraphQLName] = true
@@ -335,16 +347,8 @@ func (p *TSStep) buildNodeWithOpts(processor *codegen.Processor, s *gqlSchema, n
 		if node.ObjData.NodeData != nil {
 			packageName = node.ObjData.NodeData.PackageName
 		}
-		ret = append(
-			ret,
-			file.GetDeleteFileFunction(
-				processor.Config,
-				getFilePathForConnection(
-					processor.Config,
-					packageName,
-					k+"Type"),
-			),
-		)
+		name := getFilePathForConnection(processor.Config, packageName, k+"Type")
+		ret = append(ret, func() error { return file.RemoveGeneratedFile(processor.Config, name) })
 	}
 
 	for k := range opts.deletedMutationFiles {
@@ -521,6 +525,11 @@ func (p *TSStep) writeBaseFiles(processor *codegen.Processor, s *gqlSchema) erro
 	// Root query/mutation files describe the full schema surface. Always rewrite them so
 	// a plain codegen run can recover from stale on-disk generated files even when the
 	// change detector thinks nothing changed.
+	if !s.hasMutations {
+		if err := file.RemoveIfGenerated(processor.Config, getMutationFilePath(processor.Config)); err != nil {
+			return err
+		}
+	}
 	for idx := range s.rootDatas {
 		rootData := s.rootDatas[idx]
 		funcs = append(funcs, func() error {
@@ -4422,8 +4431,9 @@ func generateAlternateSchemaFile(processor *codegen.Processor, s *gqlSchema) err
 		sb.WriteString("\n")
 	}
 
-	// add node interface
-	if len(s.nodes) > 0 {
+	// The default node(id:) query still returns Node after the last visible
+	// entity is removed.
+	if len(s.nodes) > 0 || processor.Config.GenerateNodeQuery() {
 		writeRenderer(getNodeInterfaceRenderer())
 	}
 	// add connection info

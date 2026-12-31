@@ -138,6 +138,11 @@ jobs:
         run: |
           cd ent-starter
           tsent delete_schema Contact --disable_prompts
+          test ! -e src/schema/contact_schema.ts
+          tsent codegen
+          test ! -e src/ent/contact.ts
+          test -f src/ent/user.ts
+          npm run compile
         env:
           DB_CONNECTION_STRING: 'postgres://postgres:postgres@localhost:5432/postgres'
           LOCAL_AUTO_SCHEMA: 'true'

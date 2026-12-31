@@ -1,10 +1,17 @@
 import os
+import shutil
+import tempfile
+from pathlib import Path
 
 from alembic.config import Config
 from alembic import command
 from alembic.script import ScriptDirectory
 
 from . import config, runner
+
+
+class RevisionPublicationError(RuntimeError):
+    """The database committed but the new deletion revision is still staged."""
 
 
 class Command(object):
@@ -55,15 +62,51 @@ class Command(object):
         command.current(self.alembic_cfg, verbose=True)
 
     # Simulates running the `alembic revision -m` command
-    def revision(self, message, autogenerate=True, revision=None):
+    def revision(self, message, autogenerate=True, revision=None, *, verify=None, version_path=None):
         heads = self.get_heads()
         head = 'head'
         if len(heads) > 1:
             head = heads
 
         return command.revision(self.alembic_cfg, message,
-                                autogenerate=autogenerate, head=head, rev_id=revision)
+                                autogenerate=autogenerate, head=head, rev_id=revision,
+                                process_revision_directives=verify, version_path=version_path)
 
+    def apply_deletion(self, message, expected, verify):
+        # Normal codegen upgrades every revision in versions/ before comparing
+        # sources. Even a killed process must never queue an uncommitted drop.
+        cfg = self.alembic_cfg
+        versions = cfg.get_main_option("version_locations")
+        assert versions is not None
+        # A database restored from standalone SQL can have no versions/ yet.
+        # Check the actual destination before starting any destructive work.
+        destination = Path(versions)
+        destination.mkdir(parents=True, exist_ok=True)
+        recovery = destination.parent / ".ent"
+        recovery.mkdir(exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=destination) as probe:
+            if os.fstat(probe.fileno()).st_dev != recovery.stat().st_dev:
+                raise ValueError(f"cannot move a revision from {recovery} to {destination} across filesystems")
+        pending = tempfile.mkdtemp(prefix="delete-", dir=recovery)
+        try:
+            cfg.set_main_option("version_locations", os.pathsep.join([versions, pending]))
+            script = self.revision(message, verify=verify, version_path=pending)
+            cfg.attributes["deletion_plan"] = expected
+            self.upgrade(script.revision)
+            # Preserve the script for recovery if the commit succeeded but
+            # publication failed, including an interruption between the two.
+            path = Path(script.path)
+            try:
+                path.rename(destination / path.name)
+            except OSError as exc:
+                raise RevisionPublicationError(
+                    f"database migration succeeded. Recover revision {script.revision} from {path} "
+                    f"into {destination}: {exc}"
+                ) from exc
+        finally:
+            cfg.attributes.pop("deletion_plan", None)
+            cfg.set_main_option("version_locations", versions)
+        shutil.rmtree(pending, ignore_errors=True)
 
     def get_script_directory(self) -> ScriptDirectory:
         return ScriptDirectory.from_config(self.alembic_cfg)

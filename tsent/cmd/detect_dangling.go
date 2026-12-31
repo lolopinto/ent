@@ -61,28 +61,9 @@ var detectDanglingFilesCmd = &cobra.Command{
 			return err
 		}
 
-		changed := make(map[string]bool)
-
-		root := cfg.GetAbsPathToRoot()
-		generated := getGeneratedPaths()
-		for _, f := range cfg.GetChangedTSFiles() {
-			rel, err := filepath.Rel(root, f)
-			if err != nil {
-				return err
-			}
-			for _, p := range generated {
-				if strings.HasPrefix(rel, p) {
-					changed[rel] = true
-					break
-				}
-			}
-		}
-
-		dangling := []string{}
-		for _, p := range generated {
-			if err := detectDangling(p, changed, &dangling); err != nil {
-				return err
-			}
+		dangling, err := danglingFiles(cfg)
+		if err != nil {
+			return err
 		}
 
 		if len(dangling) == 0 {
@@ -111,8 +92,29 @@ var detectDanglingFilesCmd = &cobra.Command{
 	},
 }
 
-func detectDangling(root string, changed map[string]bool, dangling *[]string) error {
-	return filepath.WalkDir(root, func(path string, info fs.DirEntry, err error) error {
+func danglingFiles(cfg *codegen.Config) ([]string, error) {
+	if !cfg.WriteAllFiles() {
+		return nil, fmt.Errorf("detecting dangling files requires a full codegen run")
+	}
+	changed := make(map[string]bool)
+	for _, name := range cfg.GetChangedTSFiles() {
+		rel, err := filepath.Rel(cfg.GetAbsPathToRoot(), name)
+		if err != nil {
+			return nil, err
+		}
+		changed[rel] = true
+	}
+	var dangling []string
+	for _, dir := range getGeneratedPaths() {
+		if err := detectDangling(cfg.GetAbsPathToRoot(), dir, changed, &dangling); err != nil {
+			return nil, err
+		}
+	}
+	return dangling, nil
+}
+
+func detectDangling(root, dir string, changed map[string]bool, dangling *[]string) error {
+	return fs.WalkDir(os.DirFS(root), filepath.ToSlash(dir), func(path string, info fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -122,6 +124,7 @@ func detectDangling(root string, changed map[string]bool, dangling *[]string) er
 		if filepath.Ext(path) != ".ts" {
 			return nil
 		}
+		path = filepath.FromSlash(path)
 		if !changed[path] {
 			*dangling = append(*dangling, path)
 		}

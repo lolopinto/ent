@@ -10,8 +10,41 @@ import (
 	"github.com/lolopinto/ent/internal/schema"
 	"github.com/lolopinto/ent/internal/schema/base"
 	"github.com/lolopinto/ent/internal/schema/input"
+	"github.com/lolopinto/ent/internal/schema/testhelper"
 	"github.com/stretchr/testify/require"
 )
+
+func TestRemoveLastQueryBase(t *testing.T) {
+	root := t.TempDir()
+	cfg, err := codegen.NewTestConfig(path.Join(root, "src/schema"), "", &codegen.CodegenConfig{})
+	require.NoError(t, err)
+	generate := func(edges string) {
+		t.Helper()
+		current := testhelper.ParseSchemaForTest(t, map[string]string{
+			"user.ts": testhelper.GetCodeWithSchema(`
+				import { EntSchema, StringType } from "{schema}";
+				export default new EntSchema({ fields: { name: StringType() }, edges: [` + edges + `] });
+			`),
+		})
+		p, err := codegen.NewCodegenProcessor(current, "", codegen.ProcessorConfig(cfg), codegen.ForceWriteAll())
+		require.NoError(t, err)
+		require.NoError(t, p.Run([]codegen.Step{new(Step)}, "", codegen.DisablePrompts(), codegen.DisableFormat(), codegen.FromTest()))
+		require.NoError(t, p.WriteSchema())
+	}
+
+	const friends = `{ name: "friends", schemaName: "User" }`
+	generate(friends + `, { name: "followers", schemaName: "User" }`)
+	baseFile := path.Join(root, "src/ent/generated/user_query_base.ts")
+	generate(friends)
+	b, err := os.ReadFile(baseFile)
+	require.NoError(t, err)
+	require.Contains(t, string(b), "UserToFriendsQueryBase")
+	require.NotContains(t, string(b), "UserToFollowersQueryBase")
+	require.FileExists(t, path.Join(root, "src/ent/user/query/user_to_friends_query.ts"))
+
+	generate("")
+	require.NoFileExists(t, baseFile)
+}
 
 func TestPolymorphicIndexedEdgeQueryBaseUsesTypeImportForEntSource(t *testing.T) {
 	s, err := schema.ParseFromInputSchema(

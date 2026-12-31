@@ -19,6 +19,7 @@ if os.getenv('LOCAL_AUTO_SCHEMA') == 'true':
 
 # run from auto_schema root. conflicts with pip-installed auto_schema when that exists so can't have
 # that installed when runnning this...
+from auto_schema.command import RevisionPublicationError
 from auto_schema.runner import Runner
 
 parser = argparse.ArgumentParser(
@@ -40,6 +41,10 @@ parser.add_argument('-f', '--fix_edges', help='fix edges in schema into db')
 parser.add_argument('-u', '--upgrade', help='upgrade')
 # Only the automatic upgrade at the start of codegen precedes schema.py generation.
 parser.add_argument('--codegen_shared_revisions', help=argparse.SUPPRESS)
+# Both operations use the project's real version history. Only the metadata
+# being compared is read from the staged project.
+parser.add_argument('--deletion_metadata', help=argparse.SUPPRESS)
+parser.add_argument('--apply_deletion', type=json.loads, help=argparse.SUPPRESS)
 # this is getting bad and needs to be changed soon to something that's more extensible and makes more sense
 parser.add_argument('-d', '--downgrade', help='downgrade')
 # only applies when downgrading, default is deleting file since it's auto created by schema
@@ -100,7 +105,8 @@ def _load_metadata(args):
 
     # Read the requested source even after a same-size rewrite in the
     # same second. Cached bytecode can still contain the old IDs.
-    metadata = run_path(os.path.join(args.schema, "schema.py"))["get_metadata"]()
+    source = args.deletion_metadata or os.path.join(args.schema, "schema.py")
+    metadata = run_path(source)["get_metadata"]()
     if args.codegen_shared_revisions is not None:
         if args.upgrade is None:
             raise ValueError("codegen shared revisions require an upgrade")
@@ -126,7 +132,9 @@ def main():
                 Runner.fix_edges(metadata, args)
             else:
                 r = Runner.from_command_line(metadata, args)
-                if args.upgrade is not None:
+                if args.deletion_metadata and args.apply_deletion is None:
+                    print(json.dumps(r.deletion_plan()))
+                elif args.upgrade is not None:
                     r.upgrade(revision=args.upgrade, sql=args.sql)
                 elif args.downgrade is not None:
                     r.downgrade(args.downgrade, not args.keep_schema_files)
@@ -163,7 +171,10 @@ def main():
                     # Keep stdout executable when it is the snapshot destination.
                     # File-output callers retain their existing progress stream.
                     with redirect_stdout(sys.stderr) if args.run_and_all_sql and args.file is None else nullcontext():
-                        r.run()
+                        if args.apply_deletion is not None:
+                            r.apply_deletion(args.apply_deletion)
+                        else:
+                            r.run()
                     if args.run_and_all_sql:
                         r.all_sql(file=args.file, database=args.empty_database)
 
@@ -173,6 +184,9 @@ def main():
             sys.stderr.write("auto_schema error: "+str(err))
             if args.debug or os.getenv('LOCAL_AUTO_SCHEMA') == 'true':
                 traceback.print_exception(*sys.exc_info())
+            # Reserved for the checked deletion caller in internal/db/delete_schema.go.
+            if isinstance(err, RevisionPublicationError):
+                raise SystemExit(42) from err
             raise SystemExit(1) from err
 
 

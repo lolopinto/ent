@@ -153,7 +153,9 @@ func (s *Step) processNode(processor *codegen.Processor, info *schema.NodeDataIn
 				opts.edgeBaseFile = true
 
 			case change.RemoveEdge:
-				opts.deletedEdgeFiles[fmt.Sprintf("%v", c.ExtraInfo)] = true
+				if query, ok := c.ExtraInfo.(string); ok && query != "" {
+					opts.deletedEdgeFiles[query] = true
+				}
 				opts.edgeRemoved = true
 				opts.edgeBaseFile = true
 			}
@@ -308,24 +310,23 @@ func (s *Step) processPattern(processor *codegen.Processor, pattern *schema.Patt
 
 func (s *Step) processDeletedPatterns(processor *codegen.Processor) fns.FunctionList {
 	var ret fns.FunctionList
+	if processor.Config.DummyWrite() {
+		return nil
+	}
 
-	// TODO not ideal we're doing it this way. we should process this once and flag deleted ish separately
-	schema := processor.Schema
 	for k := range processor.ChangeMap {
-		if schema.NodeNameExists(k) || schema.Patterns[k] != nil {
+		if processor.Schema.NodeNameExists(k) || processor.Schema.Patterns[k] != nil {
 			continue
 		}
 
 		if processor.ChangeMap.ChangesExist(k, change.RemovePattern) {
+			pattern := &schema.PatternInfo{Name: k}
+			base := getFilePathForMixinBase(processor.Config, pattern.GetMixinBaseFile())
+			builder := getFilePathForMixinBuilderFile(processor.Config, k)
 			ret = append(ret,
 				file.GetDeleteFileFunction(processor.Config, getFilePathForMixin(processor.Config, k)),
-			)
-			ret = append(ret,
-				// TODO right name
-				file.GetDeleteFileFunction(processor.Config, getFilePathForMixinBase(processor.Config, k)),
-			)
-			ret = append(ret,
-				file.GetDeleteFileFunction(processor.Config, getFilePathForMixinBuilderFile(processor.Config, k)),
+				func() error { return file.RemoveGeneratedFile(processor.Config, base) },
+				func() error { return file.RemoveGeneratedFile(processor.Config, builder) },
 			)
 		}
 	}
@@ -376,6 +377,10 @@ func (s *Step) processEdges(processor *codegen.Processor, nodeData *schema.NodeD
 		ret = append(ret, func() error {
 			return writeBaseQueryFile(processor, nodeData)
 		})
+	} else if len(opts.deletedEdgeFiles) != 0 {
+		ret = append(ret, func() error {
+			return file.RemoveGeneratedFile(processor.Config, getFilePathForBaseQueryFile(processor.Config, nodeData))
+		})
 	}
 
 	for idx := range nodeData.EdgeInfo.Associations {
@@ -394,16 +399,8 @@ func (s *Step) processEdges(processor *codegen.Processor, nodeData *schema.NodeD
 	}
 
 	for k := range opts.deletedEdgeFiles {
-		ret = append(ret,
-			file.GetDeleteFileFunction(
-				processor.Config,
-				getFilePathForEdgeQueryFile(
-					processor.Config,
-					nodeData,
-					k,
-				),
-			),
-		)
+		name := getFilePathForEdgeQueryFile(processor.Config, nodeData, k)
+		ret = append(ret, file.GetDeleteFileFunction(processor.Config, name))
 	}
 
 	// edges with QueryLoaderFactory
