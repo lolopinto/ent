@@ -1,4 +1,4 @@
-FROM ghcr.io/lolopinto/ent:v0.3.16-nodejs-24-dev
+FROM ghcr.io/lolopinto/ent:v0.4.0-alpha.1-nodejs-24-dev
 
 WORKDIR /app
 
