@@ -52,6 +52,7 @@
     "jest-expect-message": "1.1.3"
   },
   "overrides": {
+    "js-yaml@4.3.2": "4.3.3",
     "anymatch": {
       "picomatch": "2.3.2"
     },

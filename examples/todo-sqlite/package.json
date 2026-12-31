@@ -55,6 +55,7 @@
     "luxon": "3.7.2"
   },
   "overrides": {
+    "js-yaml@4.3.2": "4.3.3",
     "diff": "4.0.4",
     "glob": "14.0.9",
     "test-exclude": {

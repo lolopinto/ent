@@ -43,6 +43,7 @@
     "@snowtop/ent": ">=0.3.0-alpha.1 <0.4.0"
   },
   "overrides": {
+    "js-yaml@4.3.2": "4.3.3",
     "anymatch": {
       "picomatch": "2.3.2"
     },

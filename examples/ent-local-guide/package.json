@@ -37,6 +37,7 @@
     "pg": "8.20.0"
   },
   "overrides": {
+    "js-yaml@4.3.2": "4.3.3",
     "glob": "14.0.9",
     "test-exclude": {
       "minimatch": "11.0.13"
