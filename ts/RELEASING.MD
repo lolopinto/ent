@@ -17,8 +17,8 @@ Compare them with the previous release, including npm's bundled dependencies.
 When refreshing toolchains, update both `Dockerfile` and `Dockerfile.tmpl`.
 Verify the multi-platform index digests of the Go and Python base images, the
 NodeSource key checksum and the two official Bun zip checksums in
-`install-bun.sh`. The SWC CLI and core are installed from `ts/swc-tools`
-in development images and CI. Keep the `minimatch` override until the CLI
+`install-bun.sh`. CI installs the SWC CLI and core from `ts/swc-tools`.
+The dev images use TypeScript 7 and the project's Ent package supplies tsx. Keep the `minimatch` override until the CLI
 accepts a patched release. Run `npm ci --ignore-scripts`, `npm test` and
 `npm audit` in that directory when refreshing its lockfile. Test both
 supported Node versions before publishing.
@@ -63,7 +63,5 @@ We use [buildx](https://docs.docker.com/buildx/working-with-buildx/#build-multi-
 * `cd release_image && DB_CONNECTION_STRING=sqlite:/// go run . --push` to build and push the release image variants
 
 If just testing, use the default no-push command instead of `--push`.
-
-Currently, can't get the multi-arch image to be built on an M1 mac so needs to be built on an intel mac.
 
 PS: To figure out what the new version/tag should be, current version can be found [here](https://github.com/users/lolopinto/packages/container/package/ent).
