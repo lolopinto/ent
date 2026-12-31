@@ -47,14 +47,15 @@ takes precedence. No Go module directory needs to be copied.
 
 ## Publishing
 
-The first tools release requires a tagged Go module containing the embedded
-files. Pin that version in `tsent_version.txt` as part of the normal Docker
-version bump. Pins through `v0.3.12` produce only the existing Node images.
-For newer pins, the publisher builds `--target tools` once for both platforms
-and validates the module's embedded files before publishing any Node images.
-It uses a separate `cache-tools` cache, leaves `latest` on the current Node
-development image and keeps the versioned module directory in the Node
-images for existing consumers. The tools tag uses the Docker version.
+For the first alpha, use `ghcr.io/lolopinto/ent:v0.4.0-alpha.1-tools` or
+the versioned Node 22 and 24 dev and slim images. Install
+`@snowtop/ent@0.3.0-alpha.1` in the application for code generation.
+Only a stable Docker version updates `latest` to the Node 24 dev image.
+
+CLI pins through `v0.3.12` produce only the Node images. Newer pins
+build `--target tools` once for both platforms with a separate `cache-tools`
+cache. The build validates the CLI's embedded files before publishing Node
+images. The Node images retain the versioned Go module directory.
 
 To test locally with a compatible published CLI, run
 `docker build --target tools --build-arg GOLANG_VERSION=<cli-version> -t ent-tools:local ts`

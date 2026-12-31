@@ -1,10 +1,10 @@
-ARG GOLANG_VERSION=v0.3.12
-ARG AUTO_SCHEMA_VERSION=0.0.44
+ARG GOLANG_VERSION=v0.4.0-alpha.1
+ARG AUTO_SCHEMA_VERSION=0.0.45
 ARG NODE_VERSION=24
 # An omitted minimum is selected by check-node-version.sh.
 ARG NODE_MIN_VERSION
 ARG BUN_VERSION=1.4.4
-ARG DOCKER_TAG=v0.3.16
+ARG DOCKER_TAG=v0.4.0-alpha.1
 
 # get and install tsent
 FROM --platform=$BUILDPLATFORM golang:1.26.12-trixie@sha256:b2c8c53becd3d01a624909c470eb30447fd04bbdd6785b24dfc6ec9842f73045 AS golang-image
@@ -108,18 +108,12 @@ RUN python3 -m pip install --no-cache-dir --upgrade pip==26.2.2 certifi==2026.10
 
 RUN apt update && apt --assume-yes install zsh && \
   rm -rf /var/lib/apt/lists/*
-# The pinned tsent v0.3.12 still launches ts-node-script for Node codegen.
-RUN npm install -g typescript@5.3.2 ts-node@11.0.0-beta.1 @biomejs/biome@2.4.7 prettier@3.8.3
-
+# tsent loads the project's tsx dependency through @snowtop/ent.
+RUN npm install -g typescript@7.1.2 @biomejs/biome@2.4.7 prettier@3.8.3
 
 WORKDIR /app
-# The pinned CLI also preloads tsconfig-paths and supports ENABLE_SWC.
-# The optional SWC preload requires a local TypeScript 5 peer.
-RUN npm install --save-dev typescript@5.3.2 tsconfig-paths@4.2.0 @swc-node/register@1.6.8
 
 COPY --from=golang-image /root/go/bin/tsent /root/go/bin/tsent
-# NOTE: if ever debugging in docker image, code is at 
-# /opt/venv/lib/python3.8/site-packages/auto_schema/
 COPY --from=python-image /opt/venv /opt/venv
 # RUN alias auto_schema=auto_schema_test
 COPY --from=golang-image /root/go/pkg/mod/github.com/lolopinto/ent@$GOLANG_VERSION /root/go/pkg/mod/github.com/lolopinto/ent@$GOLANG_VERSION

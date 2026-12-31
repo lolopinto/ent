@@ -11,12 +11,14 @@ Changelog for the npm version are [here](/CHANGELOG.md).
 
 ### Added
 
-- Copy `tsent` and its Python migration environment from the opt-in [tools image](release_image/README.md#using-the-tools-image). Consumers provide compatible Python 3.12 and libpq. The CLI embeds generation templates and the fallback Biome configuration, so it can run without a Go source tree.
+- Copy `tsent` and its Python migration environment from the opt-in [tools image](release_image/README.md#using-the-tools-image). Consumers provide compatible Python 3.12 and libpq. The CLI embeds generation templates and the fallback Biome configuration, so it can run without a Go source tree (#2082).
 - Include a software bill of materials for each published image architecture (#2064).
 
 ### Changed
 
-- Require npm 11.21.3 or newer in the Node 22 and 24 images, pin Yarn to 1.22.22 and update the development image to SWC CLI 0.8.2 and SWC core 1.15.8 (#2064).
+- Docker v0.4.0-alpha.1 includes `tsent` v0.4.0-alpha.1 and `auto_schema` 0.0.45. Use the versioned Node 22, Node 24 or tools tags. The `latest` tag stays on the stable Node 24 dev image (#2131).
+- Development images use TypeScript 7.1.2 and remove the legacy ts-node and SWC preloads. Install `@snowtop/ent@0.3.0-alpha.1` in your application to supply tsx for codegen (#2131).
+- Require npm 11.21.3 or newer in the Node 22 and 24 images and pin Yarn to 1.22.22 (#2064).
 - Release Docker v0.3.16 with `tsent` v0.3.12 and `auto_schema` 0.0.44. PostgreSQL snapshots resolve unpinned extension versions on the server where they are replayed (#2063).
 - Release Docker v0.3.15 with `tsent` v0.3.11, `auto_schema` 0.0.43 and Go 1.26.12. The Node 22 and 24 images require at least 22.24.0 and 24.24.0 respectively (#2061).
 - release Docker v0.3.14 with auto_schema 0.0.42 and Mako 1.4.3; retain tsent v0.3.10 and the patched Node 22 / 24 runtimes (#2048).
