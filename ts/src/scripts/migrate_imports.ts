@@ -382,7 +382,10 @@ async function readConfig(api: API, root: string) {
   if (baseUrl) {
     const resolved: Record<string, string[]> = {};
     for (const [key, targets] of Object.entries(paths ?? {})) {
-      resolved[key] = targets.map((target) => path.resolve(baseUrl, target));
+      // A trailing slash selects a directory even when a sibling .ts file exists.
+      resolved[key] = targets.map((target) =>
+        path.isAbsolute(target) ? target : path.join(baseUrl, target),
+      );
     }
     // A matching paths entry suppresses baseUrl lookup, even if none of its
     // targets exist. Only supply the implicit wildcard when one is absent.

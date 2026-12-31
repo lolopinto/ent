@@ -411,6 +411,31 @@ test.each([
   });
 });
 
+test.each([
+  false,
+  true,
+])("keeps directory-only baseUrl mappings when a sibling file exists (relative=%s)", async (relative) => {
+  put("src/main.ts", 'import { value } from "src/models/user";');
+  put(
+    "tsconfig.json",
+    JSON.stringify({
+      compilerOptions: {
+        module: "NodeNext",
+        rootDir: "src",
+        outDir: "dist",
+        baseUrl: ".",
+        paths: { "src/models/*": ["./src/ent/*/"] },
+      },
+    }),
+  );
+  const changes = await planImportMigration(root, relative);
+  expect(changes.get(file("src/main.ts"))).toBe(
+    relative
+      ? 'import { value } from "./ent/user/index.js";'
+      : 'import { value } from "#src/ent/user/index";',
+  );
+});
+
 test("an explicit wildcard takes precedence over legacy baseUrl lookup", async () => {
   put("src/main.ts", 'import "src/ent/user";');
   put("vendor/src/ent/user.ts", "export class UnrelatedUser {}");
