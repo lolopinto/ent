@@ -116,12 +116,6 @@ Use `tsent@v0.4.0-alpha.1` with `auto_schema==0.0.45`, or the
 Read the [upgrade guide](docs/docs/advanced-topics/configuration.md#upgrading)
 before running `tsent migrate imports --dry-run` and regenerating.
 
-For the optional test helpers, install `pluralize` and `jest-date-mock` to
-use `@snowtop/ent/testutils/fake_data`. The
-`@snowtop/ent/testutils/ent-graphql-tests` entry point requires `express`,
-`graphql-helix` and `supertest`. You can also install the standalone
-`@snowtop/ent-graphql-tests` package, which includes these dependencies.
-
 * [Snowtop](https://github.com/lolopinto/ent/blob/main/CHANGELOG.md)
 
 * [Docker](https://github.com/lolopinto/ent/blob/main/docker_CHANGELOG.md)
