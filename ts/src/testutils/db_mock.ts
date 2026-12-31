@@ -330,8 +330,8 @@ export class QueryRecorder {
           maxLifetimeSeconds: 0,
           idleTimeoutMillis: 0,
         },
-        connect: async (): Promise<PoolClient> => {
-          return {
+        connect: async (callback?: Parameters<Pool["connect"]>[0]) => {
+          const client: PoolClient = {
             connect: jest.fn(),
             release: jest.fn(),
             setTypeParser: jest.fn(),
@@ -351,6 +351,8 @@ export class QueryRecorder {
             // EventEmitter
             ...eventEmitter,
           };
+          callback?.(undefined, client, client.release);
+          return client;
         },
         end: jest.fn(),
         query: jest.fn().mockImplementation(QueryRecorder.recordQuery),
