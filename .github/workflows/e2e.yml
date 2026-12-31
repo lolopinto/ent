@@ -12,9 +12,6 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    env:
-      PIPENV_PYTHON: '3.14.9'
-
 
     # Service containers to run with `build`
     services:
@@ -55,6 +52,8 @@ jobs:
           cache: pipenv
           cache-dependency-path: python/Pipfile.lock
 
+      # Let setup-python choose the interpreter. PIPENV_PYTHON would give
+      # this environment a version suffix that tsent's pipenv run won't use.
       - name: setup auto_schema dependencies
         run: |
           pip3 install pipenv==2026.0.3 
