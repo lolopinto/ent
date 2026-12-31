@@ -35,12 +35,11 @@ import (
 var templates embed.FS
 
 type Step struct {
-	// BackupRemovedQueries preserves editable inverse queries on surviving nodes
-	// when delete_schema removes the other end of an edge.
-	BackupRemovedQueries bool
-	m                    sync.Mutex
-	nodeTypes            []*enum.Data
-	edgeTypes            []*enum.Data
+	// Preserve write-once files outside the entity selected for deletion.
+	BackupRemovedFiles bool
+	m                  sync.Mutex
+	nodeTypes          []*enum.Data
+	edgeTypes          []*enum.Data
 }
 
 func (s *Step) Name() string {
@@ -314,24 +313,23 @@ func (s *Step) processPattern(processor *codegen.Processor, pattern *schema.Patt
 
 func (s *Step) processDeletedPatterns(processor *codegen.Processor) fns.FunctionList {
 	var ret fns.FunctionList
+	if processor.Config.DummyWrite() {
+		return nil
+	}
 
-	// TODO not ideal we're doing it this way. we should process this once and flag deleted ish separately
-	schema := processor.Schema
 	for k := range processor.ChangeMap {
-		if schema.NodeNameExists(k) || schema.Patterns[k] != nil {
+		if processor.Schema.NodeNameExists(k) || processor.Schema.Patterns[k] != nil {
 			continue
 		}
 
 		if processor.ChangeMap.ChangesExist(k, change.RemovePattern) {
+			pattern := &schema.PatternInfo{Name: k}
+			base := getFilePathForMixinBase(processor.Config, pattern.GetMixinBaseFile())
+			builder := getFilePathForMixinBuilderFile(processor.Config, k)
 			ret = append(ret,
-				file.GetDeleteFileFunction(processor.Config, getFilePathForMixin(processor.Config, k)),
-			)
-			ret = append(ret,
-				// TODO right name
-				file.GetDeleteFileFunction(processor.Config, getFilePathForMixinBase(processor.Config, k)),
-			)
-			ret = append(ret,
-				file.GetDeleteFileFunction(processor.Config, getFilePathForMixinBuilderFile(processor.Config, k)),
+				s.removeEditableFile(processor.Config, getFilePathForMixin(processor.Config, k)),
+				func() error { return file.RemoveGeneratedFile(processor.Config, base) },
+				func() error { return file.RemoveGeneratedFile(processor.Config, builder) },
 			)
 		}
 	}
@@ -344,7 +342,7 @@ func (s *Step) processActions(processor *codegen.Processor, nodeData *schema.Nod
 
 	for k := range opts.deletedActionFiles {
 		ret = append(ret, file.GetDeleteFileFunction(processor.Config, getFilePathForActionBaseFile(processor.Config, nodeData, k)))
-		ret = append(ret, file.GetDeleteFileFunction(processor.Config, getFilePathForActionFile(processor.Config, nodeData, k)))
+		ret = append(ret, s.removeEditableFile(processor.Config, getFilePathForActionFile(processor.Config, nodeData, k)))
 	}
 
 	if len(nodeData.ActionInfo.Actions) == 0 {
@@ -405,11 +403,7 @@ func (s *Step) processEdges(processor *codegen.Processor, nodeData *schema.NodeD
 
 	for k := range opts.deletedEdgeFiles {
 		name := getFilePathForEdgeQueryFile(processor.Config, nodeData, k)
-		if s.BackupRemovedQueries {
-			ret = append(ret, func() error { return backupRemovedQuery(name) })
-		} else {
-			ret = append(ret, file.GetDeleteFileFunction(processor.Config, name))
-		}
+		ret = append(ret, s.removeEditableFile(processor.Config, name))
 	}
 
 	// edges with QueryLoaderFactory
@@ -426,13 +420,20 @@ func (s *Step) processEdges(processor *codegen.Processor, nodeData *schema.NodeD
 	return ret
 }
 
-func backupRemovedQuery(name string) error {
+func (s *Step) removeEditableFile(cfg *codegen.Config, name string) func() error {
+	if !s.BackupRemovedFiles {
+		return file.GetDeleteFileFunction(cfg, name)
+	}
+	return func() error { return backupRemovedFile(name) }
+}
+
+func backupRemovedFile(name string) error {
 	if _, err := os.Lstat(name); os.IsNotExist(err) {
 		return nil
 	} else if err != nil {
 		return err
 	}
-	// Write-once query subclasses may contain user code. Keep the file next
+	// Write-once files may contain user code. Keep the file next
 	// to its original path but outside the TypeScript compilation.
 	backup, err := os.CreateTemp(filepath.Dir(name), filepath.Base(name)+".*.bak")
 	if err != nil {
@@ -446,7 +447,7 @@ func backupRemovedQuery(name string) error {
 		os.Remove(backup.Name())
 		return err
 	}
-	fmt.Printf("Saved obsolete query %s as %s\n", name, backup.Name())
+	fmt.Printf("Saved obsolete file %s as %s\n", name, backup.Name())
 	return nil
 }
 

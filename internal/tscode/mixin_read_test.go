@@ -10,8 +10,10 @@ import (
 	"github.com/lolopinto/ent/ent/data"
 	"github.com/lolopinto/ent/internal/codegen"
 	"github.com/lolopinto/ent/internal/codegen/codegenapi"
+	"github.com/lolopinto/ent/internal/fns"
 	"github.com/lolopinto/ent/internal/schema"
 	"github.com/lolopinto/ent/internal/schema/base"
+	"github.com/lolopinto/ent/internal/schema/change"
 	"github.com/lolopinto/ent/internal/schema/input"
 	"github.com/stretchr/testify/require"
 )
@@ -21,6 +23,29 @@ func useSQLiteForCodegen(t *testing.T) {
 	previous := config.Get().DB
 	t.Cleanup(func() { require.NoError(t, data.ResetDB(nil, previous)) })
 	require.NoError(t, data.ResetDB(nil, &config.DBConfig{Dialect: string(config.SQLite), FilePath: ":memory:"}))
+}
+
+func TestRemovedPatternPreservesEditableMixin(t *testing.T) {
+	root := t.TempDir()
+	p, err := codegen.NewTestCodegenProcessor(filepath.Join(root, "src/schema"), &schema.Schema{}, &codegen.CodegenConfig{})
+	require.NoError(t, err)
+	p.ChangeMap["feedback"] = []change.Change{{Change: change.RemovePattern, Name: "feedback"}}
+	mixin := filepath.Join(root, "src/ent/mixins/feedback.ts")
+	baseFile := filepath.Join(root, "src/ent/generated/mixins/feedback_base.ts")
+	for _, path := range []string{mixin, baseFile} {
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0755))
+		require.NoError(t, os.WriteFile(path, []byte("source"), 0644))
+	}
+	p.Config.SetDummyWrite(true)
+	require.Empty(t, new(Step).processDeletedPatterns(p))
+	p.Config.SetDummyWrite(false)
+	step := &Step{BackupRemovedFiles: true}
+	require.NoError(t, fns.RunParallel(step.processDeletedPatterns(p)))
+	require.NoFileExists(t, baseFile)
+	require.NoFileExists(t, mixin)
+	backups, err := filepath.Glob(mixin + ".*.bak")
+	require.NoError(t, err)
+	require.Len(t, backups, 1)
 }
 
 func TestEntityOwnsOverriddenMixinReads(t *testing.T) {

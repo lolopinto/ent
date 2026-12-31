@@ -77,7 +77,7 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 
 ### Fixed
 
-- `tsent delete_schema` now removes the schema source, including `*_schema.ts` files, drops the corresponding table, and cleans up obsolete GraphQL and inverse query files. It saves editable inverse queries on surviving entities as `.bak` files and prints their paths (#2118).
+- `tsent delete_schema` now removes the schema source, including `*_schema.ts` files, drops the corresponding table, and cleans up obsolete generated files. It checks pending changes against the saved schema first and backs up obsolete editable queries, actions and mixins outside the deleted entity (#2118).
 - Generated edit actions now preserve relative inputs like `{ balance: { subtract: 30 } }` so a retry applies the debit to the latest balance. Generated `fetchOnDemand` getters reject stale Ents inside transaction scopes so a rolled-back value cannot leak through a retained Ent. Run `tsent codegen --write-all` with the updated generator to refresh existing actions and Ents (#2109).
 - `ObjectLoader.loadMany()` without a context now returns the matching row at every position where an ID repeats, even across batches (#2100).
 - Filtered queries and counts now stay separate in a shared context, and late reads can no longer restore stale rows or edges after a write (#2090).

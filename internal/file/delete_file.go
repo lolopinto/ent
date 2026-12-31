@@ -1,10 +1,36 @@
 package file
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
 )
+
+// RemoveIfGenerated only prunes regular files bearing Ent's generated header.
+// A file in a generated directory can also be user-owned.
+func RemoveIfGenerated(cfg Config, name string) error {
+	info, err := os.Lstat(name)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return nil
+	}
+	b, err := os.ReadFile(name)
+	if err != nil {
+		return err
+	}
+	header, _, closed := bytes.Cut(b, []byte("*/"))
+	if bytes.HasPrefix(b, []byte("// "+generatedSig)) ||
+		(closed && bytes.HasPrefix(b, []byte("/**")) && bytes.Contains(header, []byte("\n * "+generatedSig))) {
+		return RemoveGeneratedFile(cfg, name)
+	}
+	return nil
+}
 
 // RemoveGeneratedFile applies the same dry-run and override rules as writeFile.
 // A missing output is fine, but other errors can leave a broken import behind.

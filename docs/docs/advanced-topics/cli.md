@@ -290,12 +290,14 @@ tsent prune_schemas --prefix ent_dev --force
 
 Deletes the schema source and associated Ent files, regenerates GraphQL, and
 drops the database table **including its data**. Remove references from other
-schemas first. If Ent cannot parse the remaining schemas, it restores the
-source file and stops before changing the database.
+schemas first. Ent checks the remaining schemas against `.ent/schema.json`
+when present. If parsing or validation fails, including a pending table rename,
+Ent restores the source file and stops before changing the database.
 
-If this removes an inverse query from a surviving entity, Ent saves the
-editable query file beside the original with a unique `.bak` suffix and prints
-the backup path. Review the backup for custom logic before discarding it.
+Ent removes obsolete generated files after regeneration. If a surviving
+entity loses a query or action, or the last entity using a mixin is deleted,
+Ent moves the obsolete editable file to a unique `.bak` path beside the original
+and prints that path. Review the backup for custom logic before discarding it.
 
 ```shell
 tsent delete_schema Holiday

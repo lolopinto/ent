@@ -73,6 +73,25 @@ func TestGlobalSchemaChangeForcesWriteAll(t *testing.T) {
 	require.True(t, processor.Config.WriteAllFiles())
 }
 
+func TestFallbackRequiresMissingSnapshot(t *testing.T) {
+	cfg := &Config{absPathToRoot: t.TempDir()}
+	s, err := schema.ParseFromInputSchema(cfg, &input.Schema{}, base.TypeScript)
+	require.NoError(t, err)
+	p, err := NewCodegenProcessor(s, "", ProcessorConfig(cfg), FallbackSchema(s))
+	require.NoError(t, err)
+	require.True(t, p.Config.UseChanges())
+
+	snapshot := cfg.GetPathToSchemaFile()
+	require.NoError(t, os.MkdirAll(filepath.Dir(snapshot), 0755))
+	require.NoError(t, os.WriteFile(snapshot, []byte("{"), 0644))
+	_, err = NewCodegenProcessor(s, "", ProcessorConfig(cfg), FallbackSchema(s))
+	require.ErrorContains(t, err, snapshot)
+	// Ordinary codegen can still recover by doing a full generation.
+	p, err = NewCodegenProcessor(s, "", ProcessorConfig(cfg))
+	require.NoError(t, err)
+	require.True(t, p.Config.WriteAllFiles())
+}
+
 func TestBiomeConfigPathPrefersLocalConfig(t *testing.T) {
 	tmpDir := t.TempDir()
 	localConfigPath := filepath.Join(tmpDir, "biome.json")

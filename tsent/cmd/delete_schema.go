@@ -8,6 +8,7 @@ import (
 
 	"github.com/lolopinto/ent/internal/codegen"
 	"github.com/lolopinto/ent/internal/db"
+	"github.com/lolopinto/ent/internal/file"
 	"github.com/lolopinto/ent/internal/graphql"
 	"github.com/lolopinto/ent/internal/prompt"
 	"github.com/lolopinto/ent/internal/schema"
@@ -48,7 +49,7 @@ var deleteSchemaCmd = &cobra.Command{
 			}
 		}
 
-		remaining, err := removeSchemaSource(schemaName, nodeData.GetSchemaPath()+".ts")
+		processor, err := prepareSchemaDeletion(s, schemaName, nodeData.GetSchemaPath()+".ts")
 		if err != nil {
 			return err
 		}
@@ -59,23 +60,9 @@ var deleteSchemaCmd = &cobra.Command{
 			return err
 		}
 
-		// Compare the actual before and after graphs, even without .ent/schema.json.
-		// Keep removal tracking enabled while regenerating all surviving nodes.
-		opts := []codegen.ConstructOption{
-			codegen.PreviousSchema(s),
-			codegen.ForceWriteAll(),
-		}
-		if rootInfo.debugFiles {
-			opts = append(opts, codegen.DebugFileMode())
-		}
-		processor, err := codegen.NewCodegenProcessor(remaining, "src/schema", opts...)
-		if err != nil {
-			return err
-		}
-
 		steps := []codegen.Step{
 			new(db.Step),
-			&tscode.Step{BackupRemovedQueries: true},
+			&tscode.Step{BackupRemovedFiles: true},
 		}
 
 		// db change and then run codegen again for just ent
@@ -91,11 +78,27 @@ var deleteSchemaCmd = &cobra.Command{
 		steps2 := []codegen.Step{
 			new(graphql.TSStep),
 		}
-		return processor.Run(steps2, "")
+		if err := processor.Run(steps2, ""); err != nil {
+			return err
+		}
+
+		// A full generation records every output. Some outputs (shared pattern
+		// unions, struct inputs, canViewerDo) don't belong to a single node.
+		obsolete, err := danglingFiles(processor.Config)
+		if err != nil {
+			return err
+		}
+		for _, rel := range obsolete {
+			name := filepath.Join(processor.Config.GetAbsPathToRoot(), rel)
+			if err := file.RemoveIfGenerated(processor.Config, name); err != nil {
+				return err
+			}
+		}
+		return nil
 	},
 }
 
-func removeSchemaSource(name, source string) (*schema.Schema, error) {
+func prepareSchemaDeletion(before *schema.Schema, name, source string) (*codegen.Processor, error) {
 	// Move the exact source out of the reader's *.ts glob until we know the
 	// remaining schemas are valid. Another schema may still reference it.
 	dir, err := os.MkdirTemp(filepath.Dir(source), ".delete-schema-")
@@ -113,10 +116,23 @@ func removeSchemaSource(name, source string) (*schema.Schema, error) {
 	if err == nil && remaining.NodeNameExists(name) {
 		err = fmt.Errorf("schema %s is still defined without %s", name, source)
 	}
+	// Constructing the processor validates pending edits against .ent/schema.json
+	// (including table renames). Keep the source recoverable until that succeeds.
+	var processor *codegen.Processor
+	if err == nil {
+		opts := []codegen.ConstructOption{codegen.FallbackSchema(before), codegen.ForceWriteAll()}
+		if rootInfo.debugFiles {
+			opts = append(opts, codegen.DebugFileMode())
+		}
+		processor, err = codegen.NewCodegenProcessor(remaining, "src/schema", opts...)
+	}
+	if err == nil {
+		err = os.Remove(backup)
+	}
 	if err != nil {
 		return nil, errors.Join(err, os.Rename(backup, source))
 	}
-	return remaining, os.Remove(backup)
+	return processor, nil
 }
 
 func deleteFiles(nodeData *schema.NodeData) error {

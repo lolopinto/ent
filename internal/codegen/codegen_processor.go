@@ -375,7 +375,7 @@ type StepWithPostProcess interface {
 }
 
 type constructOption struct {
-	previousSchema *schema.Schema
+	fallbackSchema *schema.Schema
 	debugMode      bool
 	debugFilesMode bool
 	writeAll       bool
@@ -411,10 +411,11 @@ func ProcessorConfig(cfg *Config) ConstructOption {
 	}
 }
 
-// PreviousSchema compares against a known pre-edit schema instead of the saved snapshot.
-func PreviousSchema(s *schema.Schema) ConstructOption {
+// FallbackSchema supplies the pre-edit graph only when there is no saved snapshot.
+// A destructive command must not ignore an unreadable snapshot or pending edits.
+func FallbackSchema(s *schema.Schema) ConstructOption {
 	return func(opt *constructOption) {
-		opt.previousSchema = s
+		opt.fallbackSchema = s
 	}
 }
 
@@ -458,9 +459,12 @@ func NewCodegenProcessor(currentSchema *schema.Schema, configPath string, option
 	cfg.SetDebugMode(opt.debugMode)
 	cfg.SetDebugFilesMode(opt.debugFilesMode)
 
-	existingSchema := opt.previousSchema
+	existingSchema, err := parseExistingSchema(cfg, opt.buildInfo)
+	if err != nil && opt.fallbackSchema != nil {
+		return nil, fmt.Errorf("cannot validate against %s: %w", cfg.GetPathToSchemaFile(), err)
+	}
 	if existingSchema == nil {
-		existingSchema = parseExistingSchema(cfg, opt.buildInfo)
+		existingSchema = opt.fallbackSchema
 	}
 	changes, err := schema.CompareSchemas(existingSchema, currentSchema)
 
@@ -536,20 +540,18 @@ func FormatTS(cfg *Config) error {
 	return p.FormatTS()
 }
 
-func parseExistingSchema(cfg *Config, buildInfo *build_info.BuildInfo) *schema.Schema {
-	filepath := cfg.GetPathToSchemaFile()
-	fi, _ := os.Stat(filepath)
-	if fi == nil {
-		return nil
+func parseExistingSchema(cfg *Config, buildInfo *build_info.BuildInfo) (*schema.Schema, error) {
+	b, err := os.ReadFile(cfg.GetPathToSchemaFile())
+	if os.IsNotExist(err) {
+		return nil, nil
 	}
-	b, err := os.ReadFile(filepath)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 
 	existingSchema, err := input.ParseSchema(b)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 
 	mutationName := codegenapi.DefaultGraphQLMutationName
@@ -561,6 +563,5 @@ func parseExistingSchema(cfg *Config, buildInfo *build_info.BuildInfo) *schema.S
 		schemaCfg = cfg.Clone()
 		schemaCfg.OverrideGraphQLMutationName(mutationName)
 	}
-	s, _ := schema.ParseFromInputSchema(schemaCfg, existingSchema, base.TypeScript)
-	return s
+	return schema.ParseFromInputSchema(schemaCfg, existingSchema, base.TypeScript)
 }

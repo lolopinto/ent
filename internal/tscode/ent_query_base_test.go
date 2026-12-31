@@ -27,7 +27,7 @@ func TestRemoveLastQueryBase(t *testing.T) {
 				export default new EntSchema({ fields: { name: StringType() }, edges: [` + edges + `] });
 			`),
 		})
-		p, err := codegen.NewCodegenProcessor(current, "", codegen.ProcessorConfig(cfg), codegen.PreviousSchema(previous), codegen.ForceWriteAll())
+		p, err := codegen.NewCodegenProcessor(current, "", codegen.ProcessorConfig(cfg), codegen.FallbackSchema(previous), codegen.ForceWriteAll())
 		require.NoError(t, err)
 		require.NoError(t, p.Run([]codegen.Step{new(Step)}, "", codegen.DisablePrompts(), codegen.DisableFormat(), codegen.FromTest()))
 		previous = current
