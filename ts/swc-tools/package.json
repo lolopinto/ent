@@ -10,7 +10,7 @@
   },
   "overrides": {
     "@swc/cli": {
-      "minimatch": "11.0.13"
+      "minimatch": "11.0.31"
     }
   }
 }

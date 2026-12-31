@@ -43,9 +43,9 @@
   },
   "overrides": {
     "js-yaml@4.3.2": "4.3.3",
-    "glob": "14.0.9",
+    "glob": "15.0.20",
     "test-exclude": {
-      "minimatch": "11.0.13"
+      "minimatch": "11.0.31"
     }
   }
 }

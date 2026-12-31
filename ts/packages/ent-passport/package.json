@@ -66,9 +66,9 @@
       "picomatch": "2.3.2"
     },
     "diff": "4.0.4",
-    "glob": "14.0.9",
+    "glob": "15.0.20",
     "test-exclude": {
-      "minimatch": "11.0.13"
+      "minimatch": "11.0.31"
     }
   }
 }
