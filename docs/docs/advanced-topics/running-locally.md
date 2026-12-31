@@ -20,7 +20,7 @@ the CLI and make sure the Go binary directory is on your `PATH`.
 
 ```shell
 go install ./tsent
-python3 -m pip install auto_schema==0.0.44
+python3 -m pip install auto_schema==0.0.45
 npm install -g @biomejs/biome@2.4.7
 ```
 
