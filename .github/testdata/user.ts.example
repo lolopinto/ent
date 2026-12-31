@@ -1,4 +1,4 @@
-import { UserBase } from "src/ent/internal";
+import { UserBase } from "./internal";
 import { Interval } from "luxon";
 import { GraphQLInt } from "graphql";
 import { gqlField } from "@snowtop/ent/graphql";
