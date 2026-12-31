@@ -157,6 +157,9 @@ def run_migrations_online():
             extension_ddl(connection, target_metadata, locations),
             context.begin_transaction(),
         ):
+            deletion = context.config.attributes.get("deletion_plan")
+            if deletion is not None:
+                runner.Runner.begin_deletion(context.get_context(), deletion)
             context.run_migrations()
 
 

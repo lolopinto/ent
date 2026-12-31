@@ -479,35 +479,79 @@ class Runner(object):
         )
         return migrations.upgrade_ops.ops
 
-    def _deletion_target(self):
-        heads = sorted(self.cmd.get_heads())
-        if sorted(self.mc.get_current_heads()) != heads:
-            raise ValueError("database and migration heads differ. Review pending migrations before deletion")
+    @staticmethod
+    def _deletion_target(context, changes):
+        conn = context.connection
+        heads = sorted(context.get_current_heads())
+        database = conn.engine.url.database
         schema = ""
-        if self.connection.dialect.name == "postgresql":
-            schema = self.connection.scalar(sa.text("SELECT current_schema()"))
-            if not schema or (self.schema_name and schema != self.schema_name):
+        if conn.dialect.name == "postgresql":
+            database, schema = conn.exec_driver_sql(
+                "SELECT pg_catalog.current_database(), pg_catalog.current_schema()"
+            ).one()
+            configured = context.opts.get("version_table_schema")
+            if not schema or (configured and configured != schema):
                 raise ValueError("could not verify the target PostgreSQL schema")
-        return {"database": self.engine.url.database, "schema": schema, "heads": heads}
+            # current_schema() only identifies the first search_path entry.
+            # An unqualified DROP or DELETE can resolve a different namespace.
+            relations = {"alembic_version"} if heads else set()
+            for name, operations in changes.items():
+                for op in operations:
+                    if op["change"] in ("drop_table", "remove_edges", "remove_rows"):
+                        relations.add(name)
+                    if op["change"] in ("drop_index", "drop_full_text_index"):
+                        relations.add(name)
+                        if op.get("index"):
+                            relations.add(op["index"])
+            for name in sorted(relations):
+                actual = conn.scalar(sa.text("""
+                    SELECT n.nspname FROM pg_catalog.pg_class AS c
+                    JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
+                    WHERE c.oid = pg_catalog.to_regclass(pg_catalog.quote_ident(:name))
+                """), {"name": name})
+                if actual != schema:
+                    raise ValueError(f"relation {name!r} resolves to schema {actual!r}, expected {schema!r}")
+        return {"database": database, "schema": schema, "heads": heads, "changes": changes}
 
     def deletion_plan(self):
-        target = self._deletion_target()
-        return {**target, "changes": Diff(self.compute_changes()).changes()}
+        if sorted(self.mc.get_current_heads()) != sorted(self.cmd.get_heads()):
+            raise ValueError("database and migration heads differ. Review pending migrations before deletion")
+        changes = Diff(self.compute_changes()).changes()
+        return self._deletion_target(self.mc, changes)
+
+    @staticmethod
+    def begin_deletion(context, expected):
+        # Run on Alembic's actual DDL connection, in the transaction which
+        # also advances alembic_version. SQLite's legacy mode skips BEGIN for DDL.
+        conn = context.connection
+        if conn.dialect.name == "sqlite" and not conn.connection.driver_connection.in_transaction:
+            conn.exec_driver_sql("BEGIN IMMEDIATE")
+        if Runner._deletion_target(context, expected["changes"]) != expected:
+            raise ValueError("migration target no longer matches the approved deletion")
+        if conn.dialect.name == "postgresql":
+            conn.execute(sa.text(
+                "SELECT pg_catalog.set_config('search_path', pg_catalog.quote_ident(:schema), true)"
+            ), {"schema": expected["schema"]})
 
     def apply_deletion(self, expected):
         # Ordinary codegen may upgrade an out-of-date database and retry.
         # Deletion must only apply the one revision the user approved.
         if not expected.get("changes") or self.deletion_plan() != expected:
             raise ValueError("deletion target or changes no longer match the approved plan")
+        # compare_edges reads assoc_edge_config. Release the comparison's
+        # AccessShareLock before Alembic tries to drop it on another connection.
+        self.connection.rollback()
 
         def verify(context, revision, directives):
             script, = directives
-            if Diff(script.upgrade_ops.ops).changes() != expected["changes"]:
+            changes = Diff(script.upgrade_ops.ops).changes()
+            if self._deletion_target(context, changes) != expected:
                 raise ValueError("generated migration differs from the approved deletion")
+            if migration_ordering.contains_concurrent_index(script.upgrade_ops):
+                raise ValueError("deletion cannot run concurrent index changes outside its transaction")
 
         message = "\n".join(change["desc"] for ops in expected["changes"].values() for change in ops)
-        script = self.cmd.revision(message, verify=verify)
-        self.upgrade(script.revision)
+        self.cmd.apply_deletion(message, expected, verify)
 
     # sql used for debugging in tests
     def run(self, sql=False):

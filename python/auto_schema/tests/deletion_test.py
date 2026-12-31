@@ -1,3 +1,4 @@
+from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
@@ -24,29 +25,151 @@ def test_deletion_checks_heads_and_never_upgrades_pending_revisions(tmp_path):
         plan = deletion.deletion_plan()
         assert "contacts" in plan["changes"]
         deletion.cmd.revision = Mock(side_effect=CommandError("Target database is not up to date."))
-        deletion.upgrade = Mock()
+        deletion.cmd.upgrade = Mock()
         with pytest.raises(CommandError, match="not up to date"):
             deletion.apply_deletion(plan)
-        deletion.upgrade.assert_not_called()
+        deletion.cmd.upgrade.assert_not_called()
 
         initial.explicit_revision("pending")
         with pytest.raises(ValueError, match="migration heads"):
             deletion.deletion_plan()
         with pytest.raises(ValueError, match="migration heads"):
             deletion.apply_deletion(plan)
-        deletion.upgrade.assert_not_called()
+        deletion.cmd.upgrade.assert_not_called()
         assert conn.scalar(sa.text("select id from users")) == 1
         assert conn.scalar(sa.text("select id from contacts")) == 2
 
 
+def contacts():
+    metadata = sa.MetaData()
+    sa.Table("contacts", metadata, sa.Column("id", sa.Integer, primary_key=True))
+    return metadata
+
+
+class TestSQLiteDeletion:
+    def test_committed_revision_can_be_recovered(self, new_test_runner, monkeypatch):
+        initial = new_test_runner(contacts())
+        initial.run()
+        deletion = new_test_runner(sa.MetaData(), prev_runner=initial)
+        plan = deletion.deletion_plan()
+        with monkeypatch.context() as patch:
+            patch.setattr(Path, "rename", Mock(side_effect=PermissionError("read only")))
+            with pytest.raises(RuntimeError, match="database migration succeeded"):
+                deletion.apply_deletion(plan)
+        head, = deletion.mc.get_current_heads()
+        assert head not in plan["heads"]
+        assert deletion.cmd.get_heads() == plan["heads"]
+        schema = Path(deletion.schema_path)
+        script, = (schema / ".ent").glob(f"delete-*/{head}_*.py")
+        script.rename(schema / "versions" / script.name)
+        assert deletion.cmd.get_heads() == [head]
+        assert not sa.inspect(deletion.connection).has_table("contacts")
+
+    def test_failed_version_update_rolls_back_drop(self, new_test_runner):
+        initial = new_test_runner(contacts())
+        initial.run()
+        conn = initial.get_connection()
+        conn.exec_driver_sql("INSERT INTO contacts VALUES (1)")
+        conn.exec_driver_sql("""
+            CREATE TRIGGER fail_stamp BEFORE UPDATE ON alembic_version
+            BEGIN SELECT RAISE(ABORT, 'failed stamp'); END
+        """)
+        deletion = new_test_runner(sa.MetaData(), prev_runner=initial)
+        plan = deletion.deletion_plan()
+        with pytest.raises(sa.exc.IntegrityError, match="failed stamp"):
+            deletion.apply_deletion(plan)
+        conn.exec_driver_sql("DROP TRIGGER fail_stamp")
+        conn.exec_driver_sql("INSERT INTO contacts VALUES (2)")
+        conn.commit()
+        retry = new_test_runner(contacts(), prev_runner=deletion)
+        retry.upgrade()
+        assert list(conn.scalars(sa.text("SELECT id FROM contacts ORDER BY id"))) == [1, 2]
+        assert retry.cmd.get_heads() == plan["heads"]
+
+
 class TestPostgresDeletion:
+    @staticmethod
+    def _limit_lock_wait(runner):
+        # Bound the test if the comparison holds its own read lock during DDL.
+        @sa.event.listens_for(runner.engine, "begin")
+        def set_timeout(conn):
+            conn.exec_driver_sql("SET LOCAL lock_timeout = '500ms'")
+
+    def test_last_association(self, new_test_runner, metadata_with_inverse_edge):
+        initial = new_test_runner(metadata_with_inverse_edge)
+        initial.run()
+        deletion = new_test_runner(sa.MetaData(), prev_runner=initial)
+        self._limit_lock_wait(deletion)
+        plan = deletion.deletion_plan()
+        assert "assoc_edge_config" in plan["changes"]
+        deletion.apply_deletion(plan)
+        assert not sa.inspect(deletion.connection).has_table("assoc_edge_config")
+        assert deletion.cmd.get_heads() == list(deletion.mc.get_current_heads())
+
+    def test_failed_drop_is_never_replayed(self, new_test_runner):
+        initial = new_test_runner(contacts())
+        initial.run()
+        conn = initial.get_connection()
+        conn.exec_driver_sql("INSERT INTO contacts VALUES (1)")
+        deletion = new_test_runner(sa.MetaData(), prev_runner=initial)
+        self._limit_lock_wait(deletion)
+        plan = deletion.deletion_plan()
+        with initial.engine.connect() as reader:
+            reader.exec_driver_sql("SELECT * FROM contacts")
+            with pytest.raises(sa.exc.OperationalError, match="lock timeout"):
+                deletion.apply_deletion(plan)
+        conn.exec_driver_sql("INSERT INTO contacts VALUES (2)")
+        conn.commit()
+        retry = new_test_runner(contacts(), prev_runner=deletion)
+        retry.upgrade()
+        assert list(conn.scalars(sa.text("SELECT id FROM contacts ORDER BY id"))) == [1, 2]
+        assert retry.cmd.get_heads() == plan["heads"]
+
+    def test_search_path_fallback(self, new_test_runner):
+        initial = new_test_runner(contacts())
+        initial.run()
+        conn = initial.get_connection()
+        conn.exec_driver_sql("CREATE SCHEMA first_schema")
+        conn.exec_driver_sql("SET search_path TO first_schema, public")
+        conn.exec_driver_sql("ALTER TABLE public.alembic_version SET SCHEMA first_schema")
+        deletion = Runner(sa.MetaData(), initial.engine, conn, initial.schema_path)
+        assert conn.scalar(sa.text("SELECT current_schema()")) == "first_schema"
+        with pytest.raises(ValueError, match="contacts"):
+            deletion.deletion_plan()
+        assert sa.inspect(conn).has_table("contacts", schema="public")
+
+    def test_upgrade_rechecks_actual_namespace(self, new_test_runner, monkeypatch):
+        initial = new_test_runner(contacts())
+        initial.run()
+        deletion = new_test_runner(sa.MetaData(), prev_runner=initial)
+        plan = deletion.deletion_plan()
+        upgrade = deletion.cmd.upgrade
+
+        def change_path(*args, **kwargs):
+            # Only the connection running the generated migration changes.
+            with initial.engine.begin() as conn:
+                conn.exec_driver_sql("CREATE SCHEMA other")
+                conn.exec_driver_sql("CREATE TABLE other.contacts (id integer PRIMARY KEY)")
+                conn.exec_driver_sql("INSERT INTO other.contacts VALUES (42)")
+
+            @sa.event.listens_for(deletion.engine, "begin")
+            def change_search_path(conn):
+                conn.exec_driver_sql("SET LOCAL search_path TO other, public")
+
+            return upgrade(*args, **kwargs)
+
+        monkeypatch.setattr(deletion.cmd, "upgrade", change_path)
+        with pytest.raises(ValueError, match="schema|target"):
+            deletion.apply_deletion(plan)
+        assert initial.connection.scalar(sa.text("SELECT id FROM other.contacts")) == 42
+        assert sa.inspect(initial.connection).has_table("contacts", schema="public")
+        assert initial.cmd.get_heads() == plan["heads"]
+
     def test_same_plan_in_different_schema_is_rejected(self, new_test_runner):
-        original = sa.MetaData()
-        sa.Table("contacts", original, sa.Column("id", sa.Integer, primary_key=True))
-        public = new_test_runner(original)
+        public = new_test_runner(contacts())
         public.run()
         dev = {"db_schema": "ent_dev_delete_test"}
-        branch = new_test_runner(original, prev_runner=public, args_override=dev)
+        branch = new_test_runner(contacts(), prev_runner=public, args_override=dev)
         branch.upgrade()
         preview = new_test_runner(sa.MetaData(), prev_runner=branch, args_override=dev)
         plan = preview.deletion_plan()

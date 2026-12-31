@@ -143,7 +143,7 @@ func planSchemaDeletion(name string) (*schemaDeletion, error) {
 	}
 	migration, err := db.PlanDeletion(cfg, before, after, node.TableName)
 	if err != nil {
-		return nil, fmt.Errorf("cannot plan deletion: %w. Resolve pending database changes first", err)
+		return nil, fmt.Errorf("cannot plan deletion: %w. Check the database target and resolve pending changes first", err)
 	}
 	return &schemaDeletion{
 		cfg:       cfg,
@@ -155,7 +155,7 @@ func planSchemaDeletion(name string) (*schemaDeletion, error) {
 
 func (d *schemaDeletion) apply(stage *deletionStage) error {
 	if err := d.migration.Apply(d.cfg, stage.cfg); err != nil {
-		return fmt.Errorf("migration failed, sources retained: %w. Inspect migration status before retrying", err)
+		return fmt.Errorf("deletion stopped, sources retained: %w. Check alembic_version and src/schema/.ent/delete-* before retrying. Never install an unapplied deletion revision", err)
 	}
 	if err := stage.publish(d); err != nil {
 		stage.keep = true

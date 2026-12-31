@@ -299,9 +299,11 @@ example, put reusable patterns in `src/schema/patterns/`. Review your changes
 and run `tsent codegen` to apply them first.
 
 Deletion requires a current `.ent/schema.json`, a matching database at the
-project's migration heads, and an `auto_schema` build with deletion previews.
+project's migration heads, and an `auto_schema` build with staged deletion.
 The command stops if there are pending migrations. It never upgrades them
-on your behalf.
+on your behalf. On PostgreSQL, the affected tables and migration history
+must resolve to the same schema. Ent checks again on the connection that
+runs the migration and limits its search path to that schema.
 
 Ent rehearses the deletion in a temporary copy of the project. It regenerates
 Ent and GraphQL, removes stale outputs, loads the surviving schemas with the
@@ -318,11 +320,22 @@ copy can prevent validation. Review any runtime-only paths that codegen and
 the compiler cannot exercise. Avoid editing project files until the command
 finishes. `--disable_prompts` skips only confirmation.
 
+Ent generates the migration under `src/schema/.ent/delete-*`. It moves the
+revision into `src/schema/versions` only after the database commits. A failed
+or interrupted deletion cannot queue an unapplied drop for the next codegen.
+
 After migration, Ent saves the schema source and obsolete editable files as
 unique `.bak` files beside their originals. These include customized actions,
 inverse queries, mixins and pattern queries that lost their last owner. Ent
 prints the backup paths, installs the validated outputs and updates the
 schema snapshot last. **Backups preserve code only. They cannot restore rows.**
+
+If deletion stops during migration, check the target database's
+`alembic_version` before running codegen or retrying. **Never copy an
+unapplied revision into `versions`.** If the database already records a
+revision that is missing from `versions`, recover only the matching file
+from `src/schema/.ent/delete-*`. Finish removing the deleted schema source
+before running codegen again.
 
 If migration succeeded but updating files failed, **do not retry deletion**.
 Review the migration and backups. Use the temporary directory shown in the

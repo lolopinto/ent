@@ -25,6 +25,9 @@ func TestDeleteSchema(t *testing.T) {
 	t.Run("interrupted preview and pending revisions", func(t *testing.T) {
 		testDeletionHistory(t, bin)
 	})
+	t.Run("failed migration is not replayed", func(t *testing.T) {
+		testFailedDeletion(t, bin)
+	})
 	t.Run("foreign key", func(t *testing.T) {
 		testDeleteSchema(t, bin, false)
 	})
@@ -634,4 +637,40 @@ func testDeletionHistory(t *testing.T, bin string) {
 	require.Equal(t, "retained", got)
 	require.NoError(t, db.Get(&got, "SELECT name FROM users"))
 	require.Equal(t, "survivor", got)
+}
+
+func testFailedDeletion(t *testing.T, bin string) {
+	run, typecheck := setupDeleteSchema(t, bin)
+	source := testhelper.GetCodeWithSchema(`
+		import { EntSchema, StringType } from "{schema}";
+		export default new EntSchema({ fields: { name: StringType() } });
+	`)
+	const path = "src/schema/contact_schema.ts"
+	require.NoError(t, os.WriteFile(path, []byte(source), 0644))
+	run("codegen")
+	db, err := sqlx.Connect("sqlite3", "delete.db")
+	require.NoError(t, err)
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	insert := func(name string) {
+		t.Helper()
+		_, err := db.Exec("INSERT INTO contacts VALUES (?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, ?)", name, name)
+		require.NoError(t, err)
+	}
+	insert("before")
+	_, err = db.Exec("BEGIN IMMEDIATE")
+	require.NoError(t, err)
+	out, err := exec.Command(bin, "delete_schema", "Contact", "--disable_prompts").CombinedOutput()
+	require.Error(t, err, "%s", out)
+	require.Contains(t, string(out), "database is locked")
+	_, err = db.Exec("ROLLBACK")
+	require.NoError(t, err)
+	insert("after")
+	// Normal codegen upgrades to head before it inspects the surviving graph.
+	run("codegen")
+	var names []string
+	require.NoError(t, db.Select(&names, "SELECT name FROM contacts ORDER BY name"))
+	require.Equal(t, []string{"after", "before"}, names)
+	require.FileExists(t, path)
+	typecheck()
 }
