@@ -25,6 +25,7 @@ Changelog for the docker image are [here](/docker_CHANGELOG.md).
 
 ### Changed
 
+- Update the `js-yaml` dependency of `@snowtop/ent` to 4.3.3 (#2134).
 - Limit the peer dependencies of `@snowtop/ent` to `graphql` and optional `better-sqlite3` (#2133).
 - Install `@snowtop/ent@0.3.0-alpha.1` with the `@snowtop/ent-*` packages at `0.2.0-alpha.1` and `tsent` v0.4.0-alpha.1. The npm packages are available on the `alpha` tag (#2132).
 - Release `auto_schema` 0.0.45. PostgreSQL dev schemas verify shared revisions and extensions before replay and keep migration history isolated. Provision extensions at database scope before upgrading a branch (#2129).
