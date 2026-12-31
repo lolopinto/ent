@@ -375,6 +375,7 @@ type StepWithPostProcess interface {
 }
 
 type constructOption struct {
+	previousSchema *schema.Schema
 	debugMode      bool
 	debugFilesMode bool
 	writeAll       bool
@@ -407,6 +408,13 @@ func BuildInfo(bi *build_info.BuildInfo) ConstructOption {
 func ProcessorConfig(cfg *Config) ConstructOption {
 	return func(opt *constructOption) {
 		opt.cfg = cfg
+	}
+}
+
+// PreviousSchema compares against a known pre-edit schema instead of the saved snapshot.
+func PreviousSchema(s *schema.Schema) ConstructOption {
+	return func(opt *constructOption) {
+		opt.previousSchema = s
 	}
 }
 
@@ -450,7 +458,10 @@ func NewCodegenProcessor(currentSchema *schema.Schema, configPath string, option
 	cfg.SetDebugMode(opt.debugMode)
 	cfg.SetDebugFilesMode(opt.debugFilesMode)
 
-	existingSchema := parseExistingSchema(cfg, opt.buildInfo)
+	existingSchema := opt.previousSchema
+	if existingSchema == nil {
+		existingSchema = parseExistingSchema(cfg, opt.buildInfo)
+	}
 	changes, err := schema.CompareSchemas(existingSchema, currentSchema)
 
 	if err != nil {

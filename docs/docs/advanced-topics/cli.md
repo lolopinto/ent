@@ -293,6 +293,10 @@ drops the database table **including its data**. Remove references from other
 schemas first. If Ent cannot parse the remaining schemas, it restores the
 source file and stops before changing the database.
 
+If this removes an inverse query from a surviving entity, Ent saves the
+editable query file beside the original with a unique `.bak` suffix and prints
+the backup path. Review the backup for custom logic before discarding it.
+
 ```shell
 tsent delete_schema Holiday
 ```

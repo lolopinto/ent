@@ -3,6 +3,7 @@ package tscode
 import (
 	"embed"
 	"fmt"
+	"os"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -34,9 +35,12 @@ import (
 var templates embed.FS
 
 type Step struct {
-	m         sync.Mutex
-	nodeTypes []*enum.Data
-	edgeTypes []*enum.Data
+	// BackupRemovedQueries preserves editable inverse queries on surviving nodes
+	// when delete_schema removes the other end of an edge.
+	BackupRemovedQueries bool
+	m                    sync.Mutex
+	nodeTypes            []*enum.Data
+	edgeTypes            []*enum.Data
 }
 
 func (s *Step) Name() string {
@@ -153,7 +157,9 @@ func (s *Step) processNode(processor *codegen.Processor, info *schema.NodeDataIn
 				opts.edgeBaseFile = true
 
 			case change.RemoveEdge:
-				opts.deletedEdgeFiles[fmt.Sprintf("%v", c.ExtraInfo)] = true
+				if query, ok := c.ExtraInfo.(string); ok && query != "" {
+					opts.deletedEdgeFiles[query] = true
+				}
 				opts.edgeRemoved = true
 				opts.edgeBaseFile = true
 			}
@@ -376,6 +382,10 @@ func (s *Step) processEdges(processor *codegen.Processor, nodeData *schema.NodeD
 		ret = append(ret, func() error {
 			return writeBaseQueryFile(processor, nodeData)
 		})
+	} else if len(opts.deletedEdgeFiles) != 0 {
+		ret = append(ret, func() error {
+			return file.RemoveGeneratedFile(processor.Config, getFilePathForBaseQueryFile(processor.Config, nodeData))
+		})
 	}
 
 	for idx := range nodeData.EdgeInfo.Associations {
@@ -394,16 +404,12 @@ func (s *Step) processEdges(processor *codegen.Processor, nodeData *schema.NodeD
 	}
 
 	for k := range opts.deletedEdgeFiles {
-		ret = append(ret,
-			file.GetDeleteFileFunction(
-				processor.Config,
-				getFilePathForEdgeQueryFile(
-					processor.Config,
-					nodeData,
-					k,
-				),
-			),
-		)
+		name := getFilePathForEdgeQueryFile(processor.Config, nodeData, k)
+		if s.BackupRemovedQueries {
+			ret = append(ret, func() error { return backupRemovedQuery(name) })
+		} else {
+			ret = append(ret, file.GetDeleteFileFunction(processor.Config, name))
+		}
 	}
 
 	// edges with QueryLoaderFactory
@@ -418,6 +424,30 @@ func (s *Step) processEdges(processor *codegen.Processor, nodeData *schema.NodeD
 		}
 	}
 	return ret
+}
+
+func backupRemovedQuery(name string) error {
+	if _, err := os.Lstat(name); os.IsNotExist(err) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	// Write-once query subclasses may contain user code. Keep the file next
+	// to its original path but outside the TypeScript compilation.
+	backup, err := os.CreateTemp(filepath.Dir(name), filepath.Base(name)+".*.bak")
+	if err != nil {
+		return err
+	}
+	if err := backup.Close(); err != nil {
+		os.Remove(backup.Name())
+		return err
+	}
+	if err := os.Rename(name, backup.Name()); err != nil {
+		os.Remove(backup.Name())
+		return err
+	}
+	fmt.Printf("Saved obsolete query %s as %s\n", name, backup.Name())
+	return nil
 }
 
 func (s *Step) ProcessData(processor *codegen.Processor) error {

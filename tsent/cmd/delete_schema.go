@@ -59,8 +59,11 @@ var deleteSchemaCmd = &cobra.Command{
 			return err
 		}
 
+		// Compare the actual before and after graphs, even without .ent/schema.json.
+		// Keep removal tracking enabled while regenerating all surviving nodes.
 		opts := []codegen.ConstructOption{
-			codegen.WriteAll(),
+			codegen.PreviousSchema(s),
+			codegen.ForceWriteAll(),
 		}
 		if rootInfo.debugFiles {
 			opts = append(opts, codegen.DebugFileMode())
@@ -72,7 +75,7 @@ var deleteSchemaCmd = &cobra.Command{
 
 		steps := []codegen.Step{
 			new(db.Step),
-			new(tscode.Step),
+			&tscode.Step{BackupRemovedQueries: true},
 		}
 
 		// db change and then run codegen again for just ent
@@ -163,6 +166,7 @@ func getFiles(nodeData *schema.NodeData) []string {
 		fmt.Sprintf("src/ent/generated/%s_query_base.ts", packageName),
 		fmt.Sprintf("src/ent/%s.ts", packageName),
 		fmt.Sprintf("src/graphql/generated/resolvers/%s_type.ts", packageName),
+		fmt.Sprintf("src/graphql/generated/resolvers/%s_query_type.ts", packageName),
 	}
 
 	return ret

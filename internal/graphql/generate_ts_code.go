@@ -237,7 +237,9 @@ func (p *TSStep) processNode(processor *codegen.Processor, s *gqlSchema, node *g
 				opts.connectionFiles[c.GraphQLName] = true
 
 			case change.RemoveEdge:
-				opts.deletedConnectionFiles[c.GraphQLName] = true
+				if c.GraphQLName != "" {
+					opts.deletedConnectionFiles[c.GraphQLName] = true
+				}
 
 			case change.AddAction, change.ModifyAction:
 				opts.mutationFiles[c.GraphQLName] = true
@@ -335,16 +337,8 @@ func (p *TSStep) buildNodeWithOpts(processor *codegen.Processor, s *gqlSchema, n
 		if node.ObjData.NodeData != nil {
 			packageName = node.ObjData.NodeData.PackageName
 		}
-		ret = append(
-			ret,
-			file.GetDeleteFileFunction(
-				processor.Config,
-				getFilePathForConnection(
-					processor.Config,
-					packageName,
-					k+"Type"),
-			),
-		)
+		name := getFilePathForConnection(processor.Config, packageName, k+"Type")
+		ret = append(ret, func() error { return file.RemoveGeneratedFile(processor.Config, name) })
 	}
 
 	for k := range opts.deletedMutationFiles {
@@ -521,6 +515,11 @@ func (p *TSStep) writeBaseFiles(processor *codegen.Processor, s *gqlSchema) erro
 	// Root query/mutation files describe the full schema surface. Always rewrite them so
 	// a plain codegen run can recover from stale on-disk generated files even when the
 	// change detector thinks nothing changed.
+	if !s.hasMutations {
+		if err := file.RemoveGeneratedFile(processor.Config, getMutationFilePath(processor.Config)); err != nil {
+			return err
+		}
+	}
 	for idx := range s.rootDatas {
 		rootData := s.rootDatas[idx]
 		funcs = append(funcs, func() error {

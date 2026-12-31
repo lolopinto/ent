@@ -143,6 +143,7 @@ jobs:
           tsent codegen
           test ! -e src/ent/contact.ts
           test -f src/ent/user.ts
+          npm run compile
         env:
           DB_CONNECTION_STRING: 'postgres://postgres:postgres@localhost:5432/postgres'
           LOCAL_AUTO_SCHEMA: 'true'

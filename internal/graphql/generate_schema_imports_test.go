@@ -6,8 +6,34 @@ import (
 	"testing"
 
 	"github.com/lolopinto/ent/internal/codegen"
+	"github.com/lolopinto/ent/internal/schema"
 	"github.com/stretchr/testify/require"
 )
+
+func TestRemoveObsoleteMutationRoot(t *testing.T) {
+	dir := t.TempDir()
+	processor, err := codegen.NewTestCodegenProcessor(filepath.Join(dir, "src/schema"), &schema.Schema{}, &codegen.CodegenConfig{})
+	require.NoError(t, err)
+	root := getMutationFilePath(processor.Config)
+	require.NoError(t, os.MkdirAll(filepath.Dir(root), 0755))
+	require.NoError(t, os.WriteFile(root, []byte("stale mutation imports"), 0644))
+	s := &gqlSchema{customData: &CustomData{}}
+	step := new(TSStep)
+
+	// detect_dangling only asks for the expected files.
+	processor.Config.SetDummyWrite(true)
+	require.NoError(t, step.writeBaseFiles(processor, s))
+	require.FileExists(t, root)
+	processor.Config.SetDummyWrite(false)
+	require.NoError(t, step.writeBaseFiles(processor, s))
+	require.NoFileExists(t, root)
+
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "ent.yml"), []byte("codegen:\n  userOverridenFiles: [src/graphql/generated/mutations/mutation_type.ts]\n"), 0644))
+	processor.Config = getConfig(t, dir)
+	require.NoError(t, os.WriteFile(root, []byte("custom mutation root"), 0644))
+	require.NoError(t, step.writeBaseFiles(processor, s))
+	require.FileExists(t, root)
+}
 
 func TestWriteGraphQLExplicitImports(t *testing.T) {
 	dir := t.TempDir()
