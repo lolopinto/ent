@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strings"
 
 	"github.com/lolopinto/ent/internal/auto_schema"
 	"github.com/lolopinto/ent/internal/codegen"
@@ -18,13 +19,28 @@ import (
 type DeletionPlan struct {
 	Tables   []string
 	metadata []byte
+	preview  deletionPreview
+}
+
+type deletionPreview struct {
+	Database string           `json:"database"`
+	Schema   string           `json:"schema"`
+	Heads    []string         `json:"heads"`
+	Changes  migrationChanges `json:"changes"`
+}
+
+func (d *DeletionPlan) Target() string {
+	if d.preview.Schema != "" {
+		return fmt.Sprintf("database %q, schema %q", d.preview.Database, d.preview.Schema)
+	}
+	return fmt.Sprintf("SQLite database %q", d.preview.Database)
 }
 
 type migrationChanges map[string][]migrationChange
 
-type migrationChange struct {
-	Change string `json:"change"`
-}
+// Preserve operation details (index names, edge metadata, etc.) when
+// returning the reviewed plan to auto_schema for final verification.
+type migrationChange map[string]any
 
 // PlanDeletion checks the live DB independently of the codegen snapshot.
 // Both comparisons use temporary metadata so declining leaves schema.py intact.
@@ -37,22 +53,26 @@ func PlanDeletion(cfg *codegen.Config, before, after *schema.Schema, table strin
 		return nil, err
 	}
 	defer os.RemoveAll(dir)
-	preview := func(s *dbSchema) (migrationChanges, error) {
+	preview := func(s *dbSchema) (*deletionPreview, error) {
 		if err := s.renderSchema(cfg, dir); err != nil {
 			return nil, err
 		}
 		var buf bytes.Buffer
-		if err := auto_schema.PreviewChanges(cfg, dir, &buf); err != nil {
+		flag := "--preview_deletion=" + filepath.Join(dir, "schema.py")
+		if err := auto_schema.RunPythonCommandWriter(cfg, &buf, flag); err != nil {
+			if strings.Contains(err.Error(), "unrecognized arguments: --preview_deletion") {
+				return nil, fmt.Errorf("update auto_schema to a version with delete_schema support before deleting a schema")
+			}
 			return nil, err
 		}
-		var changes migrationChanges
-		if err := json.Unmarshal(buf.Bytes(), &changes); err != nil {
+		var plan deletionPreview
+		if err := json.Unmarshal(buf.Bytes(), &plan); err != nil {
 			return nil, err
 		}
-		if changes == nil {
-			return nil, fmt.Errorf("missing database comparison")
+		if plan.Database == "" || plan.Changes == nil || plan.Heads == nil {
+			return nil, fmt.Errorf("missing database comparison or migration heads")
 		}
-		return changes, nil
+		return &plan, nil
 	}
 
 	current, next := newDBSchema(before, cfg), newDBSchema(after, cfg)
@@ -60,14 +80,17 @@ func PlanDeletion(cfg *codegen.Config, before, after *schema.Schema, table strin
 	if err != nil {
 		return nil, err
 	}
-	if len(pending) != 0 {
-		return nil, fmt.Errorf("database does not match the current schema: %v", pending)
+	if len(pending.Changes) != 0 {
+		return nil, fmt.Errorf("database does not match the current schema: %v", pending.Changes)
 	}
 	changes, err := preview(next)
 	if err != nil {
 		return nil, err
 	}
-	tables, err := validateDeletion(current, next, table, changes)
+	if changes.Database != pending.Database || changes.Schema != pending.Schema || !slices.Equal(changes.Heads, pending.Heads) {
+		return nil, fmt.Errorf("database target or migration heads changed during preview")
+	}
+	tables, err := validateDeletion(current, next, table, changes.Changes)
 	if err != nil {
 		return nil, err
 	}
@@ -75,19 +98,23 @@ func PlanDeletion(cfg *codegen.Config, before, after *schema.Schema, table strin
 	if err != nil {
 		return nil, err
 	}
-	return &DeletionPlan{Tables: tables, metadata: metadata}, nil
+	return &DeletionPlan{Tables: tables, metadata: metadata, preview: *changes}, nil
 }
 
 // Apply uses the normal migration and SQL snapshot path, without re-running
 // the incremental change detector or the schema writer.
 func (d *DeletionPlan) Apply(p *codegen.Processor) error {
+	approved, err := json.Marshal(d.preview)
+	if err != nil {
+		return err
+	}
 	s := newDBSchema(p.Schema, p.Config)
 	s.before = checkDBFilesInfo(p.Config)
 	path := filepath.Join(p.Config.GetRootPathToConfigs(), "schema.py")
 	if err := os.WriteFile(path, d.metadata, 0666); err != nil {
 		return err
 	}
-	return s.makeDBChanges(p)
+	return s.makeDBChanges(p, "--apply_deletion="+string(approved))
 }
 
 // Dropping the last owner of an association can also remove an edge table
@@ -105,7 +132,7 @@ func validateDeletion(current, next *dbSchema, table string, changes migrationCh
 	var drops []string
 	for name, ops := range changes {
 		for _, op := range ops {
-			switch op.Change {
+			switch op["change"] {
 			case "drop_table":
 				if slices.Contains(expected, name) {
 					drops = append(drops, name)
@@ -124,7 +151,7 @@ func validateDeletion(current, next *dbSchema, table string, changes migrationCh
 					continue
 				}
 			}
-			return nil, fmt.Errorf("unexpected database change %q on %q", op.Change, name)
+			return nil, fmt.Errorf("unexpected database change %q on %q", op["change"], name)
 		}
 	}
 	sort.Strings(drops)

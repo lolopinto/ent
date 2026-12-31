@@ -810,7 +810,7 @@ func compareDbFilesInfo(processor *codegen.Processor, before, after *dbFileInfo)
 	return nil
 }
 
-func (s *dbSchema) makeDBChanges(processor *codegen.Processor) error {
+func (s *dbSchema) makeDBChanges(processor *codegen.Processor, options ...string) error {
 	cfg := processor.Config
 	var extraArgs []string
 	if file := cfg.SchemaSQLFilePath(); file != "" {
@@ -823,7 +823,7 @@ func (s *dbSchema) makeDBChanges(processor *codegen.Processor) error {
 			extraArgs = append(extraArgs, "--empty_database", db)
 		}
 	}
-	err := auto_schema.RunPythonCommand(s.cfg, extraArgs...)
+	err := auto_schema.RunPythonCommand(s.cfg, append(extraArgs, options...)...)
 
 	if err != nil {
 		return err

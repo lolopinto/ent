@@ -479,6 +479,36 @@ class Runner(object):
         )
         return migrations.upgrade_ops.ops
 
+    def _deletion_target(self):
+        heads = sorted(self.cmd.get_heads())
+        if sorted(self.mc.get_current_heads()) != heads:
+            raise ValueError("database and migration heads differ. Review pending migrations before deletion")
+        schema = ""
+        if self.connection.dialect.name == "postgresql":
+            schema = self.connection.scalar(sa.text("SELECT current_schema()"))
+            if not schema or (self.schema_name and schema != self.schema_name):
+                raise ValueError("could not verify the target PostgreSQL schema")
+        return {"database": self.engine.url.database, "schema": schema, "heads": heads}
+
+    def deletion_plan(self):
+        target = self._deletion_target()
+        return {**target, "changes": Diff(self.compute_changes()).changes()}
+
+    def apply_deletion(self, expected):
+        # Ordinary codegen may upgrade an out-of-date database and retry.
+        # Deletion must only apply the one revision the user approved.
+        if not expected.get("changes") or self.deletion_plan() != expected:
+            raise ValueError("deletion target or changes no longer match the approved plan")
+
+        def verify(context, revision, directives):
+            script, = directives
+            if Diff(script.upgrade_ops.ops).changes() != expected["changes"]:
+                raise ValueError("generated migration differs from the approved deletion")
+
+        message = "\n".join(change["desc"] for ops in expected["changes"].values() for change in ops)
+        script = self.cmd.revision(message, verify=verify)
+        self.upgrade(script.revision)
+
     # sql used for debugging in tests
     def run(self, sql=False):
         diff = self.compute_changes()

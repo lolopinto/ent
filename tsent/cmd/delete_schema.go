@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -14,6 +13,7 @@ import (
 	"github.com/lolopinto/ent/internal/graphql"
 	"github.com/lolopinto/ent/internal/prompt"
 	"github.com/lolopinto/ent/internal/schema"
+	"github.com/lolopinto/ent/internal/schema/base"
 	"github.com/lolopinto/ent/internal/tscode"
 	"github.com/spf13/cobra"
 )
@@ -33,7 +33,7 @@ var deleteSchemaCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		fmt.Printf("Deleting %s will drop these tables and all their data: %s\n", args[0], strings.Join(plan.migration.Tables, ", "))
+		fmt.Printf("Deleting %s in %s will drop these tables and all their data: %s\n", args[0], plan.migration.Target(), strings.Join(plan.migration.Tables, ", "))
 		if !deleteSchemaInfo.disablePrompts {
 			p := &prompt.YesNoQuestion{
 				Question:  "Delete the schema, its files and these tables? Y/N: ",
@@ -84,30 +84,18 @@ func planSchemaDeletion(name string) (*schemaDeletion, error) {
 		return nil, fmt.Errorf("%w. Review pending changes and run tsent codegen before deleting a schema", err)
 	}
 	source := filepath.Join(cfg.GetAbsPathToRoot(), node.GetSchemaPath()+".ts")
-	after, err := parseWithoutSource(cfg, source)
+	raw, err := before.GetInputSchema().WithoutNode(name)
 	if err != nil {
 		return nil, err
 	}
-	// Imports and computed inputs must not change surviving declarations.
-	old, next := before.GetInputSchema(), after.GetInputSchema()
-	if next.Nodes[name] != nil || len(old.Nodes) != len(next.Nodes)+1 ||
-		!reflect.DeepEqual(old.GlobalSchema, next.GlobalSchema) || !reflect.DeepEqual(old.SharedRevisions, next.SharedRevisions) {
-		return nil, fmt.Errorf("removing %s must delete only the %s schema", source, name)
-	}
-	for key, n := range next.Nodes {
-		if !reflect.DeepEqual(old.Nodes[key], n) {
-			return nil, fmt.Errorf("removing %s would also change %s", source, key)
-		}
-	}
-	for key, pattern := range next.Patterns {
-		if !reflect.DeepEqual(old.Patterns[key], pattern) {
-			return nil, fmt.Errorf("removing %s would also change pattern %s", source, key)
-		}
+	after, err := schema.ParseFromInputSchema(cfg, raw, base.TypeScript)
+	if err != nil {
+		return nil, err
 	}
 	editable := append([]string{source}, tscode.ObsoleteEditableFiles(cfg, before, after)...)
 	for _, path := range editable {
 		info, err := os.Lstat(path)
-		if os.IsNotExist(err) {
+		if os.IsNotExist(err) && path != source {
 			continue
 		}
 		if err != nil {
@@ -133,23 +121,6 @@ func planSchemaDeletion(name string) (*schemaDeletion, error) {
 		migration: migration,
 		editable:  editable,
 	}, nil
-}
-
-// Run the real schema reader so references, inherited edges and last-use
-// patterns resolve exactly as they will on the next codegen. Always restore
-// the source before prompting, including on parse failure.
-func parseWithoutSource(cfg *codegen.Config, source string) (remaining *schema.Schema, err error) {
-	dir, err := os.MkdirTemp(filepath.Dir(source), ".delete-schema-")
-	if err != nil {
-		return nil, err
-	}
-	defer os.Remove(dir) // keep the original if restoring it fails
-	backup := filepath.Join(dir, filepath.Base(source))
-	if err := os.Rename(source, backup); err != nil {
-		return nil, err
-	}
-	defer func() { err = errors.Join(err, os.Rename(backup, source)) }()
-	return parseSchemaFromConfig(cfg)
 }
 
 func (d *schemaDeletion) apply() error {

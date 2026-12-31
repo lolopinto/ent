@@ -55,14 +55,15 @@ class Command(object):
         command.current(self.alembic_cfg, verbose=True)
 
     # Simulates running the `alembic revision -m` command
-    def revision(self, message, autogenerate=True, revision=None):
+    def revision(self, message, autogenerate=True, revision=None, *, verify=None):
         heads = self.get_heads()
         head = 'head'
         if len(heads) > 1:
             head = heads
 
         return command.revision(self.alembic_cfg, message,
-                                autogenerate=autogenerate, head=head, rev_id=revision)
+                                autogenerate=autogenerate, head=head, rev_id=revision,
+                                process_revision_directives=verify)
 
 
     def get_script_directory(self) -> ScriptDirectory:

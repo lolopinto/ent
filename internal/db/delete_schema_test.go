@@ -12,9 +12,9 @@ func TestValidateDeletion(t *testing.T) {
 	}}
 	after := &dbSchema{tableMap: map[string]*dbTable{"users": {}, "assoc_edge_config": {}}}
 	valid := migrationChanges{
-		"contacts":             {{Change: "drop_index"}, {Change: "drop_table"}},
-		"contact_owners_edges": {{Change: "drop_table"}},
-		"assoc_edge_config":    {{Change: "remove_edges"}},
+		"contacts":             {{"change": "drop_index"}, {"change": "drop_table"}},
+		"contact_owners_edges": {{"change": "drop_table"}},
+		"assoc_edge_config":    {{"change": "remove_edges"}},
 	}
 	drops, err := validateDeletion(before, after, "contacts", valid)
 	require.NoError(t, err)
@@ -22,7 +22,7 @@ func TestValidateDeletion(t *testing.T) {
 	_, err = validateDeletion(before, after, "users", valid)
 	require.ErrorContains(t, err, "users")
 	for _, op := range []string{"drop_table", "drop_column", "drop_index", "remove_rows", "unknown"} {
-		valid["users"] = []migrationChange{{Change: op}}
+		valid["users"] = []migrationChange{{"change": op}}
 		_, err := validateDeletion(before, after, "contacts", valid)
 		require.ErrorContains(t, err, "users")
 	}

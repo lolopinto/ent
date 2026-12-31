@@ -22,6 +22,9 @@ func TestDeleteSchema(t *testing.T) {
 	bin := filepath.Join(t.TempDir(), "tsent")
 	out, err := exec.Command("go", "build", "-o", bin, "..").CombinedOutput()
 	require.NoError(t, err, "%s", out)
+	t.Run("interrupted preview and pending revisions", func(t *testing.T) {
+		testDeletionHistory(t, bin)
+	})
 	t.Run("foreign key", func(t *testing.T) {
 		testDeleteSchema(t, bin, false)
 	})
@@ -52,6 +55,8 @@ func setupDeleteSchema(t *testing.T, bin string) (func(...string) string, func()
 		return string(out)
 	}
 	src := input.GetAbsoluteRootPathForTest()
+	// Exercise the checked-out migration runner with the installed CLI entry point.
+	t.Setenv("PYTHONPATH", filepath.Join(src, "../../python/auto_schema"))
 	require.NoError(t, os.Symlink(filepath.Join(src, "../node_modules"), "node_modules"))
 	require.NoError(t, os.WriteFile("tsconfig.check.json", []byte(fmt.Sprintf(`{
 		"compilerOptions": {
@@ -402,4 +407,67 @@ func testDeleteSharedOutputs(t *testing.T, bin string) {
 	typecheck()
 	run("codegen", "--write-all")
 	typecheck()
+}
+
+// A matching database shape cannot establish that the migration history is
+// current. Two unapplied revisions may drop and recreate the same table.
+func testDeletionHistory(t *testing.T, bin string) {
+	run, _ := setupDeleteSchema(t, bin)
+	const user = "src/schema/user_schema.ts"
+	const contact = "src/schema/contact_schema.ts"
+	source := testhelper.GetCodeWithSchema(`
+		import { EntSchema, StringType } from "{schema}";
+		export default new EntSchema({ fields: {name: StringType()} });
+	`)
+	require.NoError(t, os.WriteFile(contact, []byte(source), 0644))
+	// A second read with the live source hidden would fail this check.
+	userSource := source + `
+		import { existsSync } from "node:fs";
+		if (!existsSync("src/schema/contact_schema.ts")) throw new Error("source hidden during preview");
+	`
+	require.NoError(t, os.WriteFile(user, []byte(userSource), 0644))
+	run("codegen")
+	db, err := sqlx.Connect("sqlite3", "delete.db")
+	require.NoError(t, err)
+	defer db.Close()
+	_, err = db.Exec("INSERT INTO contacts VALUES ('c', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 'retained')")
+	require.NoError(t, err)
+	cmd := exec.Command(bin, "delete_schema", "Contact")
+	stdin, err := cmd.StdinPipe()
+	require.NoError(t, err)
+	defer stdin.Close()
+	stdout, err := cmd.StdoutPipe()
+	require.NoError(t, err)
+	require.NoError(t, cmd.Start())
+	header, err := bufio.NewReader(stdout).ReadString('\n')
+	require.NoError(t, err)
+	require.Contains(t, header, "SQLite database")
+	require.NoError(t, cmd.Process.Signal(os.Interrupt))
+	require.Error(t, cmd.Wait())
+	require.FileExists(t, contact)
+	run("codegen")
+	var got string
+	require.NoError(t, db.Get(&got, "SELECT name FROM contacts"))
+	require.Equal(t, "retained", got)
+
+	require.NoError(t, os.Remove(user))
+	run("codegen")
+	require.NoError(t, os.WriteFile(user, []byte(userSource), 0644))
+	run("codegen")
+	run("downgrade", "--keep_schema_files", "--", "-2")
+	_, err = db.Exec("INSERT INTO users VALUES ('u', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 'survivor')")
+	require.NoError(t, err)
+	original, err := os.ReadFile(".ent/schema.json")
+	require.NoError(t, err)
+	out, err := exec.Command(bin, "delete_schema", "Contact", "--disable_prompts").CombinedOutput()
+	require.Error(t, err, "%s", out)
+	require.Contains(t, string(out), "migration heads")
+	require.FileExists(t, contact)
+	saved, err := os.ReadFile(".ent/schema.json")
+	require.NoError(t, err)
+	require.Equal(t, original, saved)
+	require.NoError(t, db.Get(&got, "SELECT name FROM contacts"))
+	require.Equal(t, "retained", got)
+	require.NoError(t, db.Get(&got, "SELECT name FROM users"))
+	require.Equal(t, "survivor", got)
 }

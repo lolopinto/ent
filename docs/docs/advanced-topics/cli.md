@@ -289,15 +289,21 @@ tsent prune_schemas --prefix ent_dev --force
 ## delete_schema
 
 Deletes one schema and **drops its database table and all its data**.
-Ent lists the tables it will drop, including any association tables that lose
-their last owner, and asks for confirmation once.
+Ent shows the database, the PostgreSQL schema when applicable, and the tables
+it will drop, including association tables that lose their last owner. It asks
+for confirmation once and checks the plan again before applying it.
 
-Start with a clean schema and database. Remove references from other schemas,
+Use an `auto_schema` build that supports deletion previews. Older versions
+stop before deletion. The database must already be at the current migration
+heads. The command never upgrades pending migrations on your behalf.
+
+Remove references from other schemas, including global and nested edges,
 review those edits and run `tsent codegen` to apply them first. Deletion stops
 if the saved `.ent/schema.json` is missing or stale, the database differs from
 the current schema, or another schema still depends on the target. This can
 happen after pulling migrations, even after `tsent upgrade`. Review any pending
-changes before running codegen to refresh the snapshot. `--disable_prompts`
+changes before running codegen to refresh the snapshot. Preview uses an
+in-memory copy of the schema and leaves the source files in place. `--disable_prompts`
 skips only the confirmation.
 
 After migration, Ent saves the schema source and obsolete editable files as

@@ -23,22 +23,12 @@ func RunPythonCommand(cfg codegenapi.Config, extraArgs ...string) error {
 }
 
 func RunPythonCommandWriter(cfg codegenapi.Config, w io.Writer, extraArgs ...string) error {
-	return runPython(cfg, cfg.GetRootPathToConfigs(), w, extraArgs...)
-}
-
-// PreviewChanges reads staged metadata but resolves the dev schema from the
-// project, just like the migration that will consume the plan.
-func PreviewChanges(cfg codegenapi.Config, dir string, w io.Writer) error {
-	return runPython(cfg, dir, w, "--changes")
-}
-
-func runPython(cfg codegenapi.Config, dir string, w io.Writer, extraArgs ...string) error {
 	pathToConfigs := cfg.GetRootPathToConfigs()
 	local := os.Getenv("LOCAL_AUTO_SCHEMA") == "true"
 
 	executable := "auto_schema"
 	args := []string{
-		fmt.Sprintf("-s=%s", dir),
+		fmt.Sprintf("-s=%s", pathToConfigs),
 		fmt.Sprintf("-e=%s", data.GetSQLAlchemyDatabaseURIgo()),
 	}
 
