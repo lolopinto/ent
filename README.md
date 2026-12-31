@@ -107,7 +107,20 @@ type is `[Date]!`. Set `nullable: true` separately if the list itself can be nul
 
 ## Releases
 
-v0.2.0 is currently in beta. Changelogs:
+The stable npm release is `@snowtop/ent@0.2.17`. To try the first 0.3 alpha,
+install `@snowtop/ent@0.3.0-alpha.1` and use `0.2.0-alpha.1` for any
+`@snowtop/ent-*` packages in your application. Pin the versions together.
+
+Use `tsent@v0.4.0-alpha.1` with `auto_schema==0.0.45`, or the
+`ghcr.io/lolopinto/ent:v0.4.0-alpha.1-nodejs-24-dev` image.
+Read the [upgrade guide](docs/docs/advanced-topics/configuration.md#upgrading)
+before running `tsent migrate imports --dry-run` and regenerating.
+
+For the optional test helpers, install `pluralize` and `jest-date-mock` to
+use `@snowtop/ent/testutils/fake_data`. The
+`@snowtop/ent/testutils/ent-graphql-tests` entry point requires `express`,
+`graphql-helix` and `supertest`. You can also install the standalone
+`@snowtop/ent-graphql-tests` package, which includes these dependencies.
 
 * [Snowtop](https://github.com/lolopinto/ent/blob/main/CHANGELOG.md)
 

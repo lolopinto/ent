@@ -28,8 +28,8 @@
     "typescript": "7.1.2"
   },
   "dependencies": {
-    "@snowtop/ent": "0.2.17",
-    "@snowtop/ent-postgis": "file:../../ts/packages/ent-postgis",
+    "@snowtop/ent": "0.3.0-alpha.1",
+    "@snowtop/ent-postgis": "0.2.0-alpha.1",
     "express": "4.22.3",
     "graphql": "16.12.0",
     "graphql-helix": "1.13.0",

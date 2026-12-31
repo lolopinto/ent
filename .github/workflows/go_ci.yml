@@ -54,7 +54,7 @@ jobs:
       # Older auto_schema releases pin SQLAlchemy 2.0.18, which fails during
       # import on Python 3.14. Keep python-dateutil in the published package:
       # Alembic needs it when auto_schema generates timezone-aware revisions.
-      run: python3 -m pip install wheel auto_schema==0.0.44
+      run: python3 -m pip install wheel auto_schema==0.0.45
 
     - name: Setup nodejs
       uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
